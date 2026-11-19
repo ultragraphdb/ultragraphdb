@@ -165,3 +165,19 @@ path = "fuzz_targets/defaults.rs"
 test = false
 doc = false
 bench = false
+
+# A Nodes' command header and body, sealed into an unflagged frame: its view, and the list built again.
+[[bin]]
+name = "nodes"
+path = "fuzz_targets/nodes.rs"
+test = false
+doc = false
+bench = false
+
+# A Roster's command header and body, sealed into a frame: its view, and the request or the list built again.
+[[bin]]
+name = "roster"
+path = "fuzz_targets/roster.rs"
+test = false
+doc = false
+bench = false

@@ -92,6 +92,7 @@ impl<M: ClientMechanism> ClientAuthentication<M> {
             | Command::Install
             | Command::Purge
             | Command::Migrate
+            | Command::Nodes
             | Command::Join
             | Command::Members
             | Command::Subscribe
@@ -103,7 +104,6 @@ impl<M: ClientMechanism> ClientAuthentication<M> {
             | Command::Verify
             | Command::Bind
             | Command::Recall
-            | Command::ComputeRead
             | Command::Scan
             | Command::Entries
             | Command::Reference
@@ -115,6 +115,7 @@ impl<M: ClientMechanism> ClientAuthentication<M> {
             | Command::Session
             | Command::Check
             | Command::Ended
+            | Command::Roster
             | Command::Declare
             | Command::Defaults) => Err(TransportError::unexpected_command(
                 Command::Authenticate.number(),

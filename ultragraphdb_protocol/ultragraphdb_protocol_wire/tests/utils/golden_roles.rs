@@ -10,14 +10,14 @@
 use std::fs;
 
 use ultragraphdb_error_protocol::ProtocolError;
-use ultragraphdb_protocol_wire::{
-    BindView, ChallengeView, ComputeReadView, RecallView, ScanView, VerifyView,
-};
+use ultragraphdb_protocol_wire::{BindView, ChallengeView, RecallView, ScanView, VerifyView};
 use ultragraphdb_protocol_wire::{
     CatalogView, Command, EpochCloseView, FrameView, JoinView, LeaseView, MembersView,
     PlacementView, SubscribeView,
 };
-use ultragraphdb_protocol_wire::{CheckView, DeclareView, DefaultsView, EndedView, SessionView};
+use ultragraphdb_protocol_wire::{
+    CheckView, DeclareView, DefaultsView, EndedView, RosterView, SessionView,
+};
 use ultragraphdb_protocol_wire::{
     CloseRequestView, ClosedView, DefaultEntryView, EntriesView, HeldView, ReferenceView,
     ReportView,
@@ -31,12 +31,13 @@ use crate::utils::golden_bodies::{GoldenBody, through};
 #[rustfmt::skip]
 pub const ROLES: &[GoldenBody] = &[
     // 512–518
-    GoldenBody { name: "join_storage", command: 512, stream: 3, flags: 0, sequence: 1, size: 308, checksum: 0x8684_c799_d4f6_8bd0, checksum_body: 0x2bdd_cd0a_960e_3521 },
-    GoldenBody { name: "join_compute", command: 512, stream: 3, flags: 0, sequence: 1, size: 304, checksum: 0x03a0_e5b9_7d47_814f, checksum_body: 0x5cbc_f76f_8b64_45de },
+    GoldenBody { name: "join_storage", command: 512, stream: 3, flags: 0, sequence: 1, size: 336, checksum: 0x3d2b_fd75_8d6a_1446, checksum_body: 0xed20_e9ce_b426_f218 },
+    GoldenBody { name: "join_compute", command: 512, stream: 3, flags: 0, sequence: 1, size: 336, checksum: 0x49ba_5660_a124_a54a, checksum_body: 0xf14f_4482_db5a_fa50 },
     GoldenBody { name: "members", command: 513, stream: 5, flags: 0, sequence: 1, size: 280, checksum: 0x1457_8c29_2192_510c, checksum_body: 0xde4e_5dae_0947_2e69 },
-    GoldenBody { name: "members_reply", command: 513, stream: 5, flags: 0, sequence: 1, size: 440, checksum: 0x1ffe_e2e2_0292_aed2, checksum_body: 0xf4f8_af52_1186_cd6f },
+    GoldenBody { name: "members_reply", command: 513, stream: 5, flags: 0, sequence: 1, size: 368, checksum: 0x49d3_1add_9c3f_402a, checksum_body: 0xdd33_b098_7776_de73 },
     GoldenBody { name: "subscribe", command: 514, stream: 7, flags: 0, sequence: 1, size: 256, checksum: 0xc8bc_6172_f58a_35ba, checksum_body: 0x2d06_8005_38d3_94c2 },
     GoldenBody { name: "epoch_close", command: 515, stream: 7, flags: 0, sequence: 1, size: 352, checksum: 0xa5d5_7233_7be5_3715, checksum_body: 0x8498_d876_3597_e212 },
+    GoldenBody { name: "epoch_close_nodes", command: 515, stream: 7, flags: 0, sequence: 1, size: 288, checksum: 0x5cc1_98fd_dcad_cfc4, checksum_body: 0x172a_9f72_28c3_fa1e },
     GoldenBody { name: "lease", command: 516, stream: 9, flags: 0, sequence: 1, size: 256, checksum: 0xf651_8249_4ba0_6475, checksum_body: 0x2d06_8005_38d3_94c2 },
     GoldenBody { name: "lease_reply", command: 516, stream: 9, flags: 0, sequence: 1, size: 256, checksum: 0x5feb_7207_a41d_e552, checksum_body: 0x2d06_8005_38d3_94c2 },
     GoldenBody { name: "placement", command: 517, stream: 11, flags: 0, sequence: 1, size: 280, checksum: 0x09d7_3eed_f47a_d2c4, checksum_body: 0xde4e_5dae_0947_2e69 },
@@ -52,8 +53,6 @@ pub const ROLES: &[GoldenBody] = &[
     GoldenBody { name: "bind_reply", command: 521, stream: 25, flags: 0, sequence: 1, size: 256, checksum: 0xcc3d_b96e_1894_1063, checksum_body: 0x2d06_8005_38d3_94c2 },
     GoldenBody { name: "bind_drop", command: 521, stream: 27, flags: 0, sequence: 1, size: 256, checksum: 0x14c4_2984_e4bd_1f7c, checksum_body: 0x2d06_8005_38d3_94c2 },
     GoldenBody { name: "recall", command: 522, stream: 29, flags: 0, sequence: 1, size: 256, checksum: 0xea53_0560_8cb4_ae1c, checksum_body: 0x2d06_8005_38d3_94c2 },
-    GoldenBody { name: "compute_read", command: 523, stream: 31, flags: 0, sequence: 1, size: 411, checksum: 0xf7c3_a94e_38e6_a409, checksum_body: 0x1bc2_c9b8_8c66_c5da },
-    GoldenBody { name: "compute_read_rw", command: 523, stream: 33, flags: 0, sequence: 1, size: 448, checksum: 0xfe25_ba72_bee9_af71, checksum_body: 0xdf8a_a61c_bc3e_bd74 },
     GoldenBody { name: "scan", command: 524, stream: 35, flags: 0, sequence: 1, size: 352, checksum: 0xf5b7_5c53_d0ec_a71f, checksum_body: 0x1d13_9a1f_84ac_9299 },
     GoldenBody { name: "scan_after", command: 524, stream: 43, flags: 0, sequence: 1, size: 368, checksum: 0x621f_cab5_9c7d_df12, checksum_body: 0xe72b_a798_9576_ab38 },
     GoldenBody { name: "scan_transaction", command: 524, stream: 37, flags: 0, sequence: 1, size: 328, checksum: 0xcd8b_0c82_459d_f67e, checksum_body: 0x3298_b6ed_95c9_3831 },
@@ -80,6 +79,9 @@ pub const ROLES: &[GoldenBody] = &[
     GoldenBody { name: "check", command: 535, stream: 53, flags: 0, sequence: 1, size: 360, checksum: 0xc474_59b8_5c14_93b6, checksum_body: 0xa7aa_80f6_18c9_d8d9 },
     GoldenBody { name: "check_reply", command: 535, stream: 53, flags: 0, sequence: 1, size: 360, checksum: 0xeeb0_4a08_60ab_126f, checksum_body: 0xf33a_b15d_fe5a_aa1e },
     GoldenBody { name: "ended", command: 536, stream: 55, flags: 1, sequence: 1, size: 296, checksum: 0x9194_ddf7_2987_6d05, checksum_body: 0x815f_434b_9ba4_afa8 },
+    GoldenBody { name: "roster", command: 537, stream: 63, flags: 0, sequence: 1, size: 304, checksum: 0xa8e2_6ef6_81cf_b2a4, checksum_body: 0x6549_bacc_3fc6_2423 },
+    GoldenBody { name: "roster_reply", command: 537, stream: 63, flags: 0, sequence: 1, size: 499, checksum: 0x16b0_10c6_2623_6275, checksum_body: 0xc136_84a9_c3e8_0c8a },
+    GoldenBody { name: "roster_reply_empty", command: 537, stream: 65, flags: 0, sequence: 1, size: 304, checksum: 0xcd6b_2c9f_bb94_f903, checksum_body: 0x6549_bacc_3fc6_2423 },
     GoldenBody { name: "declare", command: 538, stream: 57, flags: 0, sequence: 1, size: 558, checksum: 0xac7c_f6fa_082c_6511, checksum_body: 0x2369_14d5_4505_f93c },
     GoldenBody { name: "declare_reply", command: 538, stream: 57, flags: 0, sequence: 1, size: 558, checksum: 0xb67b_6870_a6ed_755d, checksum_body: 0x2369_14d5_4505_f93c },
     GoldenBody { name: "declare_drop", command: 538, stream: 59, flags: 0, sequence: 1, size: 352, checksum: 0xc3ec_e79f_0fbe_654a, checksum_body: 0x133e_01cf_068c_ea4b },
@@ -133,7 +135,6 @@ pub fn rebuild_role(frame: &FrameView<'_>) -> Result<Vec<u8>, ProtocolError> {
         Command::Verify => crate::utils::golden_bodies::through::<VerifyView>(frame),
         Command::Bind => crate::utils::golden_bodies::through::<BindView>(frame),
         Command::Recall => crate::utils::golden_bodies::through::<RecallView>(frame),
-        Command::ComputeRead => crate::utils::golden_bodies::through::<ComputeReadView>(frame),
         Command::Scan => crate::utils::golden_bodies::through::<ScanView>(frame),
         Command::Entries => crate::utils::golden_bodies::through::<EntriesView>(frame),
         Command::Reference => crate::utils::golden_bodies::through::<ReferenceView>(frame),
@@ -146,6 +147,7 @@ pub fn rebuild_role(frame: &FrameView<'_>) -> Result<Vec<u8>, ProtocolError> {
         Command::Check => through::<CheckView>(frame),
         Command::Ended => through::<EndedView>(frame),
         Command::Declare => through::<DeclareView>(frame),
+        Command::Roster => through::<RosterView>(frame),
         Command::Defaults => through::<DefaultsView>(frame),
         Command::Hello
         | Command::Welcome
@@ -171,6 +173,7 @@ pub fn rebuild_role(frame: &FrameView<'_>) -> Result<Vec<u8>, ProtocolError> {
         | Command::Query
         | Command::Install
         | Command::Purge
-        | Command::Migrate => Err(ProtocolError::wrong_command(512, command.number())),
+        | Command::Migrate
+        | Command::Nodes => Err(ProtocolError::wrong_command(512, command.number())),
     }
 }

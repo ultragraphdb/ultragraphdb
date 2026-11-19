@@ -233,14 +233,14 @@ fn describe_toml(
         TomlErrorEnum::Unsupported { line, .. } | TomlErrorEnum::Invalid { line, .. } => (
             None,
             error.to_string(),
-            "the settings are standard TOML: tables, keys, strings, integers and booleans"
+            "the settings are standard TOML: tables, keys, strings, integers, booleans and arrays of strings on one line"
                 .to_string(),
             Some(*line),
         ),
         TomlErrorEnum::Limit { .. } | TomlErrorEnum::Missing { .. } => (
             None,
             error.to_string(),
-            "the settings are standard TOML: tables, keys, strings, integers and booleans"
+            "the settings are standard TOML: tables, keys, strings, integers, booleans and arrays of strings on one line"
                 .to_string(),
             None,
         ),

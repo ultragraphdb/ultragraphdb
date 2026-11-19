@@ -20,7 +20,7 @@ use libfuzzer_sys::fuzz_target;
 use ultragraphdb_error_protocol::ProtocolError;
 use ultragraphdb_protocol_wire::{
     AbortView, AuthenticateView, BeginView, BindView, BodyBuilder, BodyView, CancelView,
-    CatalogView, ChallengeView, CloseRequestView, ClosedView, Command, CommitView, ComputeReadView,
+    CatalogView, ChallengeView, CloseRequestView, ClosedView, Command, CommitView,
     ConditionalWriteView, CreditView, DefaultEntryView, DescribeView, DirectWriteView,
     DropCommandView, EntriesEnd, EntriesSequence, EntriesView, EpochCloseView, ErrorReplyView,
     ExecuteView, FLAG_LAST, FrameView, Header, HeldView, HelloView, InstallView, JoinView,
@@ -29,7 +29,9 @@ use ultragraphdb_protocol_wire::{
     RecallView, ReferenceView, RegisterView, ReportView, ResultView, RoundView, ScanAt, ScanRange,
     ScanView, SubscribeView, VerifyView, WelcomeView, WriteView,
 };
-use ultragraphdb_protocol_wire::{CheckView, DeclareView, DefaultsView, EndedView, SessionView};
+use ultragraphdb_protocol_wire::{
+    CheckView, DeclareView, DefaultsView, EndedView, NodesView, RosterView, SessionView,
+};
 
 /// The golden frames' cluster, so seeds from `testdata/fuzz_seeds/body/` pass the cluster rule.
 const CLUSTER: u64 = 0x0123_4567_89AB_CDEF;
@@ -76,6 +78,7 @@ fn rebuild(bytes: &[u8]) -> Result<(Command, Vec<u8>), ProtocolError> {
         Command::Install => through::<InstallView>(&frame),
         Command::Purge => through::<PurgeView>(&frame),
         Command::Migrate => through::<MigrateView>(&frame),
+        Command::Nodes => through::<NodesView>(&frame),
         Command::Join => through::<JoinView>(&frame),
         Command::Members => through::<MembersView>(&frame),
         Command::Subscribe => through::<SubscribeView>(&frame),
@@ -87,7 +90,6 @@ fn rebuild(bytes: &[u8]) -> Result<(Command, Vec<u8>), ProtocolError> {
         Command::Verify => through::<VerifyView>(&frame),
         Command::Bind => through::<BindView>(&frame),
         Command::Recall => through::<RecallView>(&frame),
-        Command::ComputeRead => through::<ComputeReadView>(&frame),
         Command::Scan => through::<ScanView>(&frame),
         Command::Entries => through::<EntriesView>(&frame),
         Command::Reference => through::<ReferenceView>(&frame),
@@ -100,6 +102,7 @@ fn rebuild(bytes: &[u8]) -> Result<(Command, Vec<u8>), ProtocolError> {
         Command::Check => through::<CheckView>(&frame),
         Command::Ended => through::<EndedView>(&frame),
         Command::Declare => through::<DeclareView>(&frame),
+        Command::Roster => through::<RosterView>(&frame),
         Command::Defaults => through::<DefaultsView>(&frame),
     }?;
     match frame.command() {

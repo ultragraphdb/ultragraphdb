@@ -4,18 +4,18 @@
  */
 
 //! The scenarios of the frames a role and a client hold to the protocol's settled text: a Result's sections and refusals,
-//! a Drop's kinds, a one-frame write's principal, Held, a ComputeRead's limits, a Scan's `after`, an Entries frame's run
+//! a Drop's kinds, a one-frame write's principal, Held, a Scan's `after`, an Entries frame's run
 //! and version, a Reference's failed store, an OperationFailed Error's detail.
 
 use cucumber::{then, when};
 use ultragraphdb_core_ids::{BucketGroup, SystemId};
 use ultragraphdb_error_protocol::{ProtocolError, ProtocolErrorEnum};
 use ultragraphdb_protocol_wire::{
-    BeginView, BodyBuilder, BodyView, Command, ComputeReadView, DETAIL_VALUE_CUT, DirectWriteView,
-    DropCommandView, Entries, EntriesEnd, EntriesSequence, EntriesView, ErrorCode, ErrorReply,
-    ErrorReplyView, FLAG_LAST, FrameView, Header, HeldView, MAX_FRAME_FLOOR, MAX_FRAME_SIZE,
-    RecordOperation, Reference, ReferenceRegistration, ReferenceView, ResultBatch, ResultView,
-    ScanRange, ScanView, TermTable, WelcomeView, WriteSetRecord, WriteSetRecordView,
+    BeginView, BodyBuilder, BodyView, Command, DETAIL_VALUE_CUT, DirectWriteView, DropCommandView,
+    Entries, EntriesEnd, EntriesSequence, EntriesView, ErrorCode, ErrorReply, ErrorReplyView,
+    FLAG_LAST, FrameView, Header, HeldView, MAX_FRAME_SIZE, RecordOperation, Reference,
+    ReferenceRegistration, ReferenceView, ResultBatch, ResultView, ScanRange, ScanView, TermTable,
+    WelcomeView, WriteSetRecord, WriteSetRecordView,
 };
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
 
@@ -215,7 +215,7 @@ fn held_refused(w: &mut Steps) {
     );
 }
 
-// A Welcome's credit and a ComputeRead's limits.
+// A Welcome's credit.
 
 #[when("a Welcome names `initial_credit` 0")]
 fn welcome_no_credit(w: &mut Steps) -> TestResult {
@@ -227,27 +227,6 @@ fn welcome_no_credit(w: &mut Steps) -> TestResult {
 #[then("it is refused with `FieldValue` naming `initial_credit`")]
 fn no_credit_refused(w: &mut Steps) -> TestResult {
     assert_eq!(fields(w)?, ["initial_credit"]);
-    Ok(())
-}
-
-#[when("a ComputeRead names `max_frame` 524,287 or 1,048,577, or `credit` 0")]
-fn compute_read_limits(w: &mut Steps) -> TestResult {
-    let bytes = role("compute_read")?;
-    let (below, above) = (MAX_FRAME_FLOOR as u64 - 1, MAX_FRAME_SIZE as u64 + 1);
-    w.refusals = [
-        with_command_header(&bytes, |h| put(h, 64, below, 4)),
-        with_command_header(&bytes, |h| put(h, 64, above, 4)),
-        with_command_header(&bytes, |h| put(h, 68, 0, 4)),
-    ]
-    .iter()
-    .map(|frame| refused::<ComputeReadView>(frame))
-    .collect::<TestResult<_>>()?;
-    Ok(())
-}
-
-#[then("it is refused with `FieldValue` naming `max_frame` or `credit`")]
-fn limits_refused(w: &mut Steps) -> TestResult {
-    assert_eq!(fields(w)?, ["max_frame", "max_frame", "credit"]);
     Ok(())
 }
 

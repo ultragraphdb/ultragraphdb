@@ -17,15 +17,13 @@ pub(crate) enum RequestKind {
     /// Register, Prepare, Describe, Install, Purge, Migrate, Drop, DirectWrite, ConditionalWrite or a role command,
     /// each opening a stream of its own.
     Open,
-    /// ComputeRead, opening a stream of its own that starts with the credit it names.
-    ComputeRead,
     /// Read, Execute or Query, opening a stream for the transaction it names.
     Read,
     /// Write, Operation or Abort, on a transaction's stream.
     InTransaction,
     /// Commit, on a transaction's stream or a stream of its own.
     Commit,
-    /// A command no client sends on a stream: Hello, Welcome, Result, Error, Round, Authenticate.
+    /// A command no client sends on a stream: Hello, Welcome, Result, Error, Round, Authenticate, Nodes.
     Unexpected,
 }
 
@@ -37,7 +35,6 @@ impl RequestKind {
             Command::Cancel => Self::Cancel,
             Command::Begin | Command::Bind => Self::Begin,
             Command::Read | Command::Execute | Command::Query => Self::Read,
-            Command::ComputeRead => Self::ComputeRead,
             Command::Write | Command::Operation | Command::Abort => Self::InTransaction,
             Command::Commit => Self::Commit,
             Command::Register
@@ -70,6 +67,7 @@ impl RequestKind {
             | Command::Session
             | Command::Check
             | Command::Ended
+            | Command::Roster
             | Command::Declare
             | Command::Defaults => Self::Open,
             Command::Hello
@@ -77,7 +75,8 @@ impl RequestKind {
             | Command::Result
             | Command::Error
             | Command::Round
-            | Command::Authenticate => Self::Unexpected,
+            | Command::Authenticate
+            | Command::Nodes => Self::Unexpected,
         }
     }
 }

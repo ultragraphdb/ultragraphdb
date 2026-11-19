@@ -8,6 +8,8 @@ mod check_central_tests;
 #[cfg(test)]
 mod check_target_tests;
 #[cfg(test)]
+mod compute_check_tests;
+#[cfg(test)]
 mod cross_checks_tests;
 #[cfg(test)]
 mod merge_tests;

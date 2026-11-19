@@ -24,9 +24,10 @@ impl<'a> BodyView<'a> for EpochCloseView<'a> {
     fn from_frame(frame: &FrameView<'a>) -> Result<Self, ProtocolError> {
         let command = Self::COMMAND.number();
         let header = expect_command(frame, Self::COMMAND)?;
-        header.unused_zero(&[(0, 17), (24, 32)])?;
+        header.unused_zero(&[(0, 18), (24, 32)])?;
         let closed = epoch(command, "epoch", header.u64_at(0), false)?;
         let more = boolean(command, "more", header.u8_at(16))?;
+        let nodes = boolean(command, "nodes", header.u8_at(17))?;
         let sections = read_sections::<2>(command, frame.body(), 0)?;
         let announcements =
             whole_records::<{ CatalogAnnouncement::SIZE }>(command, 0, sections.get(0))?;
@@ -56,6 +57,7 @@ impl<'a> BodyView<'a> for EpochCloseView<'a> {
             epoch: closed,
             time: header.u64_at(8),
             more,
+            nodes,
             placement: header.u64_at(24),
             announcements: sections.get(0),
             evictions: sections.get(1),
@@ -66,6 +68,9 @@ impl<'a> BodyView<'a> for EpochCloseView<'a> {
         let mut close = EpochClose::new(self.epoch, self.time).with_placement(self.placement);
         if self.more {
             close = close.with_more();
+        }
+        if self.nodes {
+            close = close.with_nodes();
         }
         (0..self.announcement_count())
             .filter_map(|i| self.announcement(i))

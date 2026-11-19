@@ -557,8 +557,8 @@ impl Session for Listing {
 #[test]
 fn test_members_at_lists_what_the_system_group_answers() -> TestResult {
     let mut members = Members::new();
-    members.push_compute("tcp://127.0.0.1:7082");
     members.push_storage(1, "tcp://127.0.0.1:7000");
+    members.push_storage(2, "tcp://127.0.0.1:7001");
     let expected: Vec<_> = (0..members.len())
         .map(|index| {
             members

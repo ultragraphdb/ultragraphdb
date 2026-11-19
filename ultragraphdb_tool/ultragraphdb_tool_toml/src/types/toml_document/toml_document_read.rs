@@ -18,7 +18,7 @@ impl TomlDocument {
     pub fn string(&mut self, table: &str, key: &str) -> Result<String, TomlError> {
         self.take(table, key, TomlKind::String, |value| match value {
             TomlValue::String(text) => Some(text.clone()),
-            TomlValue::Integer(_) | TomlValue::Boolean(_) => None,
+            TomlValue::Integer(_) | TomlValue::Boolean(_) | TomlValue::Strings(_) => None,
         })
     }
 
@@ -30,7 +30,7 @@ impl TomlDocument {
     pub fn integer(&mut self, table: &str, key: &str) -> Result<i64, TomlError> {
         self.take(table, key, TomlKind::Integer, |value| match value {
             TomlValue::Integer(number) => Some(*number),
-            TomlValue::String(_) | TomlValue::Boolean(_) => None,
+            TomlValue::String(_) | TomlValue::Boolean(_) | TomlValue::Strings(_) => None,
         })
     }
 
@@ -42,7 +42,20 @@ impl TomlDocument {
     pub fn boolean(&mut self, table: &str, key: &str) -> Result<bool, TomlError> {
         self.take(table, key, TomlKind::Boolean, |value| match value {
             TomlValue::Boolean(flag) => Some(*flag),
-            TomlValue::String(_) | TomlValue::Integer(_) => None,
+            TomlValue::String(_) | TomlValue::Integer(_) | TomlValue::Strings(_) => None,
+        })
+    }
+
+    /// Takes the setting `key` of table `table`, the empty name for the root table, an array of strings: its strings in
+    /// the order written.
+    ///
+    /// # Errors
+    ///
+    /// `Missing` when the document holds no such setting, `WrongKind` when it holds another kind of value.
+    pub fn strings(&mut self, table: &str, key: &str) -> Result<Vec<String>, TomlError> {
+        self.take(table, key, TomlKind::Strings, |value| match value {
+            TomlValue::Strings(texts) => Some(texts.clone()),
+            TomlValue::String(_) | TomlValue::Integer(_) | TomlValue::Boolean(_) => None,
         })
     }
 

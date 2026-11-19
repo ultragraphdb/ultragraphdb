@@ -80,6 +80,8 @@ address = "tcp://0.0.0.0:8082"
 [endpoint]
 address = "tcp://0.0.0.0:7080"
 plaintext = true
+[compute]
+advertised_address = "tcp://$F:7080"
 $(runtime)
 EOF
 }

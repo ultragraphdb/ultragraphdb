@@ -87,6 +87,7 @@ BDD_SRCS = glob(["tests/apart/**/*.rs"]) + [
     "tests/link_steps.rs",
     "tests/on_way_steps.rs",
     "tests/operation_steps.rs",
+    "tests/past_credit_steps.rs",
     "tests/played_stage.rs",
     "tests/relay_steps.rs",
     "tests/tightening_steps.rs",

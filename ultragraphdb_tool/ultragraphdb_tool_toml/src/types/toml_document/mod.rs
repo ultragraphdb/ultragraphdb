@@ -12,9 +12,9 @@ use crate::types::toml_table::TomlTable;
 
 /// A settings file, parsed: the root table first, then each table in the order of its header.
 ///
-/// A role reads its settings through [`string`](Self::string), [`integer`](Self::integer) and
-/// [`boolean`](Self::boolean), each taking the setting it reads, then calls [`finish`](Self::finish), which refuses
-/// any setting left untaken.
+/// A role reads its settings through [`string`](Self::string), [`integer`](Self::integer),
+/// [`boolean`](Self::boolean) and [`strings`](Self::strings), each taking the setting it reads, then calls
+/// [`finish`](Self::finish), which refuses any setting left untaken.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TomlDocument {
     tables: Vec<TomlTable>,

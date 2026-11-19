@@ -72,8 +72,7 @@ pub use crate::types::command::Command;
 pub use crate::types::commit::Commit;
 pub use crate::types::commit_operation::CommitOperation;
 pub use crate::types::commit_view::CommitView;
-pub use crate::types::compute_read::ComputeRead;
-pub use crate::types::compute_read_view::ComputeReadView;
+pub use crate::types::compute_node::ComputeNode;
 pub use crate::types::conditional_write::ConditionalWrite;
 pub use crate::types::conditional_write_view::ConditionalWriteView;
 pub use crate::types::conflict_kind::ConflictKind;
@@ -141,6 +140,10 @@ pub use crate::types::migrate_action::MigrateAction;
 pub use crate::types::migrate_state::MigrateState;
 pub use crate::types::migrate_view::MigrateView;
 pub use crate::types::monotonic::Monotonic;
+pub use crate::types::node_list::NodeList;
+pub use crate::types::node_state::NodeState;
+pub use crate::types::nodes::Nodes;
+pub use crate::types::nodes_view::NodesView;
 pub use crate::types::object_record::ObjectRecord;
 pub use crate::types::object_records::ObjectRecords;
 pub use crate::types::object_records_builder::ObjectRecordsBuilder;
@@ -192,6 +195,8 @@ pub use crate::types::retired_item::RetiredItem;
 pub use crate::types::retired_name::RetiredName;
 pub use crate::types::retired_name_view::RetiredNameView;
 pub use crate::types::role_kind::RoleKind;
+pub use crate::types::roster::Roster;
+pub use crate::types::roster_view::RosterView;
 pub use crate::types::round_body::RoundBody;
 pub use crate::types::round_header::RoundHeader;
 pub use crate::types::round_view::RoundView;
@@ -228,9 +233,10 @@ pub use crate::utils::constants::{
     DEFAULT_MAX_STREAMS, DEFAULT_MAX_WRITE_SET, DEFAULT_TRANSACTION_MS, DESCRIBE_ENTRY_SIZE,
     DETAIL_TRANSACTION_NOT_HELD, DETAIL_VALUE_CUT, FIRST_CHUNK_SIZE, FLAG_LAST, HEADER_SIZE,
     LEAF_SIZE, MAX_EPOCH, MAX_FRAME_FLOOR, MAX_FRAME_FLOOR_U32, MAX_FRAME_SIZE, MAX_FRAME_SIZE_U32,
-    MAX_TERM_DEPTH, OPERATION_RESULT_SIZE, PATTERN_COLUMNS_MAX, PROTOCOL_VERSION, PURGE_IRIS_MAX,
-    QUERY_COLUMNS_MAX, QUERY_TEXT_RESERVE, RECORD_FIXED_SIZE, RECORD_OPERATION_SIZE,
-    RECORD_REGISTRATION_SIZE, RECORD_SECTIONS, REPLICA_COMMANDS, RETIRED_COMMANDS,
-    RETIRED_NAME_SIZE, ROLE_COMMANDS, ROLE_MAX_STREAMS, SCAN_RANGE_SIZE, SOURCE_NAME_MAX,
-    WARNING_MESSAGE_MAX, WARNING_SIZE, WARNINGS_MAX,
+    MAX_TERM_DEPTH, NODE_TAGS_MAX, NODES_MAX, OPERATION_RESULT_SIZE, PATTERN_COLUMNS_MAX,
+    PROTOCOL_VERSION, PURGE_IRIS_MAX, QUERY_COLUMNS_MAX, QUERY_TEXT_RESERVE, RECORD_FIXED_SIZE,
+    RECORD_OPERATION_SIZE, RECORD_REGISTRATION_SIZE, RECORD_SECTIONS, REPLICA_COMMANDS,
+    RETIRED_COMMANDS, RETIRED_NAME_SIZE, ROLE_COMMANDS, ROLE_MAX_STREAMS, SCAN_RANGE_SIZE,
+    SOURCE_NAME_MAX, TAGS_MAX, WARNING_MESSAGE_MAX, WARNING_SIZE, WARNINGS_MAX,
 };
+pub use crate::utils::node_text::{is_advertised_address, is_tag};

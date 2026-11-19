@@ -29,7 +29,7 @@ use crate::utils::serve_tests::{CLUSTER, PASSWORD, bounded, credentials, free_tc
 #[test]
 fn test_a_password_saslprep_refuses_fails_the_authentication() -> TestResult {
     bounded(async {
-        let address = serving(&free_tcp()?, Endpoint::Compute).await?;
+        let address = serving(&free_tcp()?, Endpoint::Partition).await?;
         let refused = RoleClient::dial(&address, CLUSTER, "compute", "s3\u{7}cret")
             .await
             .err()
@@ -47,7 +47,7 @@ fn test_a_password_saslprep_refuses_fails_the_authentication() -> TestResult {
 #[test]
 fn test_a_name_too_long_to_authenticate_is_refused_as_a_frame_not_built() -> TestResult {
     bounded(async {
-        let address = serving(&free_tcp()?, Endpoint::Compute).await?;
+        let address = serving(&free_tcp()?, Endpoint::Partition).await?;
         let name = ",".repeat(MAX_FRAME_SIZE / 2);
         let refused = RoleClient::dial(&address, CLUSTER, &name, PASSWORD)
             .await

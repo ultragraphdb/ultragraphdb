@@ -126,6 +126,15 @@ impl SettingsReader {
         }
     }
 
+    /// The array of strings `key` of `table`, its strings in the order written; `None` when the settings do not name it.
+    pub(crate) fn strings(
+        &mut self,
+        table: &str,
+        key: &str,
+    ) -> Result<Option<Vec<String>>, ServiceConfigError> {
+        self.read(|document| document.strings(table, key))
+    }
+
     /// The boolean setting `key` of `table`.
     pub(crate) fn boolean(
         &mut self,

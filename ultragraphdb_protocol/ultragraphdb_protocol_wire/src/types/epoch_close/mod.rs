@@ -17,6 +17,7 @@ use crate::types::catalog_announcement::CatalogAnnouncement;
 /// | 0 | `epoch` | epoch, 1 to 2⁴² − 1 |
 /// | 8 | `time` | u64: microseconds of Unix time |
 /// | 16 | `more` | u8 boolean: another frame of this close follows |
+/// | 17 | `nodes` | u8 boolean: a command changed the list of compute nodes since the previous close; the same in every frame of one close |
 /// | 24 | `placement` | u64: the placement version taking effect at `epoch + 1`, 0 for none |
 ///
 /// | Section | Contents |
@@ -28,6 +29,7 @@ pub struct EpochClose {
     epoch: u64,
     time: u64,
     more: bool,
+    nodes: bool,
     placement: u64,
     announcements: Vec<CatalogAnnouncement>,
     evictions: Vec<[u8; 16]>,
@@ -41,6 +43,7 @@ impl EpochClose {
             epoch,
             time,
             more: false,
+            nodes: false,
             placement: 0,
             announcements: Vec::new(),
             evictions: Vec::new(),
@@ -51,6 +54,13 @@ impl EpochClose {
     #[must_use]
     pub fn with_more(mut self) -> Self {
         self.more = true;
+        self
+    }
+
+    /// The close naming a change of the list of compute nodes since the previous close.
+    #[must_use]
+    pub fn with_nodes(mut self) -> Self {
+        self.nodes = true;
         self
     }
 
@@ -87,6 +97,12 @@ impl EpochClose {
     #[must_use]
     pub fn more(&self) -> bool {
         self.more
+    }
+
+    /// Whether the list of compute nodes changed since the previous close.
+    #[must_use]
+    pub fn nodes(&self) -> bool {
+        self.nodes
     }
 
     /// The placement version the close announces, 0 for none.

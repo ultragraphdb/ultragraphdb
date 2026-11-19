@@ -520,7 +520,7 @@ fn test_a_resume_key_naming_an_unheld_term_past_the_frame_is_refused_within_it()
         let pattern = Pattern::of(Some(SUBJECT), Some(PREDICATE), None);
         let first = answer(&cluster, &snapshot(&pattern, tenant)?.with_limit(1)).await?;
         let held = first.resume();
-        let key = ResumeKeyView::read(&held)?;
+        let key = ResumeKeyView::read(ultragraphdb_protocol_wire::Command::Read, &held)?;
         let unheld = format!("{SUBJECT}/{}", "u".repeat(MAX_FRAME_FLOOR));
         let mut terms = TermTable::new();
         let row = ResumeRow::new(

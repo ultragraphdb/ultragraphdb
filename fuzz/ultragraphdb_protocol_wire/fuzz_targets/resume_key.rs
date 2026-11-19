@@ -11,10 +11,10 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use ultragraphdb_protocol_wire::{ResumeKey, ResumeKeyView, xxh3_64};
+use ultragraphdb_protocol_wire::{Command, ResumeKey, ResumeKeyView, xxh3_64};
 
 fn check(data: &[u8]) {
-    let Ok(view) = ResumeKeyView::read(data) else {
+    let Ok(view) = ResumeKeyView::read(Command::Read, data) else {
         return;
     };
     let key = ResumeKey::new(

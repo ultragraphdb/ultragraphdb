@@ -21,6 +21,8 @@ pub mod utils {
     pub mod golden_bodies;
     #[path = "golden_roles.rs"]
     pub mod golden_roles;
+    #[path = "node_frames.rs"]
+    pub mod node_frames;
     #[path = "system_frames.rs"]
     pub mod system_frames;
     #[path = "term_records.rs"]
@@ -31,6 +33,7 @@ pub mod utils {
 
 mod bodies_steps;
 mod frames_steps;
+mod nodes_steps;
 mod system_steps;
 mod ugs_steps;
 
@@ -54,6 +57,7 @@ pub struct Steps {
     terms: Vec<(Vec<u8>, Option<String>)>,
     ugs: ugs_steps::UgsSteps,
     system: system_steps::SystemSteps,
+    nodes: nodes_steps::NodesSteps,
 }
 
 // One header for every frame.
@@ -285,17 +289,18 @@ fn command_named(w: &mut Steps) -> TestResult {
 
 #[when("a frame carries a retired command's number")]
 fn retired_number(w: &mut Steps) -> TestResult {
-    // No command is retired yet: RETIRED_COMMANDS is empty, and retiring one removes its variant, so a retired
-    // number is a number outside the registry. Every such number is sent here, the retired ones among them.
+    // Retiring a command removes its variant, so a retired number is a number outside the registry: RETIRED_COMMANDS,
+    // 523, and every number never assigned are sent here.
     let numbers: Vec<u16> = RETIRED_COMMANDS
         .iter()
         .copied()
         .chain((0..=u16::MAX).filter(|n| {
             !(1..=25).contains(n)
+                && *n != 27
                 && !(512..=531).contains(n)
-                && !(534..=536).contains(n)
-                && !(538..=539).contains(n)
+                && !(534..=539).contains(n)
         }))
+        // 523 is retired and sent once, as RETIRED_COMMANDS names it.
         .collect();
     assert_eq!(numbers.len(), 65_536 - Command::ALL.len());
     let golden = CREDIT.bytes()?;

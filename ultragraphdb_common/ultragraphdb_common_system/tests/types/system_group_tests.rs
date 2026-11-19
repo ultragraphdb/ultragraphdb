@@ -12,7 +12,7 @@ use ultragraphdb_common_service_config::ServiceConfig;
 use ultragraphdb_common_system::{SystemGroup, SystemStart, SystemThread, start_system};
 use ultragraphdb_core_ids::Tenant;
 use ultragraphdb_error_role::RoleError;
-use ultragraphdb_protocol_wire::{ErrorCode, Join, RoleKind};
+use ultragraphdb_protocol_wire::{ErrorCode, Join, NodeState, RoleKind};
 use ultragraphdb_store_sim::LogCapture;
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
 use ultragraphdb_transactions_log::{CompioStorage, Wal, WalConfig};
@@ -192,10 +192,11 @@ fn test_what_the_owner_refuses_it_names() -> TestResult {
         assert_eq!(large.code(), ErrorCode::Refused);
         assert_eq!(large.detail(), MetadataConfig::new().block_size_max());
         assert!(handle.members().await.context("the members")?.is_empty());
-        let compute = Join::compute("tcp://c:1");
+        let compute = Join::compute(NodeState::Serving, "tcp://c:1", vec!["query".to_string()]);
         assert_eq!(compute.kind(), RoleKind::Compute);
         assert!(handle.join(compute).await.is_ok());
-        assert_eq!(handle.members().await.context("the members")?.len(), 1);
+        // A compute node has no role address and is no member (`PROTOCOL.md` §13.2).
+        assert!(handle.members().await.context("the members")?.is_empty());
         running.stopped().await?;
         Ok(())
     })

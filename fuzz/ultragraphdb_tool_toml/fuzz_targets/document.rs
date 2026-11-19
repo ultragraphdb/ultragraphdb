@@ -53,6 +53,10 @@ fn write(document: &TomlDocument) -> String {
                 TomlValue::String(s) => quote(s),
                 TomlValue::Integer(n) => n.to_string(),
                 TomlValue::Boolean(b) => b.to_string(),
+                TomlValue::Strings(texts) => {
+                    let quoted: Vec<String> = texts.iter().map(|t| quote(t)).collect();
+                    format!("[{}]", quoted.join(", "))
+                }
             };
             text.push_str(&format!("{} = {value}\n", entry.key()));
         }
@@ -71,6 +75,9 @@ fuzz_target!(|data: &[u8]| {
             TomlValue::String(s) => assert_eq!(reading.string(table, key).as_ref(), Ok(s)),
             TomlValue::Integer(n) => assert_eq!(reading.integer(table, key), Ok(*n)),
             TomlValue::Boolean(b) => assert_eq!(reading.boolean(table, key), Ok(*b)),
+            TomlValue::Strings(texts) => {
+                assert_eq!(reading.strings(table, key).as_ref(), Ok(texts))
+            }
         }
     }
     assert_eq!(reading.finish(), Ok(()), "every setting was read");

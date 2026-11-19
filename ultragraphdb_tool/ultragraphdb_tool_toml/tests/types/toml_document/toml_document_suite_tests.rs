@@ -36,10 +36,11 @@ fn test_every_invalid_document_is_refused_as_unsupported_or_invalid() -> TestRes
     Ok(())
 }
 
+/// The seeds are the valid documents and one array seed, a compute instance's settings (`SOURCE.txt`).
 #[test]
 fn test_the_fuzz_seeds_are_the_valid_documents_and_parse() -> TestResult {
     let seeds = files(&testdata_dir()?.join("fuzz_seeds").join("document"), "toml")?;
-    assert_eq!(seeds.len(), VALID_DOCUMENTS);
+    assert_eq!(seeds.len(), VALID_DOCUMENTS + 1);
     for seed in &seeds {
         let bytes = fs::read(seed).context("a seed")?;
         let parsed = TomlDocument::parse(&bytes);

@@ -4,8 +4,8 @@
  */
 
 //! The system group the test plays at an address of its own on the test's runtime: it answers compute's Placement with
-//! the bucket ranges it is given, its Members with the played partitions' addresses and the compute processes that
-//! joined, its Join by listing the compute process, and its Catalog
+//! the bucket ranges it is given, its Members with the played partitions' addresses, its Join with the Join's own
+//! fields, and its Catalog
 //! with the versions it holds, across frames within compute's `max_frame`, each after a delay the test may set. It may
 //! stop answering, turning every connection away before its Welcome, as a group gone does, and restart, closing every
 //! connection it holds.
@@ -26,7 +26,7 @@ use ultragraphdb_protocol_transport_compio::Listener;
 use ultragraphdb_protocol_wire::{
     BodyBuilder, BodyView, BucketRange, Catalog, CatalogView, Command, ErrorCode, ErrorReply,
     FLAG_LAST, FrameView, Header, Join, JoinView, MAX_FRAME_FLOOR, Members, Placement,
-    PreferredLeader, RoleKind,
+    PreferredLeader,
 };
 use ultragraphdb_tool_bdd::TestResult;
 
@@ -57,7 +57,6 @@ pub struct PlayedSystem {
     address: String,
     ranges: Rc<[(u32, u32, u32)]>,
     storage: Rc<RefCell<Vec<(u32, String)>>>,
-    compute: Rc<RefCell<Vec<String>>>,
     joins: Rc<RefCell<Vec<String>>>,
     versions: Rc<RefCell<Vec<Catalog>>>,
     members_delay: Rc<Cell<Duration>>,
@@ -89,7 +88,6 @@ impl PlayedSystem {
             address,
             ranges: Rc::from(ranges),
             storage: Rc::default(),
-            compute: Rc::default(),
             joins: Rc::default(),
             versions: Rc::default(),
             members_delay: Rc::default(),
@@ -139,21 +137,9 @@ impl PlayedSystem {
             .push((partition, address.to_string()));
     }
 
-    /// Lists a compute process at `address`.
-    pub fn list_compute(&self, address: &str) {
-        self.compute.borrow_mut().push(address.to_string());
-    }
-
-    /// Lists no compute process, as a group restarted holds none until each joins again.
-    pub fn forget_compute(&self) {
-        self.compute.borrow_mut().clear();
-    }
-
-    /// Restarts: every connection it holds is closed, as its host's sockets close with it, and it lists no compute process,
-    /// holding no Join from before.
+    /// Restarts: every connection it holds is closed, as its host's sockets close with it.
     pub fn restart(&self) {
         self.connections.borrow_mut().clear();
-        self.forget_compute();
     }
 
     /// How many requests it has taken and not yet answered on the wire.
@@ -240,26 +226,28 @@ impl PlayedSystem {
 
     fn members(&self) -> Members {
         let mut members = Members::new();
-        let mut compute = self.compute.borrow().clone();
-        compute.sort_unstable();
-        compute.dedup();
-        for address in compute {
-            members.push_compute(address);
-        }
         for (partition, address) in self.storage.borrow().iter() {
             members.push_storage(*partition, address.clone());
         }
         members
     }
 
-    /// The Join of a compute process `view` names, taken: the process is listed from now on.
+    /// The Join `view` names, taken and answered with its own fields; its address recorded, a compute node's advertised
+    /// one.
     fn join(&self, view: &JoinView<'_>) -> Join {
-        let address = view.address().to_string();
-        self.joins.borrow_mut().push(address.clone());
-        if view.kind() == RoleKind::Compute {
-            self.list_compute(&address);
-        }
-        Join::compute(address)
+        let Some(state) = view.state() else {
+            self.joins.borrow_mut().push(view.address().to_string());
+            let partitions = (0..view.partition_count())
+                .filter_map(|at| view.partition(at))
+                .collect();
+            return Join::storage(view.address(), partitions);
+        };
+        self.joins.borrow_mut().push(view.advertised().to_string());
+        Join::compute(
+            state,
+            view.advertised(),
+            view.tags().iter().map(String::from).collect(),
+        )
     }
 
     /// The version `asked` names, the tenant's latest for `version` 0.

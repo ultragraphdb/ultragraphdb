@@ -143,16 +143,13 @@ fn test_only_a_compute_nodes_connection_asks_from_the_latest_close() -> TestResu
     });
     let view = SubscribeView::from_frame(&frame_of(&latest)?)?;
     view.check_sender(RoleKind::Compute)?;
-    for sender in [RoleKind::Storage, RoleKind::Frontend] {
-        assert_eq!(
-            view.check_sender(sender).err(),
-            Some(ProtocolError::field_value(514, "latest", 1)),
-            "{sender:?}"
-        );
-    }
+    assert_eq!(
+        view.check_sender(RoleKind::Storage).err(),
+        Some(ProtocolError::field_value(514, "latest", 1))
+    );
     let golden = bytes("subscribe")?;
     let from_an_epoch = SubscribeView::from_frame(&frame_of(&golden)?)?;
-    for sender in [RoleKind::Frontend, RoleKind::Storage, RoleKind::Compute] {
+    for sender in [RoleKind::Storage, RoleKind::Compute] {
         from_an_epoch.check_sender(sender)?;
     }
     Ok(())

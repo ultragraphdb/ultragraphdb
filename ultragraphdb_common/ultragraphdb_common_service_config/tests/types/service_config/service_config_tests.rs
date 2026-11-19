@@ -16,6 +16,8 @@ role_secret_file = "/secret"
 system_address = "tcp://f:1"
 partition_count = 12
 [compute]
+advertised_address = "tcp://c:4"
+tags = ["query", "gpu"]
 [endpoint]
 address = "tcp://e:3"
 tls_cert_file = "/cert"
@@ -64,6 +66,8 @@ fn test_every_setting_reaches_its_field() -> TestResult {
     assert_eq!(c.cluster().role_secret_file(), Some("/secret"));
     assert_eq!(c.cluster().system_address(), Some("tcp://f:1"));
     assert_eq!(c.cluster().partition_count(), Some(12));
+    assert_eq!(c.compute().advertised_address(), Some("tcp://c:4"));
+    assert_eq!(c.compute().tags(), ["query", "gpu"]);
     assert_eq!(c.endpoint().address(), Some("tcp://e:3"));
     assert_eq!(c.endpoint().tls_cert_file(), Some("/cert"));
     assert_eq!(c.endpoint().tls_key_file(), Some("/key"));

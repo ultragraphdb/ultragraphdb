@@ -246,10 +246,17 @@ impl Session for PlayedConnection {
             let partitions: Vec<u32> = (0..join.partition_count())
                 .filter_map(|index| join.partition(index))
                 .collect();
-            return if partitions.is_empty() {
-                built(&Join::compute(join.address()), stream, command)
-            } else {
-                built(&Join::storage(join.address(), partitions), stream, command)
+            return match join.state() {
+                Some(state) => built(
+                    &Join::compute(
+                        state,
+                        join.advertised(),
+                        join.tags().iter().map(String::from).collect(),
+                    ),
+                    stream,
+                    command,
+                ),
+                None => built(&Join::storage(join.address(), partitions), stream, command),
             };
         }
         if command == Command::Members {

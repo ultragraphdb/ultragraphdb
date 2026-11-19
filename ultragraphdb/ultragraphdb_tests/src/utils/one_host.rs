@@ -87,7 +87,7 @@ fn named(settings: &[(&str, String)]) -> Vec<(String, String)> {
 }
 
 /// The settings of a compute process dialling the system group and serving clients at [`client_address`] in clear text,
-/// each named `table.key`.
+/// which it advertises, each named `table.key`.
 ///
 /// # Errors
 ///
@@ -105,6 +105,10 @@ pub fn compute_on_one_host() -> TestResult<Vec<(String, String)>> {
         ),
         ("endpoint.address", format!("tcp://{}", client_address()?)),
         ("endpoint.plaintext", "true".to_string()),
+        (
+            "compute.advertised_address",
+            format!("tcp://{}", client_address()?),
+        ),
     ]))
 }
 

@@ -211,8 +211,6 @@ impl SystemSession {
         let named = match role {
             RoleKind::Compute => partition == 0,
             RoleKind::Storage => partition != 0,
-            // No connection acts as the retired frontend: `role_named` names no such role.
-            RoleKind::Frontend => false,
         };
         if !named {
             let rule = ProtocolError::field_value(
@@ -347,8 +345,12 @@ fn close_frame(
 
 /// The Join's own fields, held past its frame.
 fn joined(join: &JoinView<'_>) -> Join {
-    if join.kind() == RoleKind::Compute {
-        return Join::compute(join.address());
+    if let Some(state) = join.state() {
+        return Join::compute(
+            state,
+            join.advertised(),
+            join.tags().iter().map(String::from).collect(),
+        );
     }
     let partitions = (0..join.partition_count())
         .filter_map(|index| join.partition(index))

@@ -28,6 +28,7 @@ fn test_each_rule_is_named() {
             TomlInvalid::IntegerOutOfRange,
             "an integer outside the 64-bit signed range",
         ),
+        (TomlInvalid::MalformedArray, "a malformed array"),
         (
             TomlInvalid::TrailingCharacters,
             "characters other than a comment after the value or header",

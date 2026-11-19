@@ -23,11 +23,9 @@ fn test_the_builder_lays_out_the_golden_members() -> TestResult {
     Ok(())
 }
 
-/// The golden Members reply.
+/// The golden Members reply: storage alone, partitions 2 and 5 on one process and 9 on another.
 pub fn golden_members_reply() -> Members {
     let mut members = Members::new();
-    members.push_compute("tcp://compute-a:7400");
-    members.push_compute("tcp://compute-b:7400");
     members.push_storage(2, "tcp://storage-1:7300");
     members.push_storage(5, "tcp://storage-1:7300");
     members.push_storage(9, "tcp://storage-2:7300");
@@ -52,17 +50,15 @@ fn test_the_getters_give_back_the_members_in_the_order_pushed() {
     assert_eq!(request.get(0), None);
     let reply = golden_members_reply();
     assert!(!reply.is_empty());
-    assert_eq!(reply.len(), 5);
+    assert_eq!(reply.len(), 3);
     let members: Vec<_> = (0..reply.len()).map(|i| reply.get(i)).collect();
     assert_eq!(
         members,
         [
-            Some((RoleKind::Compute, 0, "tcp://compute-a:7400")),
-            Some((RoleKind::Compute, 0, "tcp://compute-b:7400")),
             Some((RoleKind::Storage, 2, "tcp://storage-1:7300")),
             Some((RoleKind::Storage, 5, "tcp://storage-1:7300")),
             Some((RoleKind::Storage, 9, "tcp://storage-2:7300")),
         ]
     );
-    assert_eq!(reply.get(5), None);
+    assert_eq!(reply.get(3), None);
 }

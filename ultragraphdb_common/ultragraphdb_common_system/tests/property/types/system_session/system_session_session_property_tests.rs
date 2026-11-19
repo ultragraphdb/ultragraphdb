@@ -24,10 +24,9 @@ use ultragraphdb_protocol_scram::ScramVerifier;
 use ultragraphdb_protocol_transport::Address;
 use ultragraphdb_protocol_wire::{
     Bind, BindKind, BodyView, Catalog, CatalogFrames, Challenge, Check, CheckKind, CloseRequest,
-    Command, ComputeRead, Credit, Declare, Declared, DeclaredPredicate, Defaults, Ended,
-    EpochCloseView, ErrorCode, ErrorReplyView, FLAG_LAST, Join, Lease, MAX_FRAME_FLOOR_U32,
-    MAX_FRAME_SIZE_U32, Members, PatternSlot, Placement, QuadPattern, ReadLevel, Session,
-    SessionCheck, Subscribe, TermTable, Verify,
+    Command, Credit, Declare, Declared, DeclaredPredicate, Defaults, Ended, EpochCloseView,
+    ErrorCode, ErrorReplyView, FLAG_LAST, Join, Lease, MAX_FRAME_FLOOR_U32, MAX_FRAME_SIZE_U32,
+    Members, Placement, Session, SessionCheck, Subscribe, Verify,
 };
 use ultragraphdb_transactions_log::SimStorage;
 
@@ -245,7 +244,9 @@ fn table_has(role: &str, command: Command) -> bool {
 async fn send(client: &mut RoleClient, command: Command) -> Option<()> {
     let session = 7_u128.to_be_bytes();
     let sent = if command == Command::Join {
-        client.send_only(&Join::compute("tcp://127.0.0.1:9")).await
+        client
+            .send_only(&Join::storage("tcp://127.0.0.1:9", vec![1]))
+            .await
     } else if command == Command::Members {
         client.send_only(&Members::new()).await
     } else if command == Command::Placement {
@@ -289,29 +290,13 @@ async fn send(client: &mut RoleClient, command: Command) -> Option<()> {
         client
             .send_only(&Bind::new(1, BindKind::Transaction, 0, 0, 0, [1; 16]))
             .await
-    } else if command == Command::ComputeRead {
-        let pattern = QuadPattern::new(
-            PatternSlot::Unbound,
-            PatternSlot::Unbound,
-            PatternSlot::Unbound,
-            PatternSlot::Unbound,
-        );
-        let read = ComputeRead::new(
-            0,
-            true,
-            ReadLevel::Snapshot,
-            TermTable::new(),
-            pattern,
-            Vec::new(),
-        );
-        client.send_only(&read).await
     } else {
         return None;
     };
     sent.ok()
 }
 
-/// L3.35 and L6.4: over the two roles and the commands the test builds a body of, Bind and ComputeRead (523) among them, a
+/// L3.35 and L6.4: over the two roles and the commands the test builds a body of, Bind among them, a
 /// command the endpoint table does not have the connection's role send is refused as `CommandNotServed` naming it, Error 1 on
 /// stream 0 and the connection closed; one it has is not. A number section 3 holds no command of is refused by the frame's
 /// own checks before the connection's session sees it, the wire's law (`Command::from_number`).
@@ -320,7 +305,6 @@ fn test_the_endpoint_table_by_role(tc: TestCase) {
     let role = tc.draw(gs::sampled_from(ROLES.to_vec()));
     let command = tc.draw(gs::sampled_from(vec![
         Command::Bind,
-        Command::ComputeRead,
         Command::Ended,
         Command::Join,
         Command::Members,

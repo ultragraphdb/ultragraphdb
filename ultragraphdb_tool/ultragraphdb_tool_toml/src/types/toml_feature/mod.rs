@@ -23,8 +23,12 @@ pub enum TomlFeature {
     InfinitiesAndNan,
     /// An offset or local date-time, a local date or a local time, as `1979-05-27` or `07:32:00`.
     DatesAndTimes,
-    /// A value in brackets, as `["a", "b"]`.
-    Arrays,
+    /// An array holding a value other than a basic string, as `[1, 2]` or `['a']`.
+    ArraysOfOtherValues,
+    /// An array inside an array, as `[["a"]]`.
+    NestedArrays,
+    /// An array not closed on the line that opens it.
+    MultiLineArrays,
     /// A table in braces, as `{ a = 1 }`.
     InlineTables,
     /// A header in double brackets, as `[[a]]`.

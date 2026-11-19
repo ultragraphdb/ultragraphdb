@@ -14,6 +14,7 @@ pub mod continuation;
 pub mod fields;
 pub mod key_value_writer;
 pub mod le;
+pub mod node_text;
 pub mod operation;
 pub mod results;
 pub mod term_kind;

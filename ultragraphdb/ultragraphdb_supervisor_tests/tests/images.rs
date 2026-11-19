@@ -615,11 +615,13 @@ pub(crate) fn write_and_read(c: &Containers) -> TestResult<Vec<Vec<String>>> {
     })
 }
 
-/// The `dev-net` profile with every role at its own container's name in place of the loopback, every listener this host
-/// reaches open on the container's interfaces, and its secrets and central file under `/secrets`.
+/// The `dev-net` profile with every role at its own container's name in place of the loopback, compute's advertised address
+/// among them, every listener this host reaches open on the container's interfaces, and its secrets and central file under
+/// `/secrets`.
 fn over_three_hosts(text: &str) -> String {
     text.replace("tcp://127.0.0.1:7081", "tcp://storage:7081")
         .replace("tcp://127.0.0.1:7100", "tcp://storage:7100")
+        .replace("tcp://127.0.0.1:7080", "tcp://compute:7080")
         .replace("tcp://127.0.0.1:", "tcp://0.0.0.0:")
         .replace("/data/config/read.key", "/secrets/read.key")
         .replace("/data/config/admin.key", "/secrets/admin.key")

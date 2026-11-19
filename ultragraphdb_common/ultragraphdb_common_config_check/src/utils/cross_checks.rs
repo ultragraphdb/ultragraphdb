@@ -15,17 +15,18 @@ use ultragraphdb_tool_toml::TomlDocument;
 use crate::types::defect::Defect;
 use crate::types::instance::Instance;
 use crate::types::target_files::TargetFiles;
+use crate::utils::compute_check::compute;
 use crate::utils::merge::instances;
 
 /// One check's view of a target: its name and its parsed instances.
-struct Checking<'a> {
+pub(crate) struct Checking<'a> {
     target: &'a TargetFiles,
     instances: Vec<Instance>,
     defects: Vec<Defect>,
 }
 
 impl Checking<'_> {
-    fn report(
+    pub(crate) fn report(
         &mut self,
         instance: &str,
         setting: &str,
@@ -106,6 +107,7 @@ pub(crate) fn cross_checks(target: &TargetFiles, active: Option<&TargetFiles>) -
     let held: Vec<Instance> = checking.instances.clone();
     roles(&mut checking, &held);
     tables(&mut checking, &held);
+    compute(&mut checking, &held);
     for instance in &held {
         if let Some(config) = instance.config() {
             required(&mut checking, instance, config);

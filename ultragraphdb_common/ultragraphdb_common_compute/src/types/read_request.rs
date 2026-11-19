@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use ultragraphdb_protocol_wire::{MAX_FRAME_FLOOR_U32, ReadLevel, RequestTerm};
+use ultragraphdb_protocol_wire::{Command, MAX_FRAME_FLOOR_U32, ReadLevel, RequestTerm};
 use xxhash_rust::xxh3::xxh3_64;
 
 use crate::types::graph_slot::GraphSlot;
@@ -35,6 +35,8 @@ pub struct ReadRequest {
     pub(crate) object: Option<RequestTerm>,
     pub(crate) resume: Vec<u8>,
     pub(crate) pattern_hash: u64,
+    /// The request carrying the read, a Read or an Execute.
+    pub(crate) command: Command,
     pub(crate) arrived: Instant,
 }
 
@@ -51,6 +53,7 @@ impl ReadRequest {
             limit,
             resume,
             pattern_hash,
+            command,
         } = pattern;
         Self {
             stream: 0,
@@ -72,6 +75,7 @@ impl ReadRequest {
             object,
             resume,
             pattern_hash,
+            command,
             arrived: now(),
         }
     }

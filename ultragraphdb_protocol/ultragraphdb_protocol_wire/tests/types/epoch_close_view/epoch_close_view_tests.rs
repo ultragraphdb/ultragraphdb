@@ -76,9 +76,10 @@ fn test_a_close_with_nothing_and_the_last_epoch_reads() -> TestResult {
 
 #[test]
 fn test_unused_bytes_epoch_and_more_are_checked_in_order() -> TestResult {
+    // C1.76: byte 17 is `nodes`; 18 is the first unused byte after it.
     assert_eq!(
-        header_refusal("epoch_close", |h| put(h, 17, 1, 1))?,
-        ProtocolError::reserved_not_zero(145)
+        header_refusal("epoch_close", |h| put(h, 18, 1, 1))?,
+        ProtocolError::reserved_not_zero(146)
     );
     assert_eq!(
         header_refusal("epoch_close", |h| {
@@ -207,5 +208,80 @@ fn test_evictions_name_a_session_and_ascend() -> TestResult {
         EpochCloseView::from_frame(&frame_of(&higher)?)?.eviction_count(),
         2
     );
+    Ok(())
+}
+
+/// C1.80: the golden close naming a change of the list reads `nodes` 1, and builds again to the same bytes; the golden
+/// close of stage 5.8 reads `nodes` 0.
+#[test]
+fn test_the_golden_close_naming_a_change_reads_nodes() -> TestResult {
+    let golden = bytes("epoch_close_nodes")?;
+    let view = EpochCloseView::from_frame(&frame_of(&golden)?)?;
+    assert_eq!(
+        (view.epoch(), view.time(), view.more(), view.nodes()),
+        (43, 1_798_761_600_223_456, false, true)
+    );
+    assert_eq!(view.placement(), 7);
+    assert_eq!(view.announcement(0), Some(CatalogAnnouncement::new(3, 13)));
+    assert_eq!((view.announcement_count(), view.eviction_count()), (1, 0));
+    assert_eq!(view_any(&golden)?, Ok(()));
+    let before = bytes("epoch_close")?;
+    assert!(!EpochCloseView::from_frame(&frame_of(&before)?)?.nodes());
+    Ok(())
+}
+
+/// C1.77, C1.79: `nodes` 2 or 255 is refused, after `more`.
+#[test]
+fn test_nodes_is_a_boolean_checked_after_more() -> TestResult {
+    for nodes in [2, 255] {
+        assert_eq!(
+            header_refusal("epoch_close", |h| put(h, 17, nodes, 1))?,
+            ProtocolError::field_value(515, "nodes", nodes)
+        );
+    }
+    assert_eq!(
+        header_refusal("epoch_close", |h| {
+            put(h, 16, 2, 1);
+            put(h, 17, 2, 1);
+        })?,
+        ProtocolError::field_value(515, "more", 2)
+    );
+    Ok(())
+}
+
+/// A change to a command header.
+type HeaderChange = fn(&mut [u8]);
+
+/// C1.78: a frame continuing a close holds its predecessor's `epoch`, `time`, `placement` and `nodes`; one that does
+/// not is refused naming the first field that differs.
+#[test]
+fn test_a_continuing_frame_holds_its_predecessors_fields() -> TestResult {
+    let first = bytes("epoch_close")?;
+    let before = EpochCloseView::from_frame(&frame_of(&first)?)?;
+    let same = with_command_header(&first, |h| put(h, 16, 0, 1));
+    EpochCloseView::from_frame(&frame_of(&same)?)?.continues(&before)?;
+    let cases: [(HeaderChange, ProtocolError); 4] = [
+        (
+            |h| put(h, 0, 41, 8),
+            ProtocolError::field_value(515, "epoch", 41),
+        ),
+        (
+            |h| put(h, 8, 7, 8),
+            ProtocolError::field_value(515, "epoch", 42),
+        ),
+        (
+            |h| put(h, 24, 9, 8),
+            ProtocolError::field_value(515, "placement", 9),
+        ),
+        (
+            |h| put(h, 17, 1, 1),
+            ProtocolError::field_value(515, "nodes", 1),
+        ),
+    ];
+    for (change, refusal) in cases {
+        let next = with_command_header(&same, change);
+        let view = EpochCloseView::from_frame(&frame_of(&next)?)?;
+        assert_eq!(view.continues(&before).err(), Some(refusal));
+    }
     Ok(())
 }

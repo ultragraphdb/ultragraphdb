@@ -10,18 +10,24 @@ What is here, under the suite's own paths:
 
 - invalid/: every document the suite's TOML 1.0.0 list (tests/files-toml-1.0.0) names under invalid/, 371 files,
   unchanged. Each must be refused.
-- valid/: the 38 documents of that list's 185 valid ones that use only the settings subset, each with the expected
+- valid/: the 39 documents of that list's 185 valid ones that use only the settings subset, each with the expected
   JSON beside it, unchanged. Each must parse to the values its JSON states.
 
 A valid document was taken when both of its views stay inside the subset: its JSON holds only string, integer and bool
-values, at the root or one table deep, with no array; and every line of its text is blank, a comment, a bare
-`[table]` header, or a bare key `=` a basic string, a decimal integer or a boolean, with spaces and tabs where TOML
-allows them and an optional comment after. The 147 left out each use a feature outside the subset: dotted or quoted
-keys, literal or multi-line strings, floats, dates and times, arrays, inline tables, arrays of tables, or hexadecimal,
-octal and binary integers.
+values and arrays of strings, at the root or one table deep; and every line of its text is blank, a comment, a bare
+`[table]` header, or a bare key `=` a basic string, a decimal integer, a boolean or an array of basic strings opened
+and closed on that line, with spaces and tabs where TOML allows them and an optional comment after. The 146 left out
+each use a feature outside the subset: dotted or quoted keys, literal or multi-line strings, floats, dates and times,
+arrays of other values, nested or spanning lines, inline tables, arrays of tables, or hexadecimal, octal and binary
+integers.
+
+The selection was first made on 2026-11-02, before the subset held arrays, and gave 38 documents. On 2026-11-19, when
+stage 5.9 added arrays of strings on one line, the same tag was fetched again by the same command and the selection run
+with arrays admitted: it gave the 38 again and valid/array/string-quote-comma-2.toml beside them.
 
 The selection was made by a script independent of the parser. tests/utils/toml_test_suite.rs reads these files, for
 the unit tests in tests/types/toml_document/toml_document_suite_tests.rs and the settings-toml scenarios.
 
-fuzz_seeds/document/ beside this directory holds the 38 valid documents again, named by their path with `/` as `-`,
-as the fuzz target's seeds.
+fuzz_seeds/document/ beside this directory holds the 39 valid documents again, named by their path with `/` as `-`,
+as the fuzz target's seeds, and settings-compute-arrays.toml, written for the repository: a compute instance's
+settings with its arrays of strings, one of them empty, so the fuzzer starts from the arrays the settings use.

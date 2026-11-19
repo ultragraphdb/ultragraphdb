@@ -677,15 +677,16 @@ use in that order. A list holds at most 1,024 nodes and 256 distinct tags, which
 (section 13.1), so every list fits one frame at the floor of `max_frame`.
 
 Order: the frame's `flags` 0 (`FieldValue` `"flags"`); unused bytes 12–127 zero; `version`; sections; the string lists (2, 3) and (4, 5); section 0 a whole number of
-16-byte nodes (`SectionLength`), at least one and at most 1,024 (`CountMismatch` `"nodes"`); as many addresses as
-nodes (`CountMismatch` `"addresses"`); at most 256 tags (`CountMismatch` `"tag strings"`); `self` below the nodes'
+16-byte nodes (`SectionLength`), at least one and at most 1,024 (`CountMismatch` `"nodes"`, the nodes against 1 for
+none and 1,024 for more); as many addresses as nodes (`CountMismatch` `"addresses"`, the addresses against the nodes);
+at most 256 tags (`CountMismatch` `"tag strings"`, the tags against 256); `self` below the nodes'
 count or `ABSENT`; section 1 a whole number of u32s (`SectionLength`), each below the tags' count (`IndexOutOfRange`,
 section 1, the reference); each node in order: bytes 11–15 zero (`PaddingNotZero`), `address` its own index, `tags`
 where the node before's references end, 0 for the first, `tag_count` 1 to 8 with `tags + tag_count` within section 1,
 `state` 1 or 2 (`FieldValue` `"node"`, the node's index); each address of the form above and above the one before by
 its UTF-8 bytes (`FieldValue` `"address"`, the node's index); a node's tags ascending by their bytes without repeat
 (`FieldValue` `"node tags"`, the node's index); the nodes' references ending with section 1 (`CountMismatch`
-`"tags"`); each tag 1 to 32 bytes of the characters above and referenced by a node (`FieldValue` `"tag"`, the tag's
+`"tags"`, the references against the sum of the nodes' `tag_count`); each tag 1 to 32 bytes of the characters above and referenced by a node (`FieldValue` `"tag"`, the tag's
 index).
 
 A client holds the list of the highest version it has received on any connection to the cluster. It replaces its list
@@ -3495,11 +3496,11 @@ Order: unused bytes 2–127 zero; `kind`, and the kind of the connection's role,
 (`FieldValue` `"kind"`), which the system group's session checks, knowing the role, as it checks a Subscribe's `latest`
 (section 13.3); `state`, 1 or 2 for kind 2 and 0 for kind 3; sections; section 0 for kind 3
 UTF-8, beginning `tcp://` or `unix://` (`FieldValue` `"address"`, the address's length in bytes), and empty for kind 2
-(`CountMismatch` `"address"`); section 1 a whole number of u32s (`SectionLength`); its partitions at least
+(`CountMismatch` `"address"`, its length against 0); section 1 a whole number of u32s (`SectionLength`); its partitions at least
 1 and ascending without repeat (`FieldValue` `"partition"`, the first partition breaking the rule); empty for kind 2 and
 not empty for kind 3 (`CountMismatch` `"partitions"`, the partitions sent against 0 for kind 2 and 1 for kind 3);
-section 2 for kind 2 an advertised address as section 5.4 states it (`FieldValue` `"advertised"`, its length), and
-empty for kind 3 (`CountMismatch` `"advertised"`); the string list (3, 4): for kind 2, one to eight tags (`CountMismatch` `"tags"`, the tags sent against 1 for none
+section 2 for kind 2 UTF-8 (`NotUtf8`) and an advertised address as section 5.4 states it (`FieldValue`
+`"advertised"`, its length), and empty for kind 3 (`CountMismatch` `"advertised"`, its length against 0); the string list (3, 4): for kind 2, one to eight tags (`CountMismatch` `"tags"`, the tags sent against 1 for none
 and 8 for more) and none for kind 3 (`CountMismatch` `"tags"`, the tags sent against 0); each tag 1 to 32
 bytes of `a` to `z`, `0` to `9` and `_`, ascending by their bytes without repeat (`FieldValue` `"tag"`, the tag's
 index). The system group refuses, with code 15 (Limit), `detail` the
@@ -4490,13 +4491,14 @@ session (`CountMismatch` `"sessions"`); each not all zero and above the one befo
 ### 13.26 Roster (537)
 
 A compute node reads the list of compute nodes from the system group (section 11.14), when an
-EpochClose names a change and at its start. The requester sends `version` 0 and six empty sections; the system group
-answers with the command header and the sections of Nodes (section 5.4), under the same rules, the list as the latest
-close that named a change left it and `version` that close's epoch.
+EpochClose names a change and at its start. Every Roster holds the command header of Nodes, `version` at 0 and `self` at
+8, with `self` `ABSENT`, since the list a system group holds is no node's own. The requester sends `version` 0 and six
+empty sections; the system group answers with the command header and the sections of Nodes (section 5.4), under the
+same rules, the list as the latest close that named a change left it and `version` that close's epoch.
 
-A body with `version` 0 and no node is a request. Order: unused bytes 8–127 zero; in a request, every section empty
-(`CountMismatch` `"roster"`, the sections' bytes, 0); a reply as section 5.4 states, with `self` `ABSENT` and with two
-exceptions: before any close has named a change, the reply holds the bytes of its request, which a compute node takes as
+A body with `version` 0 and no node is a request. Order: unused bytes 12–127 zero; `self` `ABSENT` (`FieldValue`
+`"self"`); sections; in a request, every section empty (`CountMismatch` `"roster"`, the sections' bytes, 0); a reply as
+section 5.4 states from `version` on, with two exceptions: before any close has named a change, the reply holds the bytes of its request, which a compute node takes as
 no list yet; and a reply may hold no node, at a `version` of 1 or more, when the last node has left the list. A compute
 node reads Roster at its start and for a close whose `epoch` is above the version it holds, and for no other.
 

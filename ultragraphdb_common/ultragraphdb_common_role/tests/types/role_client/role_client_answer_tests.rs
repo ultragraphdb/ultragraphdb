@@ -74,10 +74,12 @@ impl Session for Scripted {
     }
 }
 
-/// A Members frame of `count` compute members on `stream`, flagged `flags`.
+/// A Members frame of `count` storage members on `stream`, flagged `flags`.
 fn members_on(stream: u64, count: usize, flags: u8) -> Result<Vec<u8>, ProtocolError> {
     let mut members = Members::new();
-    (0..count).for_each(|member| members.push_compute(format!("tcp://compute-{member}:7082")));
+    (1u32..).take(count).for_each(|partition| {
+        members.push_storage(partition, format!("tcp://storage-{partition}:7081"))
+    });
     members.frame(
         Header::new(CLUSTER, Command::Members)
             .with_stream(stream)

@@ -116,17 +116,74 @@ fn the_valid_suite_agrees(w: &mut Steps) -> TestResult {
     Ok(())
 }
 
-#[when("a document holds `peers = [\"a\", \"b\"]` on line 3")]
-fn an_array_on_line_3(w: &mut Steps) {
-    let text = "name = \"dev\"\n[transport]\npeers = [\"a\", \"b\"]\n";
+#[when("the document `[compute]`, `tags = [ \"query\", \"high_memory\", ]`, `none = []` is parsed")]
+fn an_array_of_strings(w: &mut Steps) {
+    let text = "[compute]\ntags = [ \"query\", \"high_memory\", ]\nnone = []\n";
     w.parsed = Some(TomlDocument::parse(text.as_bytes()));
 }
 
-#[then("parsing fails with an unsupported-feature error naming arrays and line 3")]
+#[then(
+    "the table `compute` holds `tags`, the strings `query` and `high_memory` in that order, and `none`, no string"
+)]
+fn the_strings_in_order(w: &mut Steps) -> TestResult {
+    let document = parsed(w)??;
+    let written =
+        |texts: &[&str]| TomlValue::Strings(texts.iter().map(ToString::to_string).collect());
+    assert_eq!(
+        rows(&document),
+        [
+            row("compute", "tags", written(&["query", "high_memory"])),
+            row("compute", "none", written(&[])),
+        ]
+    );
+    Ok(())
+}
+
+#[when("a document holds `peers = [1, 2]` on line 3")]
+fn an_array_on_line_3(w: &mut Steps) {
+    let text = "name = \"dev\"\n[transport]\npeers = [1, 2]\n";
+    w.parsed = Some(TomlDocument::parse(text.as_bytes()));
+}
+
+#[then(
+    "parsing fails with an unsupported-feature error naming arrays of values other than basic strings and line 3"
+)]
 fn arrays_are_unsupported(w: &mut Steps) -> TestResult {
     let expected = TomlErrorEnum::Unsupported {
-        feature: TomlFeature::Arrays,
+        feature: TomlFeature::ArraysOfOtherValues,
         line: 3,
+    };
+    assert_eq!(refusal(w)?, expected);
+    Ok(())
+}
+
+#[when("a document holds `peers = [[\"a\"], [\"b\"]]` on line 2")]
+fn a_nested_array(w: &mut Steps) {
+    let text = "[transport]\npeers = [[\"a\"], [\"b\"]]\n";
+    w.parsed = Some(TomlDocument::parse(text.as_bytes()));
+}
+
+#[then("parsing fails with an unsupported-feature error naming nested arrays and line 2")]
+fn nested_arrays_are_unsupported(w: &mut Steps) -> TestResult {
+    let expected = TomlErrorEnum::Unsupported {
+        feature: TomlFeature::NestedArrays,
+        line: 2,
+    };
+    assert_eq!(refusal(w)?, expected);
+    Ok(())
+}
+
+#[when("a document holds `tags = [` on line 2, `\"query\",` on line 3 and `]` on line 4")]
+fn an_array_over_lines(w: &mut Steps) {
+    let text = "[compute]\ntags = [\n\"query\",\n]\n";
+    w.parsed = Some(TomlDocument::parse(text.as_bytes()));
+}
+
+#[then("parsing fails with an unsupported-feature error naming multi-line arrays and line 2")]
+fn multi_line_arrays_are_unsupported(w: &mut Steps) -> TestResult {
+    let expected = TomlErrorEnum::Unsupported {
+        feature: TomlFeature::MultiLineArrays,
+        line: 2,
     };
     assert_eq!(refusal(w)?, expected);
     Ok(())

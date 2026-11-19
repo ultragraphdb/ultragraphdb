@@ -9,7 +9,8 @@ use ultragraphdb_protocol_wire::{ErrorCode, RefusedRequest, RunsAgain};
 fn test_codes_keep_their_numbers() {
     // The table of ErrorCode's docs.
     let numbers: Vec<u16> = ErrorCode::ALL.iter().map(|c| c.number()).collect();
-    assert_eq!(numbers, (1..=31).collect::<Vec<u16>>());
+    // PROTOCOL.md §9.4: 1 to 31, then 33, Draining; 32, TagRequired, is stage 7's.
+    assert_eq!(numbers, (1..=31).chain([33]).collect::<Vec<u16>>());
     assert_eq!(ErrorCode::Protocol.number(), 1);
     assert_eq!(ErrorCode::Conflict.number(), 2);
     assert_eq!(ErrorCode::OperationFailed.number(), 8);
@@ -39,6 +40,9 @@ fn test_codes_keep_their_numbers() {
     assert_eq!(ErrorCode::from_number(30), Some(ErrorCode::EntityDeleted));
     assert_eq!(ErrorCode::from_number(31), Some(ErrorCode::Fenced));
     assert_eq!(ErrorCode::from_number(32), None);
+    assert_eq!(ErrorCode::Draining.number(), 33);
+    assert_eq!(ErrorCode::from_number(33), Some(ErrorCode::Draining));
+    assert_eq!(ErrorCode::from_number(34), None);
     assert_eq!(ErrorCode::from_number(u16::MAX), None);
 }
 
@@ -60,7 +64,9 @@ fn test_the_retryable_codes_are_the_tables() {
             ErrorCode::TimedOut,
             ErrorCode::WrongPartition,
             // PROTOCOL.md §9.4: code 31 is retryable after a delay; code 30 is not.
-            ErrorCode::Fenced
+            ErrorCode::Fenced,
+            // Code 33 is retryable at once, on another compute node.
+            ErrorCode::Draining
         ]
     );
 }
@@ -99,6 +105,7 @@ fn test_what_runs_again_is_the_tables() {
             } else if ![
                 ErrorCode::Busy,
                 ErrorCode::Fenced,
+                ErrorCode::Draining,
                 ErrorCode::SessionBusy,
                 ErrorCode::TimedOut,
                 ErrorCode::Unavailable,
@@ -167,4 +174,20 @@ fn test_fenced_runs_again_as_busy_and_entity_deleted_not_at_all() {
     }
     assert!(ErrorCode::Fenced.retryable());
     assert!(!ErrorCode::EntityDeleted.retryable());
+}
+
+/// PROTOCOL.md §9.4, code 33: a draining node's refusal writes nothing and leaves nothing in doubt, and the client sends
+/// the same request, a one-frame request with its session and request number, to another serving node; a refused Begin
+/// is the transaction begun again there. Every request a draining node refuses is a Begin or a one-frame request.
+#[test]
+fn test_draining_runs_the_same_request_again_elsewhere() {
+    assert_eq!(
+        ErrorCode::Draining.runs_again(RefusedRequest::OneFrame),
+        Some(RunsAgain::Request)
+    );
+    assert_eq!(
+        ErrorCode::Draining.runs_again(RefusedRequest::Other),
+        Some(RunsAgain::Transaction)
+    );
+    assert!(ErrorCode::Draining.retryable());
 }

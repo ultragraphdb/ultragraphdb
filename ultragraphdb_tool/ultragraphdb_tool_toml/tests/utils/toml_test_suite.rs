@@ -15,7 +15,7 @@ use ultragraphdb_tool_toml::TomlErrorEnum;
 use ultragraphdb_tool_toml::{TomlDocument, TomlValue};
 
 /// The valid documents vendored: those of the suite's 185 that use only the subset (SOURCE.txt).
-pub const VALID_DOCUMENTS: usize = 38;
+pub const VALID_DOCUMENTS: usize = 39;
 /// The invalid documents vendored: all of the suite's TOML 1.0.0 list (SOURCE.txt).
 pub const INVALID_DOCUMENTS: usize = 371;
 
@@ -72,6 +72,12 @@ fn leaf(value: &TomlValue) -> Value {
         TomlValue::String(text) => json!({"type": "string", "value": text}),
         TomlValue::Integer(number) => json!({"type": "integer", "value": number.to_string()}),
         TomlValue::Boolean(flag) => json!({"type": "bool", "value": flag.to_string()}),
+        TomlValue::Strings(texts) => Value::Array(
+            texts
+                .iter()
+                .map(|text| json!({"type": "string", "value": text}))
+                .collect(),
+        ),
     }
 }
 

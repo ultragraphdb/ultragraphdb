@@ -50,7 +50,7 @@ const STORAGE: &str = "[cluster]\nid = 7\nrole_secret_file = \"/run/secret\"\nsy
 /// `[system]` table.
 const STORAGE_1: &str = "[storage]\npartition_first = 1\nrole_address = \"tcp://10.0.0.2:7000\"\n[cluster]\npartition_count = 2\n[metadata]\n[sequencer]\nepoch_ms_min = 2\nepoch_ms_max = 10\n[system]\nrole_address = \"tcp://10.0.0.2:7100\"\ndata_dir = \"/data/system\"\n";
 const STORAGE_2: &str = "[storage]\npartition_first = 2\nrole_address = \"tcp://10.0.0.4:7000\"\n";
-const COMPUTE: &str = "[cluster]\nid = 7\nrole_secret_file = \"/run/secret\"\nsystem_address = \"tcp://10.0.0.2:7100\"\n[observability]\naddress = \"tcp://0.0.0.0:8080\"\n[endpoint]\naddress = \"tcp://10.0.0.3:7080\"\nplaintext = true\n";
+const COMPUTE: &str = "[cluster]\nid = 7\nrole_secret_file = \"/run/secret\"\nsystem_address = \"tcp://10.0.0.2:7100\"\n[observability]\naddress = \"tcp://0.0.0.0:8080\"\n[endpoint]\naddress = \"tcp://10.0.0.3:7080\"\nplaintext = true\n[compute]\nadvertised_address = \"tcp://10.0.0.3:7080\"\n";
 
 static FOLDERS: AtomicU32 = AtomicU32::new(0);
 
@@ -299,7 +299,7 @@ fn broken_start(w: &mut Steps) -> TestResult {
     let settings = w.folder.join("settings");
     std::fs::write(
         settings.join("ci_compute_1.toml"),
-        format!("{COMPUTE}[compute]\npartiton = 1\n"),
+        format!("{COMPUTE}partiton = 1\n"),
     )?;
     std::fs::write(
         settings.join("ci_storage.toml"),
@@ -532,7 +532,7 @@ fn broken_revision(w: &mut Steps) -> TestResult {
     let _pid = start_serving(w)?;
     let body = bundle(
         &STORAGE.replace("data_dir = \"/data/storage\"\n", ""),
-        &format!("{COMPUTE}[compute]\npartiton = 1\n"),
+        &format!("{COMPUTE}partiton = 1\n"),
     );
     w.reply = Some(ask(
         ADMIN_KEY,
@@ -779,7 +779,7 @@ fn cli_fails(w: &mut Steps) -> TestResult {
     prepare(w)?;
     std::fs::write(
         w.folder.join("settings").join("ci_compute_1.toml"),
-        format!("{COMPUTE}[compute]\npartiton = 1\n"),
+        format!("{COMPUTE}partiton = 1\n"),
     )?;
     cli(w)?;
     start_refused(w)

@@ -2198,7 +2198,10 @@ fn key_decoded(w: &mut Steps) -> TestResult {
         client.abort(own).await?;
         Ok((answer.column(0).concat(), answer.resume))
     })?;
-    let key = ultragraphdb_protocol_wire::ResumeKeyView::read(&resume)?;
+    let key = ultragraphdb_protocol_wire::ResumeKeyView::read(
+        ultragraphdb_protocol_wire::Command::Read,
+        &resume,
+    )?;
     let held = (0..u32::try_from(key.terms().len())?)
         .filter_map(|index| key.terms().get(index))
         .filter_map(|term| match term {

@@ -171,7 +171,6 @@ impl PlayedPeer {
             .with_flags(FLAG_LAST);
         if view.command() == Command::Members {
             let mut members = Members::new();
-            members.push_compute("tcp://127.0.0.1:2");
             if self.listed {
                 members.push_storage(PARTITION + 1, self.home.clone());
             }

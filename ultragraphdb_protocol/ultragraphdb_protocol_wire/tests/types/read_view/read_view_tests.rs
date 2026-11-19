@@ -91,28 +91,15 @@ fn test_the_pattern_hash_covers_the_pattern_and_its_terms_alone() -> TestResult 
     Ok(())
 }
 
-/// A Read's pattern hash is the one a ComputeRead of the same table and pattern held, so a resume key written before the
-/// ComputeRead's removal names the same pattern.
+/// A Read's pattern hash is XXH3-64 of its bound pattern, its term table's records and the table's text, back to back
+/// (`PROTOCOL.md` §11.8), hashed here by xxhash-rust over sections 0 to 2 split from the frame by its section table.
 #[test]
-fn test_the_pattern_hash_is_the_compute_read_s() -> TestResult {
-    use ultragraphdb_protocol_wire::{
-        BodyBuilder, Command, ComputeRead, ComputeReadView, Header, ReadLevel,
-    };
+fn test_the_pattern_hash_is_the_hash_of_sections_0_to_2() -> TestResult {
     let frame = read_of_a(0, Vec::new())?;
     let read = ReadView::from_frame(&frame_of(&frame)?)?;
-    let computed = ComputeRead::new(
-        1,
-        true,
-        ReadLevel::Snapshot,
-        read.terms().to_table(),
-        *read.pattern(),
-        Vec::new(),
-    )
-    .with_client_limits(524_288, 1);
-    let header =
-        Header::new(crate::utils::golden_bodies::CLUSTER, Command::ComputeRead).with_stream(3);
-    let bytes = computed.frame(header)?;
-    let view = ComputeReadView::from_frame(&frame_of(&bytes)?)?;
-    assert_eq!(read.pattern_hash(), view.pattern_hash());
+    let data = crate::utils::golden_bodies::body_data(&frame);
+    let sections = crate::utils::golden_bodies::split_sections(data, 0, 3);
+    let hashed: Vec<u8> = sections.concat();
+    assert_eq!(read.pattern_hash(), xxhash_rust::xxh3::xxh3_64(&hashed));
     Ok(())
 }

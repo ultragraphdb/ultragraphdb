@@ -85,3 +85,17 @@ fn test_the_placement_version_is_laid_out_at_offset_24() -> TestResult {
     );
     Ok(())
 }
+
+/// `nodes` is laid out at offset 17 and given back: the golden close naming a change of the list.
+#[test]
+fn test_nodes_is_laid_out_at_offset_17() -> TestResult {
+    let golden = golden_role("epoch_close_nodes")?;
+    let mut close = EpochClose::new(43, 1_798_761_600_223_456)
+        .with_nodes()
+        .with_placement(7);
+    close.push_announcement(CatalogAnnouncement::new(3, 13));
+    assert!(close.nodes());
+    assert!(!EpochClose::new(43, 0).nodes());
+    assert_eq!(close.frame(golden.header())?, role_bytes(&golden)?);
+    Ok(())
+}

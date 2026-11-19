@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use ultragraphdb_error_protocol::ProtocolError;
 use ultragraphdb_protocol_wire::{
-    Authenticate, AuthenticateView, BodyBuilder, BodyView, Command, ComputeReadView, CreditView,
-    ErrorCode, ErrorReply, ExecuteView, FLAG_LAST, FrameView, Header, HelloView,
-    MAX_FRAME_FLOOR_U32, QueryView, ReadView, Welcome,
+    Authenticate, AuthenticateView, BodyBuilder, BodyView, Command, CreditView, ErrorCode,
+    ErrorReply, ExecuteView, FLAG_LAST, FrameView, Header, HelloView, MAX_FRAME_FLOOR_U32,
+    QueryView, ReadView, Welcome,
 };
 
 use crate::errors::transport_error::{TransportError, TransportErrorEnum};
@@ -493,12 +493,7 @@ impl<A: Authenticator> ServerConnection<A> {
                     transaction,
                 })
             }
-            RequestKind::Begin
-            | RequestKind::Open
-            | RequestKind::ComputeRead
-            | RequestKind::Read
-                if open =>
-            {
+            RequestKind::Begin | RequestKind::Open | RequestKind::Read if open => {
                 self.stream_open(stream)
             }
             RequestKind::Begin => {
@@ -509,7 +504,6 @@ impl<A: Authenticator> ServerConnection<A> {
                 let opened = self.outbound.open(stream);
                 self.open(stream, opened, request)
             }
-            RequestKind::ComputeRead => self.compute_read(stream, view, request),
             RequestKind::Read => self.read(stream, view, request),
             RequestKind::InTransaction if transaction => {
                 if command == Command::Abort {
@@ -551,23 +545,6 @@ impl<A: Authenticator> ServerConnection<A> {
             ErrorCode::Protocol,
             &TransportError::stream_open(stream).to_string(),
         )
-    }
-
-    /// `request`, a ComputeRead on `stream`, once its stream opened with the credit it names (`PROTOCOL.md` §11.3); refused
-    /// on the stream by a body's rule.
-    fn compute_read(
-        &mut self,
-        stream: u64,
-        view: &FrameView<'_>,
-        request: Inbound,
-    ) -> Result<Inbound, TransportError> {
-        match ComputeReadView::from_frame(view) {
-            Ok(read) => {
-                let opened = self.outbound.open_with_credit(stream, read.credit());
-                self.open(stream, opened, request)
-            }
-            Err(rule) => self.refuse_rule(stream, &rule),
-        }
     }
 
     /// `request`, a Read, an Execute or a Query on `stream`, once its stream opened for the transaction it names; refused

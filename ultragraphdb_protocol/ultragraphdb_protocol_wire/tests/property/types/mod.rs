@@ -24,6 +24,16 @@ mod describe_view_property_tests;
 #[cfg(test)]
 mod ended_view_property_tests;
 #[cfg(test)]
+mod epoch_close_view_property_tests;
+#[cfg(test)]
+mod join_view_property_tests;
+#[cfg(test)]
+mod members_view_property_tests;
+#[cfg(test)]
+mod nodes_view_property_tests;
+#[cfg(test)]
+mod roster_view_property_tests;
+#[cfg(test)]
 mod session_view_property_tests;
 #[cfg(test)]
 mod subscribe_view_property_tests;

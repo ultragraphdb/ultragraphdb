@@ -3,17 +3,16 @@
  * Copyright (c) 2026. Marvin Hansen. All Rights Reserved.
  */
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use ultragraphdb_protocol_wire::{ErrorCode, ErrorReply, Join, Members, RoleKind};
 
-/// The roles that joined (`PROTOCOL.md` §11.12, §13.1): each partition's holder over the placement's partitions and
-/// each compute process.
+/// The storage processes that joined (`PROTOCOL.md` §11.12, §13.1): each partition's holder over the placement's
+/// partitions. A compute node has no role address and is no member (§13.2).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Membership {
     partition_count: u32,
     partitions: BTreeMap<u32, String>,
-    compute: BTreeSet<String>,
 }
 
 impl Membership {
@@ -26,7 +25,7 @@ impl Membership {
         }
     }
 
-    /// The Join `join` registered, replacing what its address held.
+    /// The Join `join` registered, replacing what its address held; a compute node's Join registers no member.
     ///
     /// # Errors
     ///
@@ -35,7 +34,6 @@ impl Membership {
     pub fn join(&mut self, join: &Join) -> Result<(), ErrorReply> {
         let address = join.address();
         if join.kind() == RoleKind::Compute {
-            let _new = self.compute.insert(address.to_string());
             return Ok(());
         }
         let claimed = join.partitions();
@@ -65,13 +63,10 @@ impl Membership {
         Ok(())
     }
 
-    /// The members in the order `PROTOCOL.md` §13.2 sets: compute by address, then storage by partition.
+    /// The members in the order `PROTOCOL.md` §13.2 sets: by partition.
     #[must_use]
     pub fn members(&self) -> Members {
         let mut members = Members::new();
-        for address in &self.compute {
-            members.push_compute(address.as_str());
-        }
         for (partition, address) in &self.partitions {
             members.push_storage(*partition, address.as_str());
         }

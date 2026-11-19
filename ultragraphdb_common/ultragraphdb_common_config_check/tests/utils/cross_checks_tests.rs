@@ -15,8 +15,9 @@ const STORAGE: &str = "[cluster]\nid = 7\nrole_secret_file = \"/run/secret\"\nsy
 /// placement over. Its `[storage]` table comes last, so a key appended to it lands there.
 const STORAGE_1: &str = "[cluster]\npartition_count = 2\n[metadata]\n[sequencer]\nepoch_ms_min = 2\nepoch_ms_max = 10\n[system]\nrole_address = \"tcp://10.0.0.2:7100\"\ndata_dir = \"/data/system\"\n[storage]\npartition_first = 1\nrole_address = \"tcp://10.0.0.2:7000\"\n";
 const STORAGE_2: &str = "[storage]\npartition_first = 2\nrole_address = \"tcp://10.0.0.4:7000\"\n";
-/// A compute instance: its client endpoint in clear text, its `[endpoint]` table last, so a key appended to it lands there.
-const COMPUTE: &str = "[cluster]\nid = 7\nrole_secret_file = \"/run/secret\"\nsystem_address = \"tcp://10.0.0.2:7100\"\n[observability]\naddress = \"tcp://127.0.0.1:18081\"\n[endpoint]\naddress = \"tcp://10.0.0.3:7080\"\nplaintext = true\n";
+/// A compute instance: the address it advertises, its client endpoint's, and its client endpoint in clear text, its
+/// `[endpoint]` table last, so a key appended to it lands there.
+const COMPUTE: &str = "[cluster]\nid = 7\nrole_secret_file = \"/run/secret\"\nsystem_address = \"tcp://10.0.0.2:7100\"\n[observability]\naddress = \"tcp://127.0.0.1:18081\"\n[compute]\nadvertised_address = \"tcp://10.0.0.3:7080\"\n[endpoint]\naddress = \"tcp://10.0.0.3:7080\"\nplaintext = true\n";
 
 /// The host's `system.role_address`, which every `cluster.system_address` of the fixtures names.
 const SYSTEM_ROLE_ADDRESS: &str = "tcp://10.0.0.2:7100";
@@ -130,7 +131,10 @@ fn test_the_retired_names_are_refused_as_unknown() {
         ),
         (
             "compute_1",
-            format!("{COMPUTE}[compute]\nrole_address = \"tcp://10.0.0.3:7082\"\n"),
+            COMPUTE.replace(
+                "[compute]\n",
+                "[compute]\nrole_address = \"tcp://10.0.0.3:7082\"\n",
+            ),
             "instance compute_1, setting compute.role_address: no such setting exists",
         ),
         (

@@ -48,6 +48,6 @@ fn test_reserved_numbers_belong_to_no_command() {
     for retired in RETIRED_COMMANDS {
         assert!(!REPLICA_COMMANDS.contains(retired), "{retired}");
     }
-    // No command has been retired yet.
-    assert!(RETIRED_COMMANDS.is_empty());
+    // PROTOCOL.md §3: 523 is the one retired number.
+    assert_eq!(RETIRED_COMMANDS, [523]);
 }

@@ -148,9 +148,9 @@ Feature: Wire protocol: bodies, statements, describe, result batches and the con
     When a Welcome names `initial_credit` 0
     Then it is refused with `FieldValue` naming `initial_credit`
 
-  Scenario: ComputeRead carries the client's limits
-    When a ComputeRead names `max_frame` 524,287 or 1,048,577, or `credit` 0
-    Then it is refused with `FieldValue` naming `max_frame` or `credit`
+  Scenario: Command 523 is refused as unknown
+    When a role connection sends command 523
+    Then it is refused as an unknown command
 
   Scenario: A Scan's `after` is read from the frame
     When a Scan's range holds `after_len` 16 and the object's encoding after its past key

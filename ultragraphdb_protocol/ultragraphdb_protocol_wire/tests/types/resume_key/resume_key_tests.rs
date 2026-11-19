@@ -5,7 +5,7 @@
 
 use ultragraphdb_error_protocol::ProtocolErrorEnum;
 use ultragraphdb_protocol_wire::{
-    RequestTerm, RequestTermView, ResumeKey, ResumeKeyView, ResumeRow, TermTable, xxh3_64,
+    Command, RequestTerm, RequestTermView, ResumeKey, ResumeKeyView, ResumeRow, TermTable, xxh3_64,
 };
 use ultragraphdb_tool_bdd::{Context, TestResult};
 
@@ -44,7 +44,7 @@ fn checksummed(mut bytes: Vec<u8>) -> TestResult<Vec<u8>> {
 #[test]
 fn test_a_key_reads_back_as_it_was_written() -> TestResult {
     let bytes = key()?;
-    let view = ResumeKeyView::read(&bytes)?;
+    let view = ResumeKeyView::read(Command::Read, &bytes)?;
     assert_eq!(view.pattern(), PATTERN);
     assert_eq!(view.scope(), SCOPE);
     assert_eq!(view.partition(), PARTITION);
@@ -76,7 +76,7 @@ fn test_the_default_graph_and_no_reifier_read_as_none() -> TestResult {
     let mut terms = TermTable::new();
     let (a, p) = (terms.iri("http://ex.org/a"), terms.iri("http://ex.org/p"));
     let bytes = ResumeKey::new(1, 2, 1, terms, ResumeRow::new(None, a, p, a, None)).encode();
-    let row = ResumeKeyView::read(&bytes)?.row();
+    let row = ResumeKeyView::read(Command::Read, &bytes)?.row();
     assert_eq!(row.graph(), None);
     assert_eq!(row.reifier(), None);
     Ok(())
@@ -87,7 +87,9 @@ fn test_a_changed_byte_fails_the_checksum() -> TestResult {
     let mut bytes = key()?;
     let last = bytes.last_mut().context("a last byte")?;
     *last ^= 1;
-    let refused = ResumeKeyView::read(&bytes).err().context("a refusal")?;
+    let refused = ResumeKeyView::read(Command::Read, &bytes)
+        .err()
+        .context("a refusal")?;
     assert!(
         matches!(refused.0, ProtocolErrorEnum::FieldValue { field, .. } if field == "resume key"),
         "{refused:?}"
@@ -97,8 +99,8 @@ fn test_a_changed_byte_fails_the_checksum() -> TestResult {
 
 #[test]
 fn test_a_key_shorter_than_its_checksum_is_refused() {
-    assert!(ResumeKeyView::read(&[0; 4]).is_err());
-    assert!(ResumeKeyView::read(&[]).is_err());
+    assert!(ResumeKeyView::read(Command::Read, &[0; 4]).is_err());
+    assert!(ResumeKeyView::read(Command::Read, &[]).is_err());
 }
 
 #[test]
@@ -113,7 +115,7 @@ fn test_a_last_row_of_another_length_is_refused() -> TestResult {
         .get_mut(len_at..len_at + 4)
         .context("the section's length")?
         .copy_from_slice(&u32::try_from(longer_row)?.to_le_bytes());
-    let refused = ResumeKeyView::read(&checksummed(longer)?)
+    let refused = ResumeKeyView::read(Command::Read, &checksummed(longer)?)
         .err()
         .context("a refusal")?;
     assert!(
@@ -139,7 +141,7 @@ fn test_a_term_table_that_does_not_read_is_refused() -> TestResult {
             .try_into()?,
     ) as usize;
     *bytes.get_mut(records_at).context("the first kind byte")? = 0xFF;
-    let refused = ResumeKeyView::read(&checksummed(bytes)?)
+    let refused = ResumeKeyView::read(Command::Read, &checksummed(bytes)?)
         .err()
         .context("a refusal")?;
     assert!(
@@ -154,7 +156,9 @@ fn test_an_index_past_the_table_is_refused() -> TestResult {
     let mut terms = TermTable::new();
     let a = terms.iri("http://ex.org/a");
     let bytes = ResumeKey::new(1, 2, 1, terms, ResumeRow::new(None, a, 9, a, None)).encode();
-    let refused = ResumeKeyView::read(&bytes).err().context("a refusal")?;
+    let refused = ResumeKeyView::read(Command::Read, &bytes)
+        .err()
+        .context("a refusal")?;
     assert!(
         matches!(refused.0, ProtocolErrorEnum::IndexOutOfRange { .. }),
         "{refused:?}"
@@ -180,7 +184,10 @@ fn test_absent_is_refused_for_the_subject_predicate_and_object() -> TestResult {
             ResumeRow::new(None, subject, predicate, object, None),
         )
         .encode();
-        assert!(ResumeKeyView::read(&bytes).is_err(), "slot {slot}");
+        assert!(
+            ResumeKeyView::read(Command::Read, &bytes).is_err(),
+            "slot {slot}"
+        );
     }
     Ok(())
 }
@@ -203,7 +210,7 @@ fn test_the_ordering_value_reads_back() -> TestResult {
     let bytes = ResumeKey::new(1, 2, 4, terms, ResumeRow::new(None, a, p, a, None))
         .with_ordering(vec![0x80, 0, 7])
         .encode();
-    let view = ResumeKeyView::read(&bytes)?;
+    let view = ResumeKeyView::read(Command::Read, &bytes)?;
     assert_eq!(view.ordering(), &[0x80, 0, 7]);
     assert_eq!(view.partition(), 4);
     Ok(())
@@ -214,7 +221,7 @@ fn test_nonzero_padding_after_the_partition_is_refused() -> TestResult {
     for at in [28usize, 31] {
         let mut bytes = key()?;
         *bytes.get_mut(at).context("a padding byte")? = 1;
-        let refused = ResumeKeyView::read(&checksummed(bytes)?)
+        let refused = ResumeKeyView::read(Command::Read, &checksummed(bytes)?)
             .err()
             .context("a refusal")?;
         assert!(
@@ -232,7 +239,7 @@ fn test_partition_zero_is_refused() -> TestResult {
         .get_mut(24..28)
         .context("the partition")?
         .copy_from_slice(&0u32.to_le_bytes());
-    let refused = ResumeKeyView::read(&checksummed(bytes)?)
+    let refused = ResumeKeyView::read(Command::Read, &checksummed(bytes)?)
         .err()
         .context("a refusal")?;
     assert!(
@@ -250,7 +257,7 @@ fn test_the_padding_is_checked_before_the_partition() -> TestResult {
         .get_mut(24..32)
         .context("the partition and the padding")?
         .copy_from_slice(&[0, 0, 0, 0, 1, 0, 0, 0]);
-    let refused = ResumeKeyView::read(&checksummed(bytes)?)
+    let refused = ResumeKeyView::read(Command::Read, &checksummed(bytes)?)
         .err()
         .context("a refusal")?;
     assert!(
@@ -260,5 +267,32 @@ fn test_the_padding_is_checked_before_the_partition() -> TestResult {
         ),
         "{refused:?}"
     );
+    Ok(())
+}
+
+/// Task 1.5: a resume key's refusal names the request that carries it, a Read, an Execute or a Query, and no longer the
+/// retired 523.
+#[test]
+fn test_a_refusal_names_the_command_carrying_the_key() -> TestResult {
+    let mut bytes = key()?;
+    let last = bytes.last_mut().context("a last byte")?;
+    *last ^= 1;
+    for (command, number) in [
+        (Command::Read, 7),
+        (Command::Execute, 11),
+        (Command::Query, 22),
+    ] {
+        let refused = ResumeKeyView::read(command, &bytes)
+            .err()
+            .context("a refusal")?;
+        assert_eq!(
+            refused.0,
+            ProtocolErrorEnum::FieldValue {
+                command: number,
+                field: "resume key",
+                value: 0
+            }
+        );
+    }
     Ok(())
 }

@@ -14,4 +14,6 @@ pub enum TomlKind {
     Integer,
     /// `true` or `false`.
     Boolean,
+    /// An array of basic strings on one line.
+    Strings,
 }

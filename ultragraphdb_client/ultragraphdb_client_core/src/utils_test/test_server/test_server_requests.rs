@@ -68,11 +68,7 @@ impl TestServer {
                 }
             }
             Command::Read => self.read_view(stream, &view),
-            Command::Execute => {
-                if let Ok(execute) = ExecuteView::from_frame(&view) {
-                    self.execute(stream, execute.statement(), execute.transaction());
-                }
-            }
+            Command::Execute => self.execute_view(stream, &view),
             Command::Prepare => self.prepare(stream, &view),
             Command::Describe => self.describe(stream),
             Command::Commit => self.commit_view(stream, &view),
@@ -98,7 +94,8 @@ impl TestServer {
             | Command::Cancel
             | Command::Error
             | Command::Round
-            | Command::Authenticate => {}
+            | Command::Authenticate
+            | Command::Nodes => {}
             // The client endpoint's connection refuses a role command before it reaches the server.
             Command::Join
             | Command::Members
@@ -111,7 +108,6 @@ impl TestServer {
             | Command::Verify
             | Command::Bind
             | Command::Recall
-            | Command::ComputeRead
             | Command::Scan
             | Command::Entries
             | Command::Reference
@@ -123,6 +119,7 @@ impl TestServer {
             | Command::Session
             | Command::Check
             | Command::Ended
+            | Command::Roster
             | Command::Declare
             | Command::Defaults => {}
         }
@@ -151,6 +148,13 @@ impl TestServer {
     fn read_view(&mut self, stream: u64, view: &FrameView<'_>) {
         if let Ok(read) = ReadView::from_frame(view) {
             self.answer_read(stream, read.transaction());
+        }
+    }
+
+    /// An Execute `view` on `stream`, answered as its statement's read.
+    fn execute_view(&mut self, stream: u64, view: &FrameView<'_>) {
+        if let Ok(execute) = ExecuteView::from_frame(view) {
+            self.execute(stream, execute.statement(), execute.transaction());
         }
     }
 

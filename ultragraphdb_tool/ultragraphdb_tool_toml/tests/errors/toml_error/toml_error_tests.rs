@@ -11,9 +11,9 @@ use ultragraphdb_tool_toml::{
 fn cases() -> [(TomlError, TomlErrorEnum); 6] {
     [
         (
-            TomlError::unsupported(TomlFeature::Arrays, 3),
+            TomlError::unsupported(TomlFeature::NestedArrays, 3),
             TomlErrorEnum::Unsupported {
-                feature: TomlFeature::Arrays,
+                feature: TomlFeature::NestedArrays,
                 line: 3,
             },
         ),
@@ -77,7 +77,7 @@ fn test_errors_compare_by_variant_and_values() {
     );
     assert_ne!(
         TomlError::unsupported(TomlFeature::Floats, 2),
-        TomlError::unsupported(TomlFeature::Arrays, 2)
+        TomlError::unsupported(TomlFeature::NestedArrays, 2)
     );
     assert_ne!(
         TomlError::missing("", "name", TomlKind::String),

@@ -4,7 +4,7 @@
  */
 
 use ultragraphdb_common_system::Membership;
-use ultragraphdb_protocol_wire::{ErrorCode, Join, RoleKind};
+use ultragraphdb_protocol_wire::{ErrorCode, Join, NodeState, RoleKind};
 use ultragraphdb_tool_bdd::{Context, TestResult};
 
 const A: &str = "tcp://a:1";
@@ -18,6 +18,11 @@ fn joined(membership: &mut Membership, join: &Join) -> TestResult<Option<(ErrorC
         .map(|error| (error.code(), error.message().to_string())))
 }
 
+/// A compute node's Join advertising `address`.
+fn compute(address: &str) -> Join {
+    Join::compute(NodeState::Serving, address, vec!["query".to_string()])
+}
+
 /// Each member's kind, partition and address, in order.
 fn listed(membership: &Membership) -> Vec<(RoleKind, u32, String)> {
     let members = membership.members();
@@ -27,14 +32,14 @@ fn listed(membership: &Membership) -> Vec<(RoleKind, u32, String)> {
         .collect()
 }
 
-/// Members come compute first by address, then storage by partition.
+/// Members come by partition, storage alone: a compute node's Join adds no member (`PROTOCOL.md` §13.2).
 #[test]
 fn test_members_come_in_the_protocols_order() -> TestResult {
     let mut membership = Membership::new(4);
     assert!(joined(&mut membership, &Join::storage(B, vec![3, 4]))?.is_none());
-    assert!(joined(&mut membership, &Join::compute("tcp://z:1"))?.is_none());
+    assert!(joined(&mut membership, &compute("tcp://z:1"))?.is_none());
     assert!(joined(&mut membership, &Join::storage(A, vec![1]))?.is_none());
-    assert!(joined(&mut membership, &Join::compute("tcp://c:1"))?.is_none());
+    assert!(joined(&mut membership, &compute("tcp://c:1"))?.is_none());
     let order: Vec<(RoleKind, u32)> = listed(&membership)
         .iter()
         .map(|(kind, partition, _)| (*kind, *partition))
@@ -42,8 +47,6 @@ fn test_members_come_in_the_protocols_order() -> TestResult {
     assert_eq!(
         order,
         [
-            (RoleKind::Compute, 0),
-            (RoleKind::Compute, 0),
             (RoleKind::Storage, 1),
             (RoleKind::Storage, 3),
             (RoleKind::Storage, 4),
@@ -93,12 +96,8 @@ fn test_a_join_from_a_holder_replaces_its_registration() -> TestResult {
     let partitions: Vec<u32> = listed(&membership).iter().map(|member| member.1).collect();
     assert_eq!(partitions, [2]);
     assert!(joined(&mut membership, &Join::storage(B, vec![1]))?.is_none());
-    assert!(joined(&mut membership, &Join::compute("tcp://c:1"))?.is_none());
-    assert!(joined(&mut membership, &Join::compute("tcp://c:1"))?.is_none());
-    assert_eq!(
-        listed(&membership).len(),
-        3,
-        "a compute address is one member"
-    );
+    assert!(joined(&mut membership, &compute("tcp://c:1"))?.is_none());
+    assert!(joined(&mut membership, &compute("tcp://c:1"))?.is_none());
+    assert_eq!(listed(&membership).len(), 2, "a compute node is no member");
     Ok(())
 }

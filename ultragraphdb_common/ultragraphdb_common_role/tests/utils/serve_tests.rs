@@ -28,10 +28,10 @@ use ultragraphdb_protocol_transport::{
     Address, Endpoint, ReceivedFrame, TransportError, TransportErrorEnum,
 };
 use ultragraphdb_protocol_wire::{
-    BodyBuilder, BodyView, Cancel, CloseRequest, Closed, Command, ComputeRead, Credit,
+    Begin, BodyBuilder, BodyView, Cancel, CloseRequest, Closed, Command, Credit,
     DEFAULT_INITIAL_CREDIT, Ended, Entries, EntriesEnd, EntriesView, ErrorCode, ErrorReply,
     ErrorReplyView, FLAG_LAST, Header, Held, Join, MAX_FRAME_FLOOR_U32, MAX_FRAME_SIZE_U32,
-    Members, PatternSlot, QuadPattern, ReadLevel, Scan, ScanAt, ScanRange, TermTable,
+    Members, PatternSlot, QuadPattern, Read, Scan, ScanAt, ScanRange, TermTable,
 };
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult, hides};
 
@@ -349,7 +349,7 @@ fn test_a_role_with_the_secret_exchanges_role_commands_on_either_carrier() -> Te
             let again = client.request(&Members::new()).await?;
             assert_eq!(again.stream(), 2, "each request takes a stream of its own");
             drop(again);
-            let refused = client.request(&Join::compute("tcp://c:1")).await;
+            let refused = client.request(&Join::storage("tcp://c:1", vec![1])).await;
             let error = refused.err().context("a refusal")?;
             assert_eq!(refused_with(&error), Some(ErrorCode::Unavailable), "{text}");
         }
@@ -543,32 +543,23 @@ impl Session for NotingEnds {
     }
 }
 
-/// A read compute takes: every slot unbound, at the latest level.
-fn compute_read() -> ComputeRead {
+/// A Read of the transaction on stream `transaction`, every slot unbound: its body is read when it arrives, since its stream
+/// opens for the transaction it names.
+fn read_of(transaction: u64) -> Read {
     let pattern = QuadPattern::new(
         PatternSlot::Unbound,
         PatternSlot::Unbound,
         PatternSlot::Unbound,
         PatternSlot::Unbound,
     );
-    ComputeRead::new(
-        0,
-        true,
-        ReadLevel::Latest,
-        TermTable::new(),
-        pattern,
-        Vec::new(),
-    )
-    .with_principal(1)
-    .with_deadline_ms(1_000)
-    .with_client_limits(MAX_FRAME_SIZE_U32, 4)
+    Read::new(transaction, 0, TermTable::new(), pattern, Vec::new())
 }
 
-/// A ComputeRead whose command header's last byte, unused, is not zero: it breaks a rule of its body (`PROTOCOL.md` §13.12).
-struct Unclean(ComputeRead);
+/// A Read whose command header's last byte, unused, is not zero: it breaks a rule of its body (`PROTOCOL.md` §7.1).
+struct Unclean(Read);
 
 impl BodyBuilder for Unclean {
-    const COMMAND: Command = Command::ComputeRead;
+    const COMMAND: Command = Command::Read;
 
     fn command_header(&self) -> [u8; 128] {
         let mut header = self.0.command_header();
@@ -590,7 +581,7 @@ fn test_a_refusal_ending_an_open_stream_tells_the_session() -> TestResult {
         let listener = listen(&free_tcp()?).await?;
         let address = listener.local_address()?;
         let server =
-            Server::new(CLUSTER, "test", Endpoint::Compute)?.with_iterations(ROLE_ITERATIONS);
+            Server::new(CLUSTER, "test", Endpoint::Client)?.with_iterations(ROLE_ITERATIONS);
         let held = credentials()?;
         let ended = Rc::new(RefCell::new(Vec::new()));
         let session = NotingEnds(Rc::clone(&ended));
@@ -601,7 +592,7 @@ fn test_a_refusal_ending_an_open_stream_tells_the_session() -> TestResult {
         })
         .detach();
         let mut client = RoleClient::dial(&address, CLUSTER, "compute", PASSWORD).await?;
-        client.send_only(&compute_read()).await?;
+        client.send_only(&Begin::new(0, 0, true)).await?;
         let open = client.last_stream();
         // A Credit of no frames breaks its body's rule (`PROTOCOL.md` §9.2).
         client.send_on(open, &Credit::new(0)).await?;
@@ -614,7 +605,7 @@ fn test_a_refusal_ending_an_open_stream_tells_the_session() -> TestResult {
         assert_eq!(*ended.borrow(), [open]);
         // The frame holds the client's one buffer.
         drop(refused);
-        client.send_only(&Unclean(compute_read())).await?;
+        client.send_only(&Unclean(read_of(open))).await?;
         let refused = client.next_frame().await?;
         assert_eq!(
             (refused.command(), refused.stream()),
@@ -630,7 +621,7 @@ fn test_a_refusal_ending_an_open_stream_tells_the_session() -> TestResult {
 #[test]
 fn test_a_wrong_secret_or_name_is_refused_with_code_19() -> TestResult {
     bounded(async {
-        let address = serving(&free_tcp()?, Endpoint::Compute).await?;
+        let address = serving(&free_tcp()?, Endpoint::Partition).await?;
         for (name, password) in [
             ("storage", "wrong"),
             ("alice", PASSWORD),
@@ -1327,7 +1318,7 @@ fn test_a_role_connection_has_no_idle_limit_on_the_servers_clock() -> TestResult
     bounded(async {
         let start = WallClock.now();
         let clock = SteppedClock::new(start, false);
-        let mut client = silent_on(Endpoint::Compute, clock.clone()).await?;
+        let mut client = silent_on(Endpoint::Partition, clock.clone()).await?;
         clock.arm(Duration::ZERO);
         clock.at.set(start + Duration::from_secs(6_000));
         assert!(

@@ -11,4 +11,5 @@ fn test_each_value_names_its_kind() {
     assert_eq!(TomlValue::String("4".to_string()).kind(), TomlKind::String);
     assert_eq!(TomlValue::Integer(4).kind(), TomlKind::Integer);
     assert_eq!(TomlValue::Boolean(false).kind(), TomlKind::Boolean);
+    assert_eq!(TomlValue::Strings(Vec::new()).kind(), TomlKind::Strings);
 }

@@ -23,7 +23,7 @@ The groups stand in the order they land (D 12).
 | 6, the switch | 36 |
 | 4, one connection per core and partition | 22 |
 | 1, the wire | 84 |
-| 2, settings of a node | 17 |
+| 2, settings of a node | 27 |
 | 3, the node list | 55 |
 | 7, several compute nodes and the clients | 51 |
 | 8, the cluster end to end | 13 |
@@ -302,7 +302,7 @@ with section 1; each tag.
 | C1.41 | an address that is `unix://`, at node 0 and at node 2 | `FieldValue` | `"address"`, the node's index |
 | C1.42 | two nodes of one address | `FieldValue` | `"address"`, index 1 |
 | C1.43 | the second address below the first by its bytes | `FieldValue` | `"address"`, index 1 |
-| C1.44 | `tcp://a:10` before `tcp://a:9`; `tcp://B:1` before `tcp://a:1` | read: the order is of the UTF-8 bytes, not of ports or of letters without case | |
+| C1.44 | `tcp://a:10` before `tcp://a:9`; `tcp://[::1]:1` before `tcp://a:1` | read: the order is of the UTF-8 bytes, not of ports; `tcp://B:1` is refused since settled item 3 | |
 | C1.45 | a node whose two references name one tag | `FieldValue` | `"node tags"`, the node's index |
 | C1.46 | a node whose tags descend by their bytes | `FieldValue` | `"node tags"`, the node's index |
 | C1.47 | a node whose references ascend by index while their tags descend by bytes | `FieldValue` `"node tags"`: the order is of the tags' bytes | the node's index |
@@ -319,12 +319,12 @@ with section 1; each tag.
 
 ### Roster (537), P §13.26
 
-Order: unused bytes 8–127 zero; in a request, every section empty; a reply as section 5.4 states, with `self` `ABSENT`
-and the two exceptions.
+Order, as group 1 corrected §13.26 (`notes/group-1.md`): unused bytes 12–127 zero; `self` `ABSENT`; sections; in a
+request, every section empty; a reply as section 5.4 states from `version` on, with the two exceptions.
 
 | Case | Input | Outcome | Field |
 |---|---|---|---|
-| C1.58 | byte 8 nonzero; byte 127 nonzero | `ReservedNotZero` | frame offsets 136 and 255 |
+| C1.58 | byte 12 nonzero; byte 127 nonzero | `ReservedNotZero` | frame offsets 140 and 255 |
 | C1.59 | `version` 0 and six empty sections | read as a request; a reply of the same bytes reads as no list yet | |
 | C1.60 | `version` 0, no node and one byte in section 5; in section 1 | `CountMismatch` | `"roster"`, the sections' bytes, 0 |
 | C1.61 | `version` 0 with one node | `FieldValue` | `"version"` |
@@ -386,6 +386,22 @@ setting and the rule.
 | C2.15 | one revision whose `compute_1` lacks an address and whose `compute_2` holds nine tags | refused listing both defects |
 | C2.16 | a revision changing an instance's advertised address or tags against the active revision | stored: the Fixed rule names neither setting |
 | C2.17 | each profile of the repository through `ultragraphdb_config_cli` | accepted, each compute instance naming its advertised address |
+
+The arrays of strings the subset reads from this group (settings-toml, as this change modifies it; decided 2026-11-19),
+in `ultragraphdb_tool_toml`:
+
+| Case | Input | Outcome |
+|---|---|---|
+| C2.18 | `a = []`; `a = [ ]`; `a = [\t]` | read: no string |
+| C2.19 | `a = ["x"]`; `a = ["x",]`; `a = [ "x" , "y" , ]` | read: the strings in the order written |
+| C2.20 | `a = ["a,b", "]", "#", "\"q\"", "\u00e9"]` | read: a comma, a bracket, a hash, quotes and an escape inside a string are the string's |
+| C2.21 | `a = ["x"] # c` | read, the comment ignored |
+| C2.22 | `a = [1, 2]`; `a = [true]`; `a = ["x", 1]`; `a = ['x']`; `a = ["""x"""]`; `a = [{ b = 1 }]` | refused as unsupported: arrays of values other than basic strings, on its line |
+| C2.23 | `a = [["x"]]`; `a = ["x", []]` | refused as unsupported: nested arrays |
+| C2.24 | `a = [`; `a = ["x",`; `a = ["x"`; `a = ["x" # ]` | refused as unsupported: multi-line arrays, on the line that opens it |
+| C2.25 | `a = [,]`; `a = [,"x"]`; `a = ["x",,"y"]`; `a = ["x" "y"]` | refused as invalid: a malformed array |
+| C2.26 | `a = ["x"] y`; `a = ["x` | refused as invalid: trailing characters; a string not closed on its line |
+| C2.27 | `a = ["x"]` read as a string; `a = "x"` read as an array of strings | refused as of the wrong kind, naming both kinds |
 
 ## 3. The node list
 

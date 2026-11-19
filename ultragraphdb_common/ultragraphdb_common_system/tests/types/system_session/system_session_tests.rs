@@ -184,7 +184,7 @@ fn test_a_members_request_is_answered_with_the_owners_members() -> TestResult {
         let owner = owner_under(&data).await?;
         let handle = owner.handle().clone();
         handle
-            .join(Join::compute("tcp://127.0.0.1:1"))
+            .join(Join::storage("tcp://127.0.0.1:1", vec![1]))
             .await
             .map_err(|refusal| TestError::new(refusal.message().to_string()))?;
         let held = handle.members().await.context("the members")?;
@@ -324,11 +324,11 @@ fn test_the_role_commands_are_answered_from_the_owner() -> TestResult {
         assert_eq!(catalog, Command::Catalog);
         storage.send_only(&CloseRequest::new(1, 1)).await?;
         // A Join at an address that does not parse is held, and nothing connects back to it.
-        let unparsed = Join::compute("tcp://a host with no port");
+        let unparsed = Join::storage("tcp://a host with no port", vec![1]);
         let joined = storage.request(&unparsed).await?.view()?.command();
         assert_eq!(joined, Command::Join);
         let mut holding = Members::new();
-        holding.push_compute("tcp://127.0.0.1:1");
+        holding.push_storage(1, "tcp://127.0.0.1:1");
         let holding_refused = storage.request(&holding).await.err().context("a refusal")?;
         assert_eq!(
             refusal_code(&holding_refused),

@@ -7,9 +7,9 @@ use ultragraphdb_error_protocol::ProtocolError;
 
 use crate::types::role_kind::RoleKind;
 
-/// A member of a Members reply (`PROTOCOL.md` §13.2), 12 bytes: `kind` u8, 2 compute or 3 storage; 3 zero bytes;
-/// `partition` u32, for storage a partition it hosts, 0 for compute; `address` u32, the role address's index in the
-/// body's string list.
+/// A member of a Members reply (`PROTOCOL.md` §13.2), 12 bytes: `kind` u8, 3 storage; 3 zero bytes; `partition` u32,
+/// a partition it hosts, at least 1; `address` u32, the role address's index in the body's string list. A compute node
+/// has no role address and is no member.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Member {
     kind: RoleKind,
@@ -63,21 +63,18 @@ impl Member {
         out
     }
 
-    /// The member `bytes` hold, at body offset `at` of a body of `command`, checked in order: `kind` 2 or 3
-    /// ([`ProtocolError::field_value`] `"kind"`), bytes 1 to 3 zero ([`ProtocolError::padding_not_zero`]), `partition`
-    /// 0 for compute and at least 1 for storage ([`ProtocolError::field_value`] `"partition"`).
+    /// The member `bytes` hold, at body offset `at` of a body of `command`, checked in order: `kind` 3
+    /// ([`ProtocolError::field_value`] `"kind"`), bytes 1 to 3 zero ([`ProtocolError::padding_not_zero`]), `partition` at
+    /// least 1 ([`ProtocolError::field_value`] `"partition"`).
     pub(crate) fn decode(
         command: u16,
         at: usize,
         bytes: &[u8; Member::SIZE],
     ) -> Result<Self, ProtocolError> {
         let [number, pad1, pad2, pad3, p0, p1, p2, p3, a0, a1, a2, a3] = *bytes;
-        let kind = match RoleKind::from_number(number) {
-            Some(kind @ (RoleKind::Compute | RoleKind::Storage)) => kind,
-            Some(RoleKind::Frontend) | None => {
-                return Err(ProtocolError::field_value(command, "kind", number.into()));
-            }
-        };
+        if RoleKind::from_number(number) != Some(RoleKind::Storage) {
+            return Err(ProtocolError::field_value(command, "kind", number.into()));
+        }
         if let Some(i) = [pad1, pad2, pad3].iter().position(|b| *b != 0) {
             return Err(ProtocolError::padding_not_zero(
                 command,
@@ -85,7 +82,7 @@ impl Member {
             ));
         }
         let partition = u32::from_le_bytes([p0, p1, p2, p3]);
-        if (kind == RoleKind::Compute) != (partition == 0) {
+        if partition == 0 {
             return Err(ProtocolError::field_value(
                 command,
                 "partition",
@@ -93,7 +90,7 @@ impl Member {
             ));
         }
         Ok(Self::new(
-            kind,
+            RoleKind::Storage,
             partition,
             u32::from_le_bytes([a0, a1, a2, a3]),
         ))

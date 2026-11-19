@@ -100,7 +100,7 @@ impl<A: Authorizer + Clone> ClientSession<A> {
         let read = FrameView::validate(&frame, self.cluster(), MAX_FRAME_SIZE)
             .map_err(|rule| ErrorReply::protocol(&rule))?;
         let bound = ReadView::from_frame(&read).map_err(|rule| ErrorReply::protocol(&rule))?;
-        let request = ReadPattern::of_read(&bound)?;
+        let request = ReadPattern::of_read(&bound)?.executed();
         self.take_read(
             stream,
             transaction,

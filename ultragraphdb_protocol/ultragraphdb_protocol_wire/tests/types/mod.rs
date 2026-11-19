@@ -74,9 +74,7 @@ mod commit_operation;
 #[cfg(test)]
 mod commit_view;
 #[cfg(test)]
-mod compute_read;
-#[cfg(test)]
-mod compute_read_view;
+mod compute_node;
 #[cfg(test)]
 pub mod conditional_write;
 #[cfg(test)]
@@ -206,6 +204,14 @@ mod migrate_view;
 #[cfg(test)]
 mod monotonic;
 #[cfg(test)]
+mod node_list;
+#[cfg(test)]
+mod node_state;
+#[cfg(test)]
+mod nodes;
+#[cfg(test)]
+mod nodes_view;
+#[cfg(test)]
 mod object_record;
 #[cfg(test)]
 mod object_records;
@@ -299,6 +305,10 @@ mod retired_name;
 mod retired_name_view;
 #[cfg(test)]
 mod role_kind;
+#[cfg(test)]
+mod roster;
+#[cfg(test)]
+mod roster_view;
 #[cfg(test)]
 pub mod round_body;
 #[cfg(test)]

@@ -39,6 +39,8 @@ fn sections_of(command: u16) -> usize {
         20 => 6,
         21 | 22 => 7,
         23 => 7,
+        // PROTOCOL.md §5.4: Nodes, six sections; `version` and `self` in its command header.
+        27 => 6,
         _ => unreachable!("no such command"),
     }
 }
@@ -66,6 +68,7 @@ fn used(command: u16) -> Vec<(usize, usize)> {
         20 | 21 => vec![(0, 64)],
         22 => vec![(0, 9), (12, 16)],
         23 => vec![(0, 32)],
+        27 => vec![(0, 12)],
         _ => unreachable!("no such command"),
     }
 }

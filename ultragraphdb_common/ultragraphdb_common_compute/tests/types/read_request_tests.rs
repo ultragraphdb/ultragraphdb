@@ -205,7 +205,10 @@ fn test_a_resume_key_is_bound_to_its_transaction() -> TestResult {
             .with_limit(1);
         let first = answer_on(&mut cluster.client(), &snapshot).await?;
         let key = first.resume();
-        assert_eq!(ResumeKeyView::read(&key)?.scope(), version);
+        assert_eq!(
+            ResumeKeyView::read(ultragraphdb_protocol_wire::Command::Read, &key)?.scope(),
+            version
+        );
         let written = pattern
             .read(tenant, false, ReadLevel::Snapshot)?
             .with_partition(1)
@@ -215,7 +218,7 @@ fn test_a_resume_key_is_bound_to_its_transaction() -> TestResult {
         let second = answer_on(&mut cluster.client(), &written).await?;
         let written_key = second.resume();
         assert_eq!(
-            ResumeKeyView::read(&written_key)?.scope(),
+            ResumeKeyView::read(ultragraphdb_protocol_wire::Command::Read, &written_key)?.scope(),
             xxhash_rust::xxh3::xxh3_64(&TRANSACTION)
         );
         Ok(())

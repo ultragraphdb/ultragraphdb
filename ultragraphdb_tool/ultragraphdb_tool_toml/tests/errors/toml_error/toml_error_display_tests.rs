@@ -11,8 +11,8 @@ use ultragraphdb_tool_toml::{TomlError, TomlFeature, TomlInvalid, TomlKind, Toml
 #[test]
 fn test_parser_texts_name_the_line() {
     assert_eq!(
-        TomlError::unsupported(TomlFeature::Arrays, 3).to_string(),
-        "line 3: arrays are outside the TOML subset settings files use"
+        TomlError::unsupported(TomlFeature::MultiLineArrays, 3).to_string(),
+        "line 3: multi-line arrays are outside the TOML subset settings files use"
     );
     assert_eq!(
         TomlError::invalid(TomlInvalid::DuplicateKey("sync".to_string()), 4).to_string(),

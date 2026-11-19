@@ -434,7 +434,10 @@ fn key_of_terms(w: &mut Steps) -> TestResult {
         client.abort(own).await?;
         Ok((page, written))
     })?;
-    let key = ultragraphdb_protocol_wire::ResumeKeyView::read(&page.resume)?;
+    let key = ultragraphdb_protocol_wire::ResumeKeyView::read(
+        ultragraphdb_protocol_wire::Command::Read,
+        &page.resume,
+    )?;
     let held = (0..key.terms().len() as u32)
         .filter_map(|index| key.terms().get(index))
         .filter_map(|term| match term {

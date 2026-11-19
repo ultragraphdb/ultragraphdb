@@ -23,12 +23,12 @@ const _: () = assert!(RESUME_PARTITION.is_multiple_of(4));
 
 /// The row's position `at` in the key's table of `terms` entries: its index, or `None` where `absent` allows [`ABSENT`].
 fn position(
+    command: u16,
     row: &[u8],
     at: usize,
     terms: usize,
     absent: bool,
 ) -> Result<Option<u32>, ProtocolError> {
-    let command = Command::ComputeRead.number();
     let index = u32_at(row, at).unwrap_or(ABSENT);
     if absent && index == ABSENT {
         return Ok(None);
@@ -59,7 +59,8 @@ pub struct ResumeKeyView<'a> {
 }
 
 impl<'a> ResumeKeyView<'a> {
-    /// The key `bytes`, checked once.
+    /// The key `bytes`, carried by `command`, checked once. Each refusal names `command`, the request that carries the
+    /// read: a Read, an Execute or a Query.
     ///
     /// # Errors
     ///
@@ -67,8 +68,8 @@ impl<'a> ResumeKeyView<'a> {
     /// ([`ProtocolError::padding_not_zero`]); `partition` at least 1 ([`ProtocolError::field_value`] `"partition"`); section 0 of 20 bytes
     /// ([`ProtocolError::count_mismatch`] `"resume row"`); the term table; each index below the table's length,
     /// `ABSENT` only for the graph and the reifier ([`ProtocolError::index_out_of_range`]).
-    pub fn read(bytes: &'a [u8]) -> Result<Self, ProtocolError> {
-        let command = Command::ComputeRead.number();
+    pub fn read(command: Command, bytes: &'a [u8]) -> Result<Self, ProtocolError> {
+        let command = command.number();
         let checksum = bytes_at(bytes, 0).map(u64::from_le_bytes);
         if checksum != Some(xxh3_64(bytes.get(8..).unwrap_or_default())) {
             return Err(ProtocolError::field_value(command, "resume key", 0));
@@ -104,13 +105,14 @@ impl<'a> ResumeKeyView<'a> {
             sections.get(2),
         )?;
         let len = terms.len();
-        let required = |at| position(row, at, len, false).map(|index| index.unwrap_or(ABSENT));
+        let required =
+            |at| position(command, row, at, len, false).map(|index| index.unwrap_or(ABSENT));
         let row = ResumeRow::new(
-            position(row, 0, len, true)?,
+            position(command, row, 0, len, true)?,
             required(1)?,
             required(2)?,
             required(3)?,
-            position(row, 4, len, true)?,
+            position(command, row, 4, len, true)?,
         );
         Ok(Self {
             pattern: bytes_at(fixed, 8).map_or(0, u64::from_le_bytes),

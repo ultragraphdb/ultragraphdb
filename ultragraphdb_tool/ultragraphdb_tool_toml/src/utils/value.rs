@@ -9,6 +9,7 @@ use crate::errors::toml_error::TomlError;
 use crate::types::toml_feature::TomlFeature;
 use crate::types::toml_invalid::TomlInvalid;
 use crate::types::toml_value::TomlValue;
+use crate::utils::array::array;
 use crate::utils::chars::split_run;
 use crate::utils::string::basic_string;
 
@@ -29,7 +30,10 @@ pub fn value(rest: &str, line: usize) -> Result<(TomlValue, &str), TomlError> {
         }
         Some('\'') if rest.starts_with("'''") => unsupported(TomlFeature::MultiLineStrings),
         Some('\'') => unsupported(TomlFeature::LiteralStrings),
-        Some('[') => unsupported(TomlFeature::Arrays),
+        Some('[') => {
+            let (strings, after) = array(chars.as_str(), line)?;
+            Ok((TomlValue::Strings(strings), after))
+        }
         Some('{') => unsupported(TomlFeature::InlineTables),
         Some(_) => {
             let (token, after) = split_run(rest, is_token);

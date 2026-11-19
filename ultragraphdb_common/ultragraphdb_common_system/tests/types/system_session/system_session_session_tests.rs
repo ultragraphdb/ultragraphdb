@@ -18,7 +18,8 @@ use ultragraphdb_error_protocol::ProtocolError;
 use ultragraphdb_protocol_wire::{
     Bind, BindKind, BodyView, Catalog, CatalogFrames, CheckKind, CloseRequest, Command, Credit,
     Declared, DeclaredPredicate, Ended, EpochCloseView, ErrorCode, FLAG_LAST, Join, Lease,
-    MAX_FRAME_FLOOR, MAX_FRAME_FLOOR_U32, Placement, Session, SessionCheck, Subscribe, Verify,
+    MAX_FRAME_FLOOR, MAX_FRAME_FLOOR_U32, NodeState, Placement, Session, SessionCheck, Subscribe,
+    Verify,
 };
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
 use ultragraphdb_transactions_log::SimStorage;
@@ -91,7 +92,11 @@ async fn sent(client: &mut RoleClient, command: Command) -> TestResult {
         client.send_only(&Lease::request(1, 1, 8)).await?;
     } else if command == Command::Join {
         client
-            .send_only(&Join::compute("tcp://127.0.0.1:9"))
+            .send_only(&Join::compute(
+                NodeState::Serving,
+                "tcp://127.0.0.1:9",
+                vec!["query".to_string()],
+            ))
             .await?;
     } else {
         return Err(TestError::new(format!("no body for {command:?}")));

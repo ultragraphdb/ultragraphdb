@@ -219,7 +219,7 @@ fn test_a_resume_key_reads_back_its_fields(tc: TestCase) {
     let bytes = ResumeKey::new(pattern, scope, partition, terms, row)
         .with_ordering(ordering.clone())
         .encode();
-    let read = ResumeKeyView::read(&bytes).ok();
+    let read = ResumeKeyView::read(ultragraphdb_protocol_wire::Command::Read, &bytes).ok();
     let fields = read.as_ref().map(|view| {
         (
             view.pattern(),
@@ -241,7 +241,7 @@ fn test_a_resume_key_reads_back_its_fields(tc: TestCase) {
         *byte ^= flip;
     }
     assert!(
-        ResumeKeyView::read(&changed).is_err(),
+        ResumeKeyView::read(ultragraphdb_protocol_wire::Command::Read, &changed).is_err(),
         "byte {at} changed by {flip}"
     );
 }

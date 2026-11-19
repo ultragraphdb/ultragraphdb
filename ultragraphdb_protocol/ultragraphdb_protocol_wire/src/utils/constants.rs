@@ -61,19 +61,29 @@ pub const PROTOCOL_VERSION: u16 = 1;
 pub const REPLICA_COMMANDS: RangeInclusive<u16> = 256..=511;
 
 /// The command numbers of the role commands (`PROTOCOL.md` §3, §13): roles exchange them on role connections, and a
-/// client endpoint refuses every one as a command it does not serve. 512 to 531, 534 to 536, 538 and 539 are assigned;
-/// the rest are reserved and refused as unknown commands.
+/// client endpoint refuses every one as a command it does not serve. 512 to 522, 524 to 531 and 534 to 539 are
+/// assigned and 523 is retired; the rest are reserved and refused as unknown commands.
 pub const ROLE_COMMANDS: RangeInclusive<u16> = 512..=767;
 
 /// The largest epoch number, 2⁴² − 1: an epoch field holds 1 to this, or 0 where the field allows none.
 pub const MAX_EPOCH: u64 = (1 << 42) - 1;
 
 /// The numbers of retired commands. A retired command's number is never given to another command, and a frame
-/// carrying one is refused as an unknown command. No command has been retired.
-pub const RETIRED_COMMANDS: &[u16] = &[];
+/// carrying one is refused as an unknown command. 523, which carried a client's read to a compute process until stage
+/// 5.9, is the one retired number (`PROTOCOL.md` §3, §13.12).
+pub const RETIRED_COMMANDS: &[u16] = &[523];
 
 /// The header flag of a stream's last frame.
 pub const FLAG_LAST: u8 = 1;
+
+/// The most compute nodes a list holds (`PROTOCOL.md` §5.4): the system group refuses a Join past it (§13.1).
+pub const NODES_MAX: usize = 1_024;
+
+/// The most distinct tags a list holds (`PROTOCOL.md` §5.4): the system group refuses a Join past it (§13.1).
+pub const TAGS_MAX: usize = 256;
+
+/// The most tags one compute node carries, and it carries at least one (`PROTOCOL.md` §5.4, §13.1).
+pub const NODE_TAGS_MAX: usize = 8;
 
 /// An index naming nothing: an unbound cell of a result batch, an absent string, an absent term.
 pub const ABSENT: u32 = u32::MAX;

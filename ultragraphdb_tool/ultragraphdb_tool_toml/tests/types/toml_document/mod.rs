@@ -4,6 +4,8 @@
  */
 
 #[cfg(test)]
+mod toml_document_arrays_tests;
+#[cfg(test)]
 mod toml_document_invalid_tests;
 #[cfg(test)]
 mod toml_document_limits_tests;

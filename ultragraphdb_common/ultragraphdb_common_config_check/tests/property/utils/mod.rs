@@ -4,6 +4,8 @@
  */
 
 #[cfg(test)]
+mod compute_check_property_tests;
+#[cfg(test)]
 mod cross_checks_property_tests;
 #[cfg(test)]
 pub(crate) mod drawn_target;

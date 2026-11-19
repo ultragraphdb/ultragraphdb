@@ -3,7 +3,7 @@
  * Copyright (c) 2026. Marvin Hansen. All Rights Reserved.
  */
 
-/// The level of a transaction's reads (`PROTOCOL.md` §11.11), a byte in Begin's and ComputeRead's command header.
+/// The level of a transaction's reads (`PROTOCOL.md` §11.11), a byte in Begin's command header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadLevel {
     /// 0: one snapshot for every read, at the latest closed epoch or the token's, whichever is higher; the default.

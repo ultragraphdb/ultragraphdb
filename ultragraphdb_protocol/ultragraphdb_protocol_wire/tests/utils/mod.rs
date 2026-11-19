@@ -16,6 +16,10 @@ pub mod golden_bodies;
 #[cfg(test)]
 pub mod golden_roles;
 #[cfg(test)]
+pub mod node_frames;
+#[cfg(test)]
+mod node_text_tests;
+#[cfg(test)]
 pub mod system_frames;
 #[cfg(test)]
 pub mod term_records;

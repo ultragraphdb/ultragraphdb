@@ -132,7 +132,8 @@ fn resume_terms(read: &ReadRequest) -> Result<Option<ResumeTerms>, ErrorReply> {
     if read.resume.is_empty() {
         return Ok(None);
     }
-    let key = ResumeKeyView::read(&read.resume).map_err(|rule| resume_refused(&rule))?;
+    let key =
+        ResumeKeyView::read(read.command, &read.resume).map_err(|rule| resume_refused(&rule))?;
     if key.pattern() != read.pattern_hash {
         return Err(resume_refused(&"it continues another pattern"));
     }

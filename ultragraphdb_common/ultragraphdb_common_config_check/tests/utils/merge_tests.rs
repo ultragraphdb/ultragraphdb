@@ -93,3 +93,38 @@ fn test_a_layer_that_is_not_toml_leaves_no_settings() -> TestResult {
     assert!(storage.config().is_none());
     Ok(())
 }
+
+/// An array of strings renders on one line, its strings in the order written and escaped as any string, and an instance's
+/// list stands over its role's whole, never merged with it.
+#[test]
+fn test_an_array_of_strings_renders_on_one_line() -> TestResult {
+    let mut target = TargetFiles::new("ci");
+    target.insert(
+        "compute",
+        "compute.toml",
+        b"[compute]\ntags = [\"query\"]\n".to_vec(),
+    );
+    target.insert(
+        "compute_1",
+        "compute_1.toml",
+        b"[compute]\ntags = [ \"high_memory\", \"a\\\"b\", ]\nadvertised_address = \"tcp://c1:7080\"\n".to_vec(),
+    );
+    target.insert(
+        "compute_2",
+        "compute_2.toml",
+        b"[compute]\ntags = []\n".to_vec(),
+    );
+    let all = instances(&target);
+    let first = all.first().context("compute_1")?;
+    assert_eq!(
+        first.rendered(),
+        "[compute]\nadvertised_address = \"tcp://c1:7080\"\ntags = [\"high_memory\", \"a\\\"b\"]\n"
+    );
+    assert_eq!(
+        first.config().context("its settings")?.compute().tags(),
+        ["high_memory", "a\"b"]
+    );
+    let second = all.get(1).context("compute_2")?;
+    assert_eq!(second.rendered(), "[compute]\ntags = []\n");
+    Ok(())
+}

@@ -21,6 +21,7 @@ impl fmt::Display for TomlInvalid {
             Self::MalformedInteger => f.write_str("a malformed integer"),
             Self::LeadingZero => f.write_str("an integer with a leading zero"),
             Self::IntegerOutOfRange => f.write_str("an integer outside the 64-bit signed range"),
+            Self::MalformedArray => f.write_str("a malformed array"),
             Self::TrailingCharacters => {
                 f.write_str("characters other than a comment after the value or header")
             }

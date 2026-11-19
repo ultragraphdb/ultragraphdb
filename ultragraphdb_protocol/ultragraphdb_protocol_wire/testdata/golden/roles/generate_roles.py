@@ -209,18 +209,22 @@ TRANSACTION = bytes(range(0xA1, 0xB1))
 
 # --- 512 to 518 ---
 
-# 512 Join: a storage process hosting partitions 2, 5 and 9 over TCP; a compute process over a Unix socket.
-golden("join_storage", 512, command_header([(0, bytes([3]))]),
-       sections([b"tcp://storage-1:7300", u32s([2, 5, 9])]), stream=3)
-golden("join_compute", 512, command_header([(0, bytes([2]))]),
-       sections([b"unix:///run/ugdb/compute.sock", b""]), stream=3)
-# 513 Members: the request, three empty sections; the reply, two compute processes by address, then storage
-# partitions 2 and 5 on one process and 9 on another, addresses interned in member order.
+# 512 Join (section 13.1): `kind` u8 at 0, `state` u8 at 1; five sections. A storage process hosting partitions 2, 5
+# and 9 over TCP, `state` 0, sections 2 to 4 empty; a compute node serving (`state` 1), advertising a DNS name with the
+# tags "gpu" and "query", ascending by their bytes, sections 0 and 1 empty.
+golden("join_storage", 512, command_header([(0, bytes([3, 0]))]),
+       sections([b"tcp://storage-1:7300", u32s([2, 5, 9]), b"", b"", b""]), stream=3)
+join_tags = Strings()
+for tag in ("gpu", "query"):
+    join_tags.intern(tag)
+golden("join_compute", 512, command_header([(0, bytes([2, 1]))]),
+       sections([b"", b"", b"tcp://c1.db.example:7080"] + join_tags.sections()), stream=3)
+# 513 Members (section 13.2): the request, three empty sections; the reply, storage alone (kind 3): partitions 2 and 5
+# on one process and 9 on another, by partition, addresses interned in member order.
 golden("members", 513, command_header([]), sections([b"", b"", b""]), stream=5)
 addresses = Strings()
 members = b""
-for kind, partition, address in [(2, 0, "tcp://compute-a:7400"), (2, 0, "tcp://compute-b:7400"),
-                                 (3, 2, "tcp://storage-1:7300"), (3, 5, "tcp://storage-1:7300"),
+for kind, partition, address in [(3, 2, "tcp://storage-1:7300"), (3, 5, "tcp://storage-1:7300"),
                                  (3, 9, "tcp://storage-2:7300")]:
     members += bytes([kind]) + bytes(3) + le(partition, 4) + le(addresses.intern(address), 4)
 golden("members_reply", 513, command_header([]), sections([members] + addresses.sections()), stream=5)
@@ -232,6 +236,11 @@ announcements = b"".join(le(tenant, 8) + le(version, 8) for tenant, version in [
 evictions = SESSION + bytes(range(0x31, 0x41))
 golden("epoch_close", 515, command_header([(0, le(42, 8)), (8, le(1_798_761_600_123_456, 8)), (16, bytes([1]))]),
        sections([announcements, evictions]), stream=7)
+# An EpochClose naming a change of the list of compute nodes (section 13.4, `nodes` u8 at 17): epoch 43, the last
+# frame of its close, placement version 7, catalog version 13 of tenant 3, no eviction.
+golden("epoch_close_nodes", 515, command_header([(0, le(43, 8)), (8, le(1_798_761_600_223_456, 8)), (17, bytes([1])),
+                                                 (24, le(7, 8))]),
+       sections([le(3, 8) + le(13, 8), b""]), stream=7)
 # 516 Lease: partition 5 asks for 4,096 sequences of type 2; the reply's block 81,921 to 86,017.
 golden("lease", 516, command_header([(0, le(2, 2)), (4, le(5, 4)), (8, le(4096, 8))]), sections([]), stream=9)
 golden("lease_reply", 516, command_header([(0, le(2, 2)), (4, le(5, 4)), (8, le(4096, 8)), (16, le(81_921, 8)),
@@ -282,23 +291,7 @@ golden("bind_drop", 521, command_header([(0, le(4, 4)), (4, bytes([2])), (8, le(
                                          (40, SESSION)]), sections([]), stream=27)
 # 522 Recall: session SESSION's reply to request 8 from partition 3.
 golden("recall", 522, command_header([(0, le(3, 4)), (8, SESSION), (24, le(8, 8))]), sections([]), stream=29)
-# 523 ComputeRead: a read-only transaction at level 2 (monotonic-fast) of tenant 5, its floor epoch 31, principal 9,
-# limit 100, 50 ms left, the client's max_frame 1 MiB and credit 4, the pattern (?, <a>, <name>, ?) and a resume key; and
-# a read of a read-write transaction at level 1, bound to partition 3 at the Bind's version (29 << 22) | 500, with the
-# transaction's identity, no limit, 9,000 ms left, the client's max_frame at its floor and credit 1, the pattern
-# (<g>, ?, <knows>, <b>) and no resume key.
-terms = Terms()
-slots = pattern(["unbound", iri(f"{EX}a"), iri(f"{EX}name"), "unbound"], terms)
-golden("compute_read", 523, command_header([(4, bytes([1])), (5, bytes([2])), (8, le(5, 8)), (24, le(31, 8)),
-                                            (32, le(9, 8)), (56, le(100, 4)), (60, le(50, 4)), (64, le(1 << 20, 4)),
-                                            (68, le(4, 4))]),
-       sections([slots] + terms.sections() + [b"rk1"]), stream=31)
-terms = Terms()
-slots = pattern([iri(f"{EX}g"), "unbound", iri(f"{EX}knows"), iri(f"{EX}b")], terms)
-golden("compute_read_rw", 523, command_header([(0, le(3, 4)), (5, bytes([1])), (8, le(5, 8)),
-                                               (16, le(WATERMARK, 8)), (32, le(9, 8)), (40, TRANSACTION),
-                                               (60, le(9000, 4)), (64, le(1 << 19, 4)), (68, le(1, 4))]),
-       sections([slots] + terms.sections() + [b""]), stream=33)
+# 523 is retired (section 3): no frame.
 # 524 Scan: at 1 (read_version, once epoch 30 closed), the version bound of epoch 30, principal 9, no transaction,
 # 1,000 entries per range, 30,000 ms to its deadline; two ranges: partition 3 from 0x10 "abc" to 0x10 "abd", partition 4 from 0x20 "k" to the
 # end of its keyspace (an empty past key). Each range: partition u32, after_len u32, first, first_len, past, past_len;
@@ -508,6 +501,30 @@ for predicate in ("Zeta", "age", "name"):
     terms.add(iri(f"{EX}{predicate}"))
 golden("defaults_reply", 539, command_header([(0, le(3, 8)), (8, le(1_250, 8))]), sections(terms.sections()),
        stream=61, flags=1)
+
+# 537 Roster (section 13.26): the command header of Nodes, `version` u64 at 0 and `self` u32 at 8, `self` ABSENT in
+# every Roster. The request, `version` 0 and six empty sections, which is also the reply before any close named a change;
+# the reply of version 42 holding generate_bodies.py's three nodes; and the reply of version 30 once the last node has
+# left, no node. Nodes (section 5.4) laid out as generate_bodies.py lays them out.
+def node_list(nodes):
+    """Sections 0 to 5 of a Nodes body, or a Roster reply, holding `nodes`: (address, tags, state) each."""
+    addresses, tags = Strings(), Strings()
+    records, references = b"", []
+    for address, node_tags, state in nodes:
+        records += (le(addresses.push(address), 4) + le(len(references), 4) + le(len(node_tags), 2)
+                    + bytes([state]) + bytes(5))
+        references += [tags.intern(tag) for tag in node_tags]
+    return [records, u32s(references)] + addresses.sections() + tags.sections()
+
+
+NODES = [("tcp://192.0.2.7:7080", ["high_memory", "query"], 1),
+         ("tcp://[2001:db8::7]:7080", ["query"], 1),
+         ("tcp://c1.db.example:7080", ["gpu", "query"], 2)]
+golden("roster", 537, command_header([(8, le(ABSENT, 4))]), sections([b""] * 6), stream=63)
+golden("roster_reply", 537, command_header([(0, le(42, 8)), (8, le(ABSENT, 4))]), sections(node_list(NODES)),
+       stream=63)
+golden("roster_reply_empty", 537, command_header([(0, le(30, 8)), (8, le(ABSENT, 4))]), sections(node_list([])),
+       stream=65)
 
 # --- end 534 to 539 ---
 

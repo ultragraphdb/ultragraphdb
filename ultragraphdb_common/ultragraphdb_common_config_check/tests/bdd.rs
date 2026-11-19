@@ -21,8 +21,9 @@ const STORAGE: &str = "[cluster]\nid = 7\nrole_secret_file = \"/run/secret\"\nsy
 /// What makes `storage_1` the system group's host, written after its `[storage]` table so that table's lines stay where a
 /// scenario counts them: the partitions the placement is formed over, the two moved tables and the `[system]` table.
 const HOSTING: &str = "[cluster]\npartition_count = 2\n[metadata]\n[sequencer]\nepoch_ms_min = 2\nepoch_ms_max = 10\n[system]\nrole_address = \"tcp://10.0.0.2:7100\"\ndata_dir = \"/data/system\"\n";
-/// What every compute instance holds: its client endpoint in clear text.
-const COMPUTE: &str = "[cluster]\nid = 7\nrole_secret_file = \"/run/secret\"\nsystem_address = \"tcp://10.0.0.2:7100\"\n[observability]\naddress = \"tcp://0.0.0.0:8080\"\n[endpoint]\naddress = \"tcp://10.0.0.3:7080\"\nplaintext = true\n";
+/// What every compute instance holds: the address it advertises, its client endpoint's, and its client endpoint in clear
+/// text.
+const COMPUTE: &str = "[cluster]\nid = 7\nrole_secret_file = \"/run/secret\"\nsystem_address = \"tcp://10.0.0.2:7100\"\n[observability]\naddress = \"tcp://0.0.0.0:8080\"\n[compute]\nadvertised_address = \"tcp://10.0.0.3:7080\"\n[endpoint]\naddress = \"tcp://10.0.0.3:7080\"\nplaintext = true\n";
 
 /// `storage`, the file of `storage_1`, with what makes it the system group's host, the placement formed over `partitions`.
 fn hosted(storage: &str, partitions: u32) -> String {
@@ -43,6 +44,8 @@ struct Steps {
     target: TargetFiles,
     /// Each setting a scenario planted, with the defects of the revision holding it.
     planted: Vec<(String, Vec<Defect>)>,
+    /// What the refusal a scenario expects names.
+    naming: Vec<String>,
 }
 
 fn folder(w: &mut Steps) -> TestResult<PathBuf> {
@@ -359,6 +362,9 @@ fn names_both_addresses(w: &mut Steps) {
 
 #[when("`storage_1`'s second partition derives the address `compute_1` listens at")]
 fn colliding(w: &mut Steps) {
+    w.naming = ["tcp://10.0.0.3:7080", "compute_1", "storage_1"]
+        .map(String::from)
+        .to_vec();
     let storage = with(
         valid(),
         "storage_1",
@@ -377,7 +383,107 @@ fn colliding(w: &mut Steps) {
 
 #[then("the revision is refused naming the address and both instances")]
 fn names_address(w: &mut Steps) {
-    says(w, &["tcp://10.0.0.3:7080", "compute_1", "storage_1"]);
+    let naming: Vec<&str> = w.naming.iter().map(String::as_str).collect();
+    assert!(!naming.is_empty(), "the scenario names what it expects");
+    says(w, &naming);
+}
+
+/// A second compute instance: a client endpoint of its own, and the `[compute]` lines `lines`.
+fn second_compute(lines: &str) -> String {
+    format!("[endpoint]\naddress = \"tcp://10.0.0.5:7080\"\n[compute]\n{lines}")
+}
+
+#[when("`compute_1` holds `compute.tags = []`")]
+fn no_tags(w: &mut Steps) {
+    w.defects = check_target(&with(valid(), "compute_1", "[compute]\ntags = []\n"), None);
+}
+
+#[then("the revision is refused naming `compute.tags` and the instance")]
+fn names_tags(w: &mut Steps) {
+    says(w, &["instance compute_1, setting compute.tags: "]);
+}
+
+#[when(
+    "`compute_1` holds `compute.advertised_address` of `tcp://0.0.0.0:7080`, of `tcp://DB.example:7080` or of `tcp://192.0.2.07:7080`"
+)]
+fn refused_addresses(w: &mut Steps) {
+    w.planted = [
+        "tcp://0.0.0.0:7080",
+        "tcp://DB.example:7080",
+        "tcp://192.0.2.07:7080",
+    ]
+    .into_iter()
+    .map(|address| {
+        let text = format!("[compute]\nadvertised_address = \"{address}\"\n");
+        (
+            format!("instance compute_1, setting compute.advertised_address: it holds {address}"),
+            check_target(&with(valid(), "compute_1", &text), None),
+        )
+    })
+    .collect();
+}
+
+#[then("each revision is refused naming `compute.advertised_address` and the instance")]
+fn names_each_address(w: &mut Steps) {
+    assert_eq!(w.planted.len(), 3);
+    for (naming, defects) in &w.planted {
+        let text = listing(defects);
+        assert!(text.contains(naming.as_str()), "{naming} in: {text}");
+    }
+}
+
+#[when(
+    "`compute_1` and `compute_2` both hold `compute.advertised_address = \"tcp://db.example:7080\"`"
+)]
+fn one_address_twice(w: &mut Steps) {
+    let shared = "advertised_address = \"tcp://db.example:7080\"\n";
+    let target = with(
+        with(valid(), "compute_1", &format!("[compute]\n{shared}")),
+        "compute_2",
+        &second_compute(shared),
+    );
+    w.defects = check_target(&target, None);
+    w.naming = [
+        "instance compute_2, setting compute.advertised_address: ",
+        "tcp://db.example:7080",
+        "compute_1",
+    ]
+    .map(String::from)
+    .to_vec();
+}
+
+#[when(
+    "a target holds `compute_1`, `compute_2` and `storage_1`, each compute instance with its own advertised address"
+)]
+fn several_computes(w: &mut Steps) {
+    let mut target = TargetFiles::new("ci");
+    target.insert("compute", "ci_compute.toml", COMPUTE.as_bytes().to_vec());
+    target.insert("storage", "ci_storage.toml", STORAGE.as_bytes().to_vec());
+    target.insert(
+        "storage_1",
+        "ci_storage_1.toml",
+        hosted(
+            "[storage]\npartition_first = 1\nrole_address = \"tcp://10.0.0.2:7000\"\n",
+            1,
+        )
+        .into_bytes(),
+    );
+    target.insert(
+        "compute_1",
+        "ci_compute_1.toml",
+        b"[compute]\nadvertised_address = \"tcp://c1.db.example:7080\"\n".to_vec(),
+    );
+    target.insert(
+        "compute_2",
+        "ci_compute_2.toml",
+        second_compute("advertised_address = \"tcp://c2.db.example:7080\"\n").into_bytes(),
+    );
+    w.defects = check_target(&target, None);
+}
+
+#[then("the revision is stored")]
+fn stored(w: &mut Steps) {
+    assert_eq!(listing(&w.defects), "");
 }
 
 #[when("a revision names a `cluster.id` other than the active revision's")]

@@ -7,8 +7,9 @@ mod members_body_builder;
 
 use crate::types::role_kind::RoleKind;
 
-/// The roles that joined (`PROTOCOL.md` §13.2): per storage partition, the role address of the process hosting it, and
-/// each compute process's address. The requester sends no member. The command header is all zero.
+/// The storage processes that joined (`PROTOCOL.md` §13.2): per partition, the role address of the process hosting it.
+/// A compute node has no role address, and Roster is the one list of compute nodes. The requester sends no member.
+/// The command header is all zero.
 ///
 /// | Section | Contents |
 /// |---|---|
@@ -16,8 +17,8 @@ use crate::types::role_kind::RoleKind;
 /// | 1 | addresses: string list `ends` |
 /// | 2 | addresses: string list `text` |
 ///
-/// Members come compute first, by their addresses' UTF-8 bytes, then storage by partition; the builder writes them in
-/// the order pushed and interns the addresses in member order.
+/// Members come in the order of their partitions, one member per partition; the builder writes them in the order pushed
+/// and interns the addresses in member order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Members {
     members: Vec<(RoleKind, u32, String)>,
@@ -28,11 +29,6 @@ impl Members {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// A compute process at `address`, appended.
-    pub fn push_compute(&mut self, address: impl Into<String>) {
-        self.members.push((RoleKind::Compute, 0, address.into()));
     }
 
     /// Storage `partition`, hosted by the process at `address`, appended.
@@ -53,7 +49,7 @@ impl Members {
         self.members.is_empty()
     }
 
-    /// Member `index`: its kind, its partition (0 for compute) and its address; `None` past the last.
+    /// Member `index`: its kind, its partition and its address; `None` past the last.
     #[must_use]
     pub fn get(&self, index: usize) -> Option<(RoleKind, u32, &str)> {
         self.members

@@ -362,6 +362,10 @@ fn rebuilt(bytes: &[u8]) -> TestResult<Vec<u8>> {
 
 #[then("each decodes to the fields its generator names and builds to the same bytes")]
 fn goldens_hold_their_fields(w: &mut Steps) -> TestResult {
+    // Stage 5.9's "Each changed body has a golden frame" shares this text.
+    if w.nodes.rebuilt_any() {
+        return crate::nodes_steps::changed_goldens_hold(w);
+    }
     assert_eq!(w.system.rebuilt.len(), 13);
     for (name, same) in &w.system.rebuilt {
         assert!(same, "{name} builds to other bytes");
@@ -469,14 +473,24 @@ fn body_of<'a, V: BodyView<'a>>(bytes: &'a [u8]) -> TestResult<V::Body> {
 
 #[when("a role connection sends command 540")]
 fn command_540(w: &mut Steps) -> TestResult {
-    let number: u16 = 540;
+    sends_command(w, 540)
+}
+
+/// Stage 5.9's retired ComputeRead (wire-protocol, "Command 523 is refused as unknown").
+#[when("a role connection sends command 523")]
+fn command_523(w: &mut Steps) -> TestResult {
+    sends_command(w, 523)
+}
+
+/// A frame of command `number`, its header otherwise the golden Credit's, refused by the frame's validation.
+fn sends_command(w: &mut Steps, number: u16) -> TestResult {
     let mut bytes = CREDIT.bytes()?;
     put(&mut bytes, 54, number.into(), 2);
     reseal(&mut bytes);
     w.refusals = vec![
         FrameView::validate(&bytes, CLUSTER, MAX_FRAME_SIZE)
             .err()
-            .context("command 540 is refused")?,
+            .context("the command is refused")?,
     ];
     w.checksums = vec![(number.into(), 0)];
     Ok(())

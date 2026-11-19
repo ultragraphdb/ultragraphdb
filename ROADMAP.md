@@ -17,17 +17,16 @@
 | 6.7 Harden transactions with chaos testing against multiple UGS schemata               | `open`        |                                                                                                                                              |
 | 7. Query core with RBAC: SPARQL and GQL where they overlap; Add RBAC early             | `open`        |                                                                                                                                              |
 | 7.5. Fuzzy test and harden query core                                                  | `open`        |                                                                                                                                              |
-| 8. Basic clustering with VSR replication in a single container for the DeepBrain MVP   | `open`        |                                                                                                                                              |
+| 8.Clustering with VSR replication in a single container for the DeepBrain MVP   | `open`        |                                                                                                                                              |
 | 9. Full SPARQL and GQL conformance                                                     | `open`        |                                                                                                                                              |
-| 9.5. Schema evolution with checked data migration                                      | `open`        |                                                                                                                                              |
 | 10. Full distributed clustering: sharding and replication at scale!                    | `open`        |                                                                                                                                              |
-| 10.5. Bolt                                                                             | `open`        |                                                                                                                                              |
 | 11. API node: generated Protobuf, JSON Schema and GraphQL served by a stateless binary | `open`        |                                                                                                                                              |
+| 12. Schema evolution with checked data migration                                      | `open`        |                                                                                                                                              |
+| 13. Bolt  Protocol adapter for NEO4J support| `open`        |                                                                                                                                              |
+| 14. Graph algorithms & analytics| `open`        |                                                                                                                                              |
 
-The stages run in the order of the table. Stages 5.8, 5.9 and 6.5 each change what the one after builds on, so none
-starts before the one above it is complete. Stage 6.3 changes no code of this repository but a benchmark harness, so
-it runs beside 5.9; it completes before stage 6.5's design is rebased (its task 0.7), which takes its decision. UGS
-was stage 6 until 2026-11-12 and is now stage 6.6.
+
+The stages run in the order of the table. UGS was stage 6 until 2026-11-12 and is now stage 6.6.
 
 The architecture these stages build is
 `openspec/designs/UltraGraphDB Distribution Architecture.md`.

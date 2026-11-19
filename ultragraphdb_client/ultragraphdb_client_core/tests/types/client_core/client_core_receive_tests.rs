@@ -71,6 +71,7 @@ fn test_a_command_other_than_the_connections_own_on_stream_zero_closes_the_conne
     // The writes in one frame and every role command are among those tried.
     assert!(others().any(|c| c == Command::DirectWrite));
     assert!(others().any(|c| c == Command::ConditionalWrite));
+    // Join (512) to Held (531) but the retired 523, and 534 to 539, Roster (537) among them.
     assert_eq!(others().filter(|c| c.is_role()).count(), 25);
     // The system group's commands of stage 5.8 among them.
     assert!(others().any(|c| c == Command::Session));

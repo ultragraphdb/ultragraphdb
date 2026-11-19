@@ -16,8 +16,6 @@ pub enum Endpoint {
     System,
     /// A partition's role address.
     Partition,
-    /// A compute process's role address.
-    Compute,
 }
 
 impl Endpoint {
@@ -60,7 +58,6 @@ impl Endpoint {
                     | Command::Scan
                     | Command::Closed
             ),
-            Self::Compute => command == Command::ComputeRead,
         }
     }
 

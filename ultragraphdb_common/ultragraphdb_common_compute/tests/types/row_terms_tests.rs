@@ -182,7 +182,7 @@ fn test_a_resume_key_names_a_literal_by_its_lexical_form() -> TestResult {
                 .with_limit(limit);
             let answer = answer_on(&mut cluster.client(), &read).await?;
             let key = answer.resume();
-            let view = ResumeKeyView::read(&key)?;
+            let view = ResumeKeyView::read(ultragraphdb_protocol_wire::Command::Read, &key)?;
             let last = view
                 .terms()
                 .get(view.row().object())

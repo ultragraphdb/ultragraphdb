@@ -10,7 +10,7 @@ use ultragraphdb_tool_bdd::TestResult;
 /// The registry as assigned on 2026-10-27, in the order of the design note's body table, with Authenticate and Drop
 /// added on 2026-10-30, the role commands 512 to 530 of `PROTOCOL.md` §3 on 2026-11-03, DirectWrite and
 /// ConditionalWrite on 2026-11-05, and Query, Install and Held later that day. These numbers are never reused; a change here is a protocol break.
-const REGISTRY: [(Command, u16); 50] = [
+const REGISTRY: [(Command, u16); 51] = [
     (Command::Hello, 1),
     (Command::Welcome, 2),
     (Command::Register, 3),
@@ -37,6 +37,8 @@ const REGISTRY: [(Command, u16); 50] = [
     // PROTOCOL.md §3: stage 6.6's Purge and Migrate.
     (Command::Purge, 24),
     (Command::Migrate, 25),
+    // PROTOCOL.md §3: stage 5.9's Nodes and Roster.
+    (Command::Nodes, 27),
     (Command::Join, 512),
     (Command::Members, 513),
     (Command::Subscribe, 514),
@@ -48,7 +50,6 @@ const REGISTRY: [(Command, u16); 50] = [
     (Command::Verify, 520),
     (Command::Bind, 521),
     (Command::Recall, 522),
-    (Command::ComputeRead, 523),
     (Command::Scan, 524),
     (Command::Entries, 525),
     (Command::Reference, 526),
@@ -57,11 +58,12 @@ const REGISTRY: [(Command, u16); 50] = [
     (Command::DefaultEntry, 529),
     (Command::Report, 530),
     (Command::Held, 531),
-    // PROTOCOL.md §3: stage 5.8's Session, Check, Ended, Declare and Defaults. 532 and 533 are stage 6.5's, 537 is
-    // first assigned at stage 5.9 and 540 at stage 6.6.
+    // PROTOCOL.md §3: stage 5.8's Session, Check, Ended, Declare and Defaults. 532 and 533 are stage 6.5's, and 540
+    // is first assigned at stage 6.6.
     (Command::Session, 534),
     (Command::Check, 535),
     (Command::Ended, 536),
+    (Command::Roster, 537),
     (Command::Declare, 538),
     (Command::Defaults, 539),
 ];
@@ -88,9 +90,9 @@ fn test_exactly_the_registry_is_known() {
         .filter(|n| Command::from_number(*n).is_ok())
         .collect();
     let assigned: Vec<u16> = (1..=25)
-        .chain(512..=531)
-        .chain(534..=536)
-        .chain(538..=539)
+        .chain([27])
+        .chain((512..=531).filter(|n| *n != 523))
+        .chain(534..=539)
         .collect();
     assert_eq!(known, assigned);
     for number in (0..=u16::MAX).filter(|n| !assigned.contains(n)) {
@@ -103,7 +105,7 @@ fn test_exactly_the_registry_is_known() {
 
 #[test]
 fn test_unassigned_numbers_are_unknown_commands() {
-    for number in [0, 26, 255, 532, 533, 537, 540, 541, 767, 1_000, u16::MAX] {
+    for number in [0, 26, 28, 255, 532, 533, 540, 541, 767, 1_000, u16::MAX] {
         assert_eq!(
             Command::from_number(number),
             Err(ProtocolError(ProtocolErrorEnum::UnknownCommand {
@@ -187,7 +189,6 @@ const ANSWERS: [(Command, &[Command]); 38] = [
     (Command::Verify, &[Command::Verify]),
     (Command::Bind, &[Command::Bind]),
     (Command::Recall, &[Command::Commit, Command::Drop]),
-    (Command::ComputeRead, &[Command::Result]),
     (Command::Scan, &[Command::Entries]),
     (Command::Reference, &[Command::Reference]),
     (Command::Closed, &[Command::Closed]),
@@ -196,6 +197,7 @@ const ANSWERS: [(Command, &[Command]); 38] = [
     (Command::Session, &[Command::Session]),
     (Command::Check, &[Command::Check]),
     (Command::Declare, &[Command::Declare]),
+    (Command::Roster, &[Command::Roster]),
     (Command::Defaults, &[Command::Defaults]),
 ];
 
@@ -258,14 +260,15 @@ fn test_purge_and_migrate_answer_themselves() {
     }
 }
 
-/// PROTOCOL.md §3, wire-protocol "Command 540 is not served": the system group's commands 534, 535, 536, 538 and 539
-/// are role commands; 537 is refused as an unknown command before stage 5.9, and 540 before stage 6.6.
+/// PROTOCOL.md §3, wire-protocol "Command 540 is not served": the system group's commands 534 to 539 are role commands,
+/// Roster (537) among them (C1.83); 540 is refused as an unknown command before stage 6.6.
 #[test]
-fn test_the_system_groups_commands_are_role_commands_and_537_and_540_are_unknown() -> TestResult {
+fn test_the_system_groups_commands_are_role_commands_and_540_is_unknown() -> TestResult {
     let table = [
         (534u16, Command::Session),
         (535, Command::Check),
         (536, Command::Ended),
+        (537, Command::Roster),
         (538, Command::Declare),
         (539, Command::Defaults),
     ];
@@ -278,12 +281,10 @@ fn test_the_system_groups_commands_are_role_commands_and_537_and_540_are_unknown
             Err(ProtocolErrorEnum::CommandNotServed { command: number })
         );
     }
-    for number in [537u16, 540] {
-        assert_eq!(
-            Command::from_number(number).map_err(|e| e.0),
-            Err(ProtocolErrorEnum::UnknownCommand { command: number })
-        );
-    }
+    assert_eq!(
+        Command::from_number(540).map_err(|e| e.0),
+        Err(ProtocolErrorEnum::UnknownCommand { command: 540 })
+    );
     Ok(())
 }
 
@@ -307,5 +308,30 @@ fn test_an_ended_is_answered_by_nothing() -> TestResult {
         Command::Session.answering(Command::Check).map_err(|e| e.0),
         Err(ProtocolErrorEnum::CommandNotServed { command: 534 })
     );
+    Ok(())
+}
+
+/// C1.84 and wire-protocol, "Command 523 is refused as unknown": 523, retired with ComputeRead, names no command, and
+/// is the one retired number.
+#[test]
+fn test_523_is_retired_and_unknown() {
+    assert_eq!(
+        Command::from_number(523).map_err(|e| e.0),
+        Err(ProtocolErrorEnum::UnknownCommand { command: 523 })
+    );
+    assert_eq!(ultragraphdb_protocol_wire::RETIRED_COMMANDS, [523]);
+    assert!(Command::ALL.iter().all(|command| command.number() != 523));
+}
+
+/// C1.83: Nodes is 27, a client command no role sends, sent by the server on stream 0 and answered by nothing.
+#[test]
+fn test_nodes_is_27_and_answered_by_nothing() -> TestResult {
+    assert_eq!(Command::from_number(27)?, Command::Nodes);
+    assert_eq!(Command::Nodes.number(), 27);
+    assert!(!Command::Nodes.is_role());
+    assert!(!Command::Nodes.spends_credit());
+    for answer in Command::ALL {
+        assert!(!Command::Nodes.answered_by(answer), "{answer:?}");
+    }
     Ok(())
 }

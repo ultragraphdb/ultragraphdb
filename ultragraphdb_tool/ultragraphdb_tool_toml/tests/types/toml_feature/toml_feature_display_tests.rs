@@ -18,7 +18,12 @@ fn test_each_feature_is_named_in_the_plural() {
             TomlFeature::DatesAndTimes,
             "offset and local dates and times",
         ),
-        (TomlFeature::Arrays, "arrays"),
+        (
+            TomlFeature::ArraysOfOtherValues,
+            "arrays of values other than basic strings",
+        ),
+        (TomlFeature::NestedArrays, "nested arrays"),
+        (TomlFeature::MultiLineArrays, "multi-line arrays"),
         (TomlFeature::InlineTables, "inline tables"),
         (TomlFeature::ArraysOfTables, "arrays of tables"),
         (TomlFeature::HexadecimalIntegers, "hexadecimal integers"),

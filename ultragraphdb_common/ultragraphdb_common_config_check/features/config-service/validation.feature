@@ -3,8 +3,8 @@
 
 Feature: Validating settings before anything serves them
   openspec/changes/stage-5-5-three-role-refactor/specs/config-service/spec.md, with the System, System address, Data and
-  Fixed rules of openspec/changes/stage-5-8-system-group/specs/config-service/spec.md and the Roles and Tables rules and
-  the retired role's settings of openspec/changes/stage-5-9-compute-role/specs/config-service/spec.md
+  Fixed rules of openspec/changes/stage-5-8-system-group/specs/config-service/spec.md and the Roles, Tables and Compute
+  rules and the retired role's settings of openspec/changes/stage-5-9-compute-role/specs/config-service/spec.md
 
   Scenario: An instance's file overrides its role's
     When target `ci` holds `storage` with `partition_count = 2` and `storage_2` with `partition_first = 3`
@@ -37,6 +37,22 @@ Feature: Validating settings before anything serves them
   Scenario: Another role's table is refused by name
     When `storage_1` holds a `[compute]` table
     Then the revision is refused naming `compute` and the instance
+
+  Scenario: A compute instance without tags is refused
+    When `compute_1` holds `compute.tags = []`
+    Then the revision is refused naming `compute.tags` and the instance
+
+  Scenario: An advertised address a Join would refuse is refused
+    When `compute_1` holds `compute.advertised_address` of `tcp://0.0.0.0:7080`, of `tcp://DB.example:7080` or of `tcp://192.0.2.07:7080`
+    Then each revision is refused naming `compute.advertised_address` and the instance
+
+  Scenario: Two compute instances advertising one address are refused
+    When `compute_1` and `compute_2` both hold `compute.advertised_address = "tcp://db.example:7080"`
+    Then the revision is refused naming the address and both instances
+
+  Scenario: A target of several compute instances is accepted
+    When a target holds `compute_1`, `compute_2` and `storage_1`, each compute instance with its own advertised address
+    Then the revision is stored
 
   Scenario: The books' directory inside a partition's is refused
     When `storage_1` holds `storage.data_dir = "/data/storage"` and `system.data_dir = "/data/storage/system"`

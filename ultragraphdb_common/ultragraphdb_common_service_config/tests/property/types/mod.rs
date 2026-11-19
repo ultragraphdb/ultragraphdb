@@ -4,6 +4,8 @@
  */
 
 #[cfg(test)]
+mod compute_table_property_tests;
+#[cfg(test)]
 mod service_config;
 #[cfg(test)]
 mod system_table_property_tests;

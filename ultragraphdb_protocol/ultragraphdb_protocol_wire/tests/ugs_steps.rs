@@ -314,6 +314,7 @@ fn rebuilt_equals(bytes: &[u8]) -> TestResult<bool> {
         | Command::Query
         | Command::Purge
         | Command::Migrate
+        | Command::Nodes
         | Command::Join
         | Command::Members
         | Command::Subscribe
@@ -325,7 +326,6 @@ fn rebuilt_equals(bytes: &[u8]) -> TestResult<bool> {
         | Command::Verify
         | Command::Bind
         | Command::Recall
-        | Command::ComputeRead
         | Command::Scan
         | Command::Entries
         | Command::CloseRequest
@@ -337,6 +337,7 @@ fn rebuilt_equals(bytes: &[u8]) -> TestResult<bool> {
         | Command::Check
         | Command::Ended
         | Command::Declare
+        | Command::Roster
         | Command::Defaults => {
             return Err(ultragraphdb_tool_bdd::TestError::new(format!(
                 "a golden frame of {:?}",

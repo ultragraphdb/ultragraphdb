@@ -13,6 +13,7 @@ impl fmt::Display for TomlKind {
             Self::String => "a string",
             Self::Integer => "an integer",
             Self::Boolean => "a boolean",
+            Self::Strings => "an array of strings",
         };
         f.write_str(name)
     }

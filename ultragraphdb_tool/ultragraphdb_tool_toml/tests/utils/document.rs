@@ -51,6 +51,10 @@ pub fn reread_alike(mut document: TomlDocument) -> TestResult {
                 assert_eq!(document.boolean(&table, &key)?, *flag);
                 (TomlKind::Integer, document.integer(&table, &key))
             }
+            TomlValue::Strings(texts) => {
+                assert_eq!(&document.strings(&table, &key)?, texts);
+                (TomlKind::Integer, document.integer(&table, &key))
+            }
         };
         let Err(error) = found else {
             return Err(TestError::new(format!("{table}.{key} read as {expected}")));

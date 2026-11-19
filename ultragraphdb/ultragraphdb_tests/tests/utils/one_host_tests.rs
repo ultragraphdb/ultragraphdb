@@ -22,7 +22,8 @@ fn setting(settings: &[(String, String)], name: &str) -> TestResult<String> {
         .context(&format!("the setting {name}"))
 }
 
-/// Compute listens at its client address and its observability alone: it holds no role address and no data.
+/// Compute listens at its client address and its observability alone, and advertises its client address: it holds no
+/// role address and no data.
 #[test]
 fn test_compute_listens_at_its_declared_addresses() -> TestResult {
     let settings = compute_on_one_host()?;
@@ -35,10 +36,14 @@ fn test_compute_listens_at_its_declared_addresses() -> TestResult {
         setting(&settings, "endpoint.address")?,
         tcp(&client_address()?)
     );
+    assert_eq!(
+        setting(&settings, "compute.advertised_address")?,
+        tcp(&client_address()?)
+    );
     assert!(
         settings
             .iter()
-            .all(|(name, _)| !name.starts_with("compute.") && !name.ends_with("data_dir")),
+            .all(|(name, _)| name != "compute.role_address" && !name.ends_with("data_dir")),
         "compute holds no role address and no data: {settings:?}"
     );
     assert_eq!(setting(&settings, "cluster.id")?, CLUSTER.to_string());

@@ -184,7 +184,7 @@ fn test_a_limit_ends_with_the_resume_key_of_the_last_row() -> TestResult {
         let answered = answer_on(&mut client, &read).await?;
         assert_eq!(answered.whole()?, cells_of(rows.get(..1).context("a row")?));
         let resume = answered.batches.last().context("a batch")?.resume.clone();
-        let key = ResumeKeyView::read(&resume)?;
+        let key = ResumeKeyView::read(ultragraphdb_protocol_wire::Command::Read, &resume)?;
         assert_eq!(key.pattern(), pattern_hash(&read)?);
         assert_eq!(key.scope(), read.read_version());
         let row = key.row();

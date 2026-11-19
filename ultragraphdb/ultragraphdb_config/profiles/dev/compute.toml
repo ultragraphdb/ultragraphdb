@@ -7,3 +7,5 @@ address = "tcp://127.0.0.1:8082"
 [endpoint]
 address = "tcp://0.0.0.0:7080"
 plaintext = true
+[compute]
+advertised_address = "tcp://127.0.0.1:7080"

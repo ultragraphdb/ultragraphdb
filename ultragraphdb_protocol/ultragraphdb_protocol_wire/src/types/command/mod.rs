@@ -66,6 +66,8 @@ pub enum Command {
     Purge,
     /// 25: one action of a migration's run (`PROTOCOL.md` §8.6).
     Migrate,
+    /// 27: the cluster's compute nodes, sent unasked on stream 0 to an authenticated client (`PROTOCOL.md` §5.4).
+    Nodes,
     /// Role command 512: a storage or compute process registers with the system group: its kind, role address and
     /// partitions.
     Join,
@@ -89,8 +91,6 @@ pub enum Command {
     Bind,
     /// Role command 522: compute asks a partition for a session's stored reply.
     Recall,
-    /// Role command 523: the frontend sends a client's read to compute, with what compute needs of its transaction.
-    ComputeRead,
     /// Role command 524: storage's read kernel: key ranges of the partitions one process hosts, each at a version.
     Scan,
     /// Role command 525: a batch of one scanned range's entries, in key order.
@@ -115,13 +115,15 @@ pub enum Command {
     Ended,
     /// Role command 538: compute asks for the catalog version a transaction's declarations or a Drop call for.
     Declare,
+    /// Role command 537: a compute node reads the list of compute nodes from the system group (`PROTOCOL.md` §13.26).
+    Roster,
     /// Role command 539: a tenant's default-entry predicates, continued across frames as a Catalog is.
     Defaults,
 }
 
 impl Command {
     /// Every command, in the order of its number.
-    pub const ALL: [Command; 50] = [
+    pub const ALL: [Command; 51] = [
         Command::Hello,
         Command::Welcome,
         Command::Register,
@@ -147,6 +149,7 @@ impl Command {
         Command::Install,
         Command::Purge,
         Command::Migrate,
+        Command::Nodes,
         Command::Join,
         Command::Members,
         Command::Subscribe,
@@ -158,7 +161,6 @@ impl Command {
         Command::Verify,
         Command::Bind,
         Command::Recall,
-        Command::ComputeRead,
         Command::Scan,
         Command::Entries,
         Command::Reference,
@@ -170,6 +172,7 @@ impl Command {
         Command::Session,
         Command::Check,
         Command::Ended,
+        Command::Roster,
         Command::Declare,
         Command::Defaults,
     ];
@@ -203,6 +206,7 @@ impl Command {
             Command::Install => 23,
             Command::Purge => 24,
             Command::Migrate => 25,
+            Command::Nodes => 27,
             Command::Join => 512,
             Command::Members => 513,
             Command::Subscribe => 514,
@@ -214,7 +218,6 @@ impl Command {
             Command::Verify => 520,
             Command::Bind => 521,
             Command::Recall => 522,
-            Command::ComputeRead => 523,
             Command::Scan => 524,
             Command::Entries => 525,
             Command::Reference => 526,
@@ -226,6 +229,7 @@ impl Command {
             Command::Session => 534,
             Command::Check => 535,
             Command::Ended => 536,
+            Command::Roster => 537,
             Command::Declare => 538,
             Command::Defaults => 539,
         }
@@ -236,7 +240,7 @@ impl Command {
     /// # Errors
     ///
     /// [`ProtocolError::unknown_command`] when no command of this protocol has it: never assigned, retired, or
-    /// reserved for the replica commands, or first assigned at a later stage: 537 at stage 5.9 and 540 at stage 6.6
+    /// reserved for the replica commands, retired (523), or first assigned at a later stage: 540 at stage 6.6
     /// (`PROTOCOL.md` §3).
     pub fn from_number(number: u16) -> Result<Command, ProtocolError> {
         match number {
@@ -265,6 +269,7 @@ impl Command {
             23 => Ok(Command::Install),
             24 => Ok(Command::Purge),
             25 => Ok(Command::Migrate),
+            27 => Ok(Command::Nodes),
             512 => Ok(Command::Join),
             513 => Ok(Command::Members),
             514 => Ok(Command::Subscribe),
@@ -276,7 +281,6 @@ impl Command {
             520 => Ok(Command::Verify),
             521 => Ok(Command::Bind),
             522 => Ok(Command::Recall),
-            523 => Ok(Command::ComputeRead),
             524 => Ok(Command::Scan),
             525 => Ok(Command::Entries),
             526 => Ok(Command::Reference),
@@ -288,6 +292,7 @@ impl Command {
             534 => Ok(Command::Session),
             535 => Ok(Command::Check),
             536 => Ok(Command::Ended),
+            537 => Ok(Command::Roster),
             538 => Ok(Command::Declare),
             539 => Ok(Command::Defaults),
             _ => Err(ProtocolError::unknown_command(number)),
@@ -325,9 +330,7 @@ impl Command {
             Command::Commit | Command::DirectWrite | Command::ConditionalWrite => {
                 answer == Command::Commit
             }
-            Command::Read | Command::Execute | Command::Query | Command::ComputeRead => {
-                answer == Command::Result
-            }
+            Command::Read | Command::Execute | Command::Query => answer == Command::Result,
             Command::Write | Command::Operation => answer == Command::Held,
             Command::Subscribe => answer == Command::EpochClose,
             Command::Scan => answer == Command::Entries,
@@ -356,6 +359,7 @@ impl Command {
             | Command::Session
             | Command::Check
             | Command::Declare
+            | Command::Roster
             | Command::Defaults => answer == self,
             Command::Welcome
             | Command::Abort
@@ -368,7 +372,8 @@ impl Command {
             | Command::Entries
             | Command::CloseRequest
             | Command::Held
-            | Command::Ended => false,
+            | Command::Ended
+            | Command::Nodes => false,
         }
     }
 

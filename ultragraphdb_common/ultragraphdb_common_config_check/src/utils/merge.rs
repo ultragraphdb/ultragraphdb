@@ -98,6 +98,13 @@ fn render(merged: &BTreeMap<String, BTreeMap<String, TomlValue>>) -> String {
                 TomlValue::String(string) => writeln!(text, "{key} = \"{}\"", escaped(string)),
                 TomlValue::Integer(number) => writeln!(text, "{key} = {number}"),
                 TomlValue::Boolean(flag) => writeln!(text, "{key} = {flag}"),
+                TomlValue::Strings(texts) => {
+                    let quoted: Vec<String> = texts
+                        .iter()
+                        .map(|string| format!("\"{}\"", escaped(string)))
+                        .collect();
+                    writeln!(text, "{key} = [{}]", quoted.join(", "))
+                }
             };
         }
     }

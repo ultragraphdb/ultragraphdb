@@ -1,0 +1,4 @@
+[compute]
+advertised_address = "tcp://c1.db.example:7080"
+tags = [ "query", "high_memory", "a,b", "]", "\u00e9", ]
+none = []

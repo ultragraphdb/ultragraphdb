@@ -50,7 +50,6 @@ fn test_each_role_endpoint_serves_its_row_of_the_table() {
             Command::Defaults,
         ]
     );
-    assert_eq!(served(Endpoint::Compute), [Command::ComputeRead]);
     let partition = served(Endpoint::Partition);
     for command in [
         Command::DirectWrite,
@@ -79,7 +78,6 @@ fn test_a_write_in_one_frame_is_served_by_the_client_endpoint_and_a_partition() 
         assert!(Endpoint::Client.serves(command), "{command:?}");
         assert!(Endpoint::Partition.serves(command), "{command:?}");
         assert!(!Endpoint::System.serves(command), "{command:?}");
-        assert!(!Endpoint::Compute.serves(command), "{command:?}");
     }
 }
 
@@ -97,7 +95,7 @@ fn test_the_system_groups_commands_are_served_at_its_role_address_alone() {
         Command::Defaults,
     ] {
         assert!(Endpoint::System.serves(command), "{command:?}");
-        for endpoint in [Endpoint::Client, Endpoint::Partition, Endpoint::Compute] {
+        for endpoint in [Endpoint::Client, Endpoint::Partition] {
             assert!(!endpoint.serves(command), "{endpoint:?} {command:?}");
         }
     }

@@ -5,7 +5,10 @@
 
 mod epoch_close_view_body_view;
 
+use ultragraphdb_error_protocol::ProtocolError;
+
 use crate::types::catalog_announcement::CatalogAnnouncement;
+use crate::types::command::Command;
 use crate::utils::whole_records::{record_at, record_count};
 
 /// The body of a received EpochClose frame, read in place; see [`crate::EpochClose`] for its layout.
@@ -14,6 +17,7 @@ pub struct EpochCloseView<'a> {
     epoch: u64,
     time: u64,
     more: bool,
+    nodes: bool,
     placement: u64,
     announcements: &'a [u8],
     evictions: &'a [u8],
@@ -41,10 +45,47 @@ impl<'a> EpochCloseView<'a> {
         self.more
     }
 
+    /// Whether the list of compute nodes changed since the previous close.
+    #[must_use]
+    pub fn nodes(&self) -> bool {
+        self.nodes
+    }
+
     /// The placement version the close announces, 0 for none.
     #[must_use]
     pub fn placement(&self) -> u64 {
         self.placement
+    }
+
+    /// This frame taken as the continuation of `before`, a frame of the same close with `more` set (`PROTOCOL.md`
+    /// §13.4): its `epoch` and `time` its predecessor's ([`ProtocolError::field_value`] `"epoch"`), its `placement`
+    /// ([`ProtocolError::field_value`] `"placement"`) and its `nodes` ([`ProtocolError::field_value`] `"nodes"`). The
+    /// subscriber refuses a frame breaking one as a connection error. Each refusal names this frame's value of the field:
+    /// for `time`, its `epoch`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal of the first field that differs, in that order.
+    pub fn continues(&self, before: &EpochCloseView<'_>) -> Result<(), ProtocolError> {
+        let command = Command::EpochClose.number();
+        if self.epoch != before.epoch || self.time != before.time {
+            return Err(ProtocolError::field_value(command, "epoch", self.epoch));
+        }
+        if self.placement != before.placement {
+            return Err(ProtocolError::field_value(
+                command,
+                "placement",
+                self.placement,
+            ));
+        }
+        if self.nodes != before.nodes {
+            return Err(ProtocolError::field_value(
+                command,
+                "nodes",
+                u64::from(self.nodes),
+            ));
+        }
+        Ok(())
     }
 
     /// The number of catalog announcements.

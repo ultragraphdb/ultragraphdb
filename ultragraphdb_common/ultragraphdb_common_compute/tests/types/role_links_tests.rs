@@ -10,7 +10,7 @@ use ultragraphdb_cluster_placement::{BucketRange, NodeId, PartitionId, Placement
 use ultragraphdb_common_compute::RoleLinks;
 use ultragraphdb_common_role::{RoleCluster, RoleSecret};
 use ultragraphdb_core_ids::{Epoch, Tenant};
-use ultragraphdb_protocol_wire::Join;
+use ultragraphdb_protocol_wire::{Join, NodeState};
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
 
 const CLUSTER: u64 = 7;
@@ -73,7 +73,11 @@ fn test_a_closed_link_is_dialled_anew() -> TestResult {
 fn test_the_links_list_the_partitions_joined() -> TestResult {
     let links = RoleLinks::new(cluster("joined")?, "compute".to_string());
     assert!(links.partitions().is_empty());
-    links.joined(&Join::compute("tcp://127.0.0.1:1"));
+    links.joined(&Join::compute(
+        NodeState::Serving,
+        "tcp://127.0.0.1:1",
+        vec!["query".to_string()],
+    ));
     assert!(
         links.partitions().is_empty(),
         "a compute node holds no partition"

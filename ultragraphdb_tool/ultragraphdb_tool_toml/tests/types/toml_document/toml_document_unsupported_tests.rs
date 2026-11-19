@@ -3,7 +3,8 @@
  * Copyright (c) 2026. Marvin Hansen. All Rights Reserved.
  */
 
-//! Each feature of TOML 1.0 outside the subset, on a line of its own, refused by name with its line.
+//! Each feature of TOML 1.0 outside the subset, on a line of its own, refused by name with its line: the arrays among them
+//! those of C2.22 to C2.24 of stage 5.9's `notes/corner-cases.md`.
 
 use ultragraphdb_tool_bdd::TestResult;
 use ultragraphdb_tool_toml::{TomlErrorEnum, TomlFeature};
@@ -88,12 +89,28 @@ fn value_cases() -> Vec<(TomlFeature, Vec<&'static str>)> {
             ],
         ),
         (
-            TomlFeature::Arrays,
+            TomlFeature::ArraysOfOtherValues,
             vec![
-                "peers = [\"a\", \"b\"]",
+                "peers = [1, 2]",
                 "integers = [ 1, 2, 3 ]",
-                "empty = []",
+                "flags = [true]",
+                "mixed = [\"a\", 1]",
+                "literal = ['a']",
+                "multi = [\"\"\"a\"\"\"]",
+                "tables = [{ b = 1 }]",
+            ],
+        ),
+        (
+            TomlFeature::NestedArrays,
+            vec!["peers = [[\"a\"], [\"b\"]]", "nested = [\"a\", []]"],
+        ),
+        (
+            TomlFeature::MultiLineArrays,
+            vec![
                 "nested = [",
+                "tags = [\"query\",",
+                "tags = [\"query\"",
+                "tags = [\"query\" # ]",
             ],
         ),
         (
@@ -138,9 +155,9 @@ fn test_each_unsupported_feature_is_refused_by_name_and_line() -> TestResult {
 #[test]
 fn test_an_unsupported_feature_in_a_table_is_refused_on_its_line() -> TestResult {
     assert_eq!(
-        refusal(b"name = \"dev\"\n\n[transport]\n# peers\npeers = [\"a\"]\n")?,
+        refusal(b"name = \"dev\"\n\n[transport]\n# peers\npeers = [1]\n")?,
         TomlErrorEnum::Unsupported {
-            feature: TomlFeature::Arrays,
+            feature: TomlFeature::ArraysOfOtherValues,
             line: 5,
         }
     );

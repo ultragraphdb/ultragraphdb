@@ -41,6 +41,9 @@ use crate::types::runs_again::RunsAgain;
 /// | 29 | QueryRefused | no | the diagnostic's number, with the language in bits 16–23: 1 GQL, 2 SPARQL, 3 UQL, 4 UGS |
 /// | 30 | EntityDeleted | no | — |
 /// | 31 | Fenced | yes, after a delay | — |
+/// | 33 | Draining | yes, at once, on another compute node | — |
+///
+/// 32, TagRequired, is stage 7's and no code of this crate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ErrorCode {
     /// The frame broke a validation rule: a connection error, after which the connection closes, or a stream error,
@@ -112,11 +115,15 @@ pub enum ErrorCode {
     /// 31: a write reaches a namespace a migration's run has fenced, or a tenant whose first schema is installed and
     /// not yet in effect.
     Fenced,
+    /// 33: the compute node the request arrived at is draining and takes no new work: a Begin, a DirectWrite, a
+    /// ConditionalWrite, an Ingest or a Drop is refused so, writing nothing, and runs again at once on another serving
+    /// node (`PROTOCOL.md` §9.4, §11.14, *Draining*).
+    Draining,
 }
 
 impl ErrorCode {
     /// Every code, in the order of its number.
-    pub const ALL: [ErrorCode; 31] = [
+    pub const ALL: [ErrorCode; 32] = [
         ErrorCode::Protocol,
         ErrorCode::Conflict,
         ErrorCode::TooOld,
@@ -148,15 +155,16 @@ impl ErrorCode {
         ErrorCode::QueryRefused,
         ErrorCode::EntityDeleted,
         ErrorCode::Fenced,
+        ErrorCode::Draining,
     ];
 
     /// The code's number on the wire.
     #[must_use]
     pub fn number(self) -> u16 {
-        // The numbers of the table: ALL lists the codes in their order, from 1.
+        // The numbers of the table: ALL lists the codes in their order, 1 to 31 then 33; 32 is stage 7's.
         ErrorCode::ALL
             .iter()
-            .zip(1..)
+            .zip((1..=31).chain([33]))
             .find(|(c, _)| **c == self)
             .map_or(0, |(_, number)| number)
     }
@@ -164,9 +172,13 @@ impl ErrorCode {
     /// The code numbered `number`; `None` for a number no code has.
     #[must_use]
     pub fn from_number(number: u16) -> Option<ErrorCode> {
-        ErrorCode::ALL
-            .get(usize::from(number).checked_sub(1)?)
-            .copied()
+        // 1 to 31 are ALL's first 31 codes, and 33 its last.
+        let at = match number {
+            1..=31 => usize::from(number).checked_sub(1)?,
+            33 => 31,
+            _ => return None,
+        };
+        ErrorCode::ALL.get(at).copied()
     }
 
     /// Whether a client retries the request whatever kind it is: conflict, too old, past the limit and busy; a busy
@@ -186,6 +198,7 @@ impl ErrorCode {
                 | ErrorCode::TimedOut
                 | ErrorCode::WrongPartition
                 | ErrorCode::Fenced
+                | ErrorCode::Draining
         )
     }
 
@@ -199,8 +212,9 @@ impl ErrorCode {
             | ErrorCode::PastLimit
             | ErrorCode::NotCommitted
             | ErrorCode::WrongPartition => Some(RunsAgain::Transaction),
-            // Code 31 runs again as code 5 does, after a delay (`PROTOCOL.md` §9.4).
-            ErrorCode::Busy | ErrorCode::Fenced => Some(match request {
+            // Code 31 runs again as code 5 does, after a delay, and code 33 at once on another compute node: a one-frame
+            // request the same request, a Begin the transaction (`PROTOCOL.md` §9.4).
+            ErrorCode::Busy | ErrorCode::Fenced | ErrorCode::Draining => Some(match request {
                 RefusedRequest::OneFrame => RunsAgain::Request,
                 RefusedRequest::Read | RefusedRequest::Commit | RefusedRequest::Other => {
                     RunsAgain::Transaction

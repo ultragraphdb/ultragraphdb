@@ -18,7 +18,7 @@ impl BodyBuilder for EpochClose {
         command_header(&[
             (0, &self.epoch.to_le_bytes()),
             (8, &self.time.to_le_bytes()),
-            (16, &[u8::from(self.more)]),
+            (16, &[u8::from(self.more), u8::from(self.nodes)]),
             (24, &self.placement.to_le_bytes()),
         ])
     }

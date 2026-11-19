@@ -576,6 +576,29 @@ round_ch = command_header([(0, le(3, 8)), (8, le(0x0F0E_0D0C_0B0A_0908, 8)), (16
 round_body = sections([decisions, rec_table, rec_data, dictionary])
 golden("round", 17, round_ch, round_body, sequence=3)
 
+# 27 Nodes (section 5.4): `version` u64 at 0, `self` u32 at 8; nodes of 16 bytes (address u32, tags u32, tag_count u16,
+# state u8, 5 zero bytes), the tag references u32s, then the addresses' and the tags' string lists. Nodes in the order
+# of their addresses' UTF-8 bytes, addresses interned in node order, each node's tags ascending by their bytes and
+# interned at their first use reading the nodes in order.
+def node_list(nodes):
+    """Sections 0 to 5 of a Nodes body, or a Roster reply, holding `nodes`: (address, tags, state) each."""
+    addresses, tags = Strings(), Strings()
+    records, references = b"", []
+    for address, node_tags, state in nodes:
+        records += (le(addresses.push(address), 4) + le(len(references), 4) + le(len(node_tags), 2)
+                    + bytes([state]) + bytes(5))
+        references += [tags.intern(tag) for tag in node_tags]
+    return [records, u32s(references)] + addresses.sections() + tags.sections()
+
+
+# The list of version 42: an IPv4 literal serving with two tags, an IPv6 literal serving with one, a DNS name draining
+# with two, whose tag references, [2, 1], descend by index while their tags ascend by bytes. The sender is node 1. On
+# stream 0, unflagged.
+NODES = [("tcp://192.0.2.7:7080", ["high_memory", "query"], 1),
+         ("tcp://[2001:db8::7]:7080", ["query"], 1),
+         ("tcp://c1.db.example:7080", ["gpu", "query"], 2)]
+golden("nodes", 27, command_header([(0, le(42, 8)), (8, le(1, 4))]), sections(node_list(NODES)), stream=0)
+
 out = Path(sys.argv[1])
 for name, (data, size, checksum, checksum_body) in GOLDEN.items():
     (out / f"{name}.frame").write_bytes(data)

@@ -15,8 +15,8 @@ use ultragraphdb_protocol_wire::{
     AbortView, AuthenticateView, BeginView, BodyBuilder, BodyView, CancelView, Command, CommitView,
     ConditionalWriteView, CreditView, DescribeView, DirectWriteView, DropCommandView,
     ErrorReplyView, ExecuteView, FrameView, Header, HelloView, InstallView, MAX_FRAME_SIZE,
-    MigrateView, OperationView, PrepareView, PurgeView, QueryView, ReadView, RegisterView,
-    ResultView, RoundView, WelcomeView, WriteView,
+    MigrateView, NodesView, OperationView, PrepareView, PurgeView, QueryView, ReadView,
+    RegisterView, ResultView, RoundView, WelcomeView, WriteView,
 };
 use ultragraphdb_tool_bdd::{Context, TestResult};
 
@@ -49,7 +49,7 @@ pub struct GoldenBody {
 /// The golden frames, one per row: the header fields `generate_bodies.py` built each with, and the size and
 /// checksums it printed.
 #[rustfmt::skip]
-pub const BODIES: [GoldenBody; 45] = [
+pub const BODIES: [GoldenBody; 46] = [
     GoldenBody { name: "hello", command: 1, stream: 0, flags: 0, sequence: 1, size: 279, checksum: 0x13cb_a202_760d_70b3, checksum_body: 0x3354_a6ce_4aa5_d7a6 },
     GoldenBody { name: "welcome", command: 2, stream: 0, flags: 0, sequence: 1, size: 317, checksum: 0x4561_84ae_8da6_048f, checksum_body: 0x7bc2_2fd5_5be2_26d0 },
     GoldenBody { name: "welcome_no_auth", command: 2, stream: 0, flags: 0, sequence: 1, size: 296, checksum: 0xb417_f160_aa24_f995, checksum_body: 0xf789_a351_5d20_daef },
@@ -94,6 +94,7 @@ pub const BODIES: [GoldenBody; 45] = [
     GoldenBody { name: "query", command: 22, stream: 55, flags: 0, sequence: 1, size: 426, checksum: 0xde88_1a19_1157_741c, checksum_body: 0xd8fa_93b2_7257_917b },
     GoldenBody { name: "install", command: 23, stream: 57, flags: 0, sequence: 1, size: 376, checksum: 0x8a67_bc35_2661_60cd, checksum_body: 0x3a6e_45e2_37ec_4d25 },
     GoldenBody { name: "install_reply", command: 23, stream: 57, flags: 1, sequence: 1, size: 400, checksum: 0x472f_4b10_eab9_11a1, checksum_body: 0x6884_209e_1a1c_c74d },
+    GoldenBody { name: "nodes", command: 27, stream: 0, flags: 0, sequence: 1, size: 499, checksum: 0x1daf_4c6f_be2c_f275, checksum_body: 0xc136_84a9_c3e8_0c8a },
     GoldenBody { name: "round", command: 17, stream: 0, flags: 0, sequence: 3, size: 5_520, checksum: 0x9516_930d_4ee7_72f5, checksum_body: 0xf685_3c79_e1db_4579 },
 ];
 
@@ -308,6 +309,7 @@ fn rebuild(bytes: &[u8]) -> Result<(Command, Vec<u8>), ProtocolError> {
         Command::Install => through::<InstallView>(&frame),
         Command::Purge => through::<PurgeView>(&frame),
         Command::Migrate => through::<MigrateView>(&frame),
+        Command::Nodes => through::<NodesView>(&frame),
         Command::Join
         | Command::Members
         | Command::Subscribe
@@ -319,7 +321,6 @@ fn rebuild(bytes: &[u8]) -> Result<(Command, Vec<u8>), ProtocolError> {
         | Command::Verify
         | Command::Bind
         | Command::Recall
-        | Command::ComputeRead
         | Command::Scan
         | Command::Entries
         | Command::Reference
@@ -331,6 +332,7 @@ fn rebuild(bytes: &[u8]) -> Result<(Command, Vec<u8>), ProtocolError> {
         | Command::Session
         | Command::Check
         | Command::Ended
+        | Command::Roster
         | Command::Declare
         | Command::Defaults => crate::utils::golden_roles::rebuild_role(&frame),
     }?;

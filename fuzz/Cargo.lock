@@ -1690,6 +1690,7 @@ dependencies = [
  "ultragraphdb_cluster_sequencer",
  "ultragraphdb_common_service_config",
  "ultragraphdb_protocol_transport",
+ "ultragraphdb_protocol_wire",
  "ultragraphdb_tool_toml",
 ]
 

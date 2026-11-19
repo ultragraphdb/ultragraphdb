@@ -32,6 +32,8 @@ pub enum TomlInvalid {
     LeadingZero,
     /// An integer outside the range of a 64-bit signed integer.
     IntegerOutOfRange,
+    /// An array whose commas are missing between two values, doubled, or before its first value.
+    MalformedArray,
     /// Something other than whitespace and a comment after a value or a table header.
     TrailingCharacters,
     /// The key, named here, is defined twice in one table, or names a table defined after it in the root table.

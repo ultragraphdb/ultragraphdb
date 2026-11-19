@@ -232,8 +232,8 @@ impl RoleLinks {
                         .partitions
                         .insert(member.partition(), address.to_string());
                 }
-                // The endpoint reaches no compute process, and Members lists no frontend.
-                RoleKind::Compute | RoleKind::Frontend => {}
+                // Members lists no compute node (`PROTOCOL.md` §13.2), which its view refuses.
+                RoleKind::Compute => {}
             }
         }
     }

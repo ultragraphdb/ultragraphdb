@@ -11,16 +11,18 @@ use hegel::generators as gs;
 use ultragraphdb_error_protocol::ProtocolErrorEnum;
 use ultragraphdb_protocol_wire::Command;
 
-/// The numbers §3's table assigns a command the crate reads at this stage: 1 to 25, the role commands 512 to 531, and
-/// stage 5.8's 534, 535, 536, 538 and 539. 27, 532, 533, 537 and 540 are first assigned at later stages.
+/// The numbers §3's table assigns a command the crate reads at this stage: 1 to 25, Nodes (27), the role commands 512
+/// to 531 but the retired 523, and 534 to 539, Roster (537) among them. 26, 532, 533 and 540 are first assigned at other
+/// stages.
 fn assigned(number: u16) -> bool {
     (1..=25).contains(&number)
-        || (512..=531).contains(&number)
-        || [534, 535, 536, 538, 539].contains(&number)
+        || number == 27
+        || ((512..=531).contains(&number) && number != 523)
+        || (534..=539).contains(&number)
 }
 
-/// L1.26: the table reads a drawn number as a command exactly when §3 assigns it at this stage, gives the command its
-/// number back, and reads every other number, 537 and 540 among them, as no command.
+/// L1.26 of stage 5.8 and L1.10: the table reads a drawn number as a command exactly when §3 assigns it at this stage,
+/// gives the command its number back, and reads every other number, 540 among them, as no command.
 #[hegel::test]
 fn test_a_number_is_a_command_exactly_when_the_table_assigns_it(tc: TestCase) {
     let near = tc.draw(gs::sampled_from(
@@ -46,17 +48,20 @@ fn test_a_number_is_a_command_exactly_when_the_table_assigns_it(tc: TestCase) {
     }
 }
 
-/// L1.26: stage 5.8's five numbers are their commands, and 537 and 540 are none.
+/// L1.26 and L1.10: the system group's numbers are their commands, Roster's 537 among them, and 540 is none; Nodes is
+/// 27, and the retired 523 is none.
 #[hegel::test]
 fn test_the_system_groups_numbers_are_their_commands(tc: TestCase) {
     let table = vec![
         (534u16, Some(Command::Session)),
         (535, Some(Command::Check)),
         (536, Some(Command::Ended)),
-        (537, None),
+        (537, Some(Command::Roster)),
         (538, Some(Command::Declare)),
         (539, Some(Command::Defaults)),
         (540, None),
+        (27, Some(Command::Nodes)),
+        (523, None),
     ];
     let (number, command) = tc.draw(gs::sampled_from(table));
     assert_eq!(Command::from_number(number).ok(), command);

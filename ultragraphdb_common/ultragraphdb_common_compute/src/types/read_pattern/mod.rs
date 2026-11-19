@@ -4,7 +4,8 @@
  */
 
 use ultragraphdb_protocol_wire::{
-    ErrorReply, PatternSlot, QuadPattern, ReadView, RequestTerm, RequestTermView, TermTableView,
+    Command, ErrorReply, PatternSlot, QuadPattern, ReadView, RequestTerm, RequestTermView,
+    TermTableView,
 };
 
 use crate::types::graph_slot::GraphSlot;
@@ -64,6 +65,8 @@ pub struct ReadPattern {
     pub(crate) limit: u32,
     pub(crate) resume: Vec<u8>,
     pub(crate) pattern_hash: u64,
+    /// The request carrying the read, a Read or an Execute, which a refusal of its resume key names.
+    pub(crate) command: Command,
 }
 
 impl ReadPattern {
@@ -112,6 +115,14 @@ impl ReadPattern {
             limit,
             resume: resume.to_vec(),
             pattern_hash,
+            command: Command::Read,
         })
+    }
+
+    /// The pattern as the read of an Execute, whose resume key's refusals name it.
+    #[must_use]
+    pub(crate) fn executed(mut self) -> Self {
+        self.command = Command::Execute;
+        self
     }
 }

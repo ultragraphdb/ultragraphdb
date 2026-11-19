@@ -221,3 +221,45 @@ fn test_unread_lists_every_setting_left_and_line_of_finds_one() -> TestResult {
     );
     Ok(())
 }
+
+/// C2.19, C2.27 of stage 5.9's `notes/corner-cases.md`: an array of strings is read in the order written, a missing one
+/// is missing, and an array and a string are each refused as the other's kind.
+#[test]
+fn test_an_array_of_strings_is_read_in_its_order_and_by_its_kind_alone() -> TestResult {
+    let mut document =
+        TomlDocument::parse(b"[compute]\ntags = [\"query\", \"gpu\"]\nname = \"c1\"\nnone = []\n")?;
+    assert_eq!(
+        document.strings("compute", "tags")?,
+        vec!["query".to_string(), "gpu".to_string()]
+    );
+    assert_eq!(document.strings("compute", "none")?, Vec::<String>::new());
+    assert_eq!(
+        refused(document.string("compute", "tags"))?,
+        TomlErrorEnum::WrongKind {
+            table: "compute".to_string(),
+            key: "tags".to_string(),
+            expected: TomlKind::String,
+            found: TomlKind::Strings,
+        }
+    );
+    assert_eq!(
+        refused(document.strings("compute", "name"))?,
+        TomlErrorEnum::WrongKind {
+            table: "compute".to_string(),
+            key: "name".to_string(),
+            expected: TomlKind::Strings,
+            found: TomlKind::String,
+        }
+    );
+    assert_eq!(
+        refused(document.strings("compute", "labels"))?,
+        TomlErrorEnum::Missing {
+            table: "compute".to_string(),
+            key: "labels".to_string(),
+            expected: TomlKind::Strings,
+        }
+    );
+    assert_eq!(document.string("compute", "name")?, "c1");
+    document.finish()?;
+    Ok(())
+}

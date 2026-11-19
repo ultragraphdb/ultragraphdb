@@ -123,8 +123,9 @@ pub(crate) fn unhost(settings: &mut Settings) {
     }
 }
 
-/// A target that passes every check but the Roles check's count: `computes` compute instances, each serving clients, and
-/// `storages` storage instances of one partition each, each on a host of its own, `storage_1` hosting the system group.
+/// A target that passes every check but the Roles check's count: `computes` compute instances, each serving clients and
+/// advertising an address of its own, and `storages` storage instances of one partition each, each on a host of its own,
+/// `storage_1` hosting the system group.
 pub(crate) fn valid(computes: u64, storages: u64) -> Instances {
     let system_address = format!("tcp://10.0.2.1:{SYSTEM_PORT}");
     let mut instances = Instances::new();
@@ -136,6 +137,11 @@ pub(crate) fn valid(computes: u64, storages: u64) -> Instances {
             &format!("tcp://10.0.1.{index}:8080"),
         );
         compute.text("endpoint", "address", &format!("tcp://10.0.1.{index}:7080"));
+        compute.text(
+            "compute",
+            "advertised_address",
+            &format!("tcp://c{index}.db.example:7080"),
+        );
         compute.bare("endpoint", "plaintext", &true);
         let _no_compute = instances.insert(format!("compute_{index}"), compute);
     }
