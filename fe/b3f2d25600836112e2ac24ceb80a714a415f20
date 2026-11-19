@@ -1,0 +1,479 @@
+ultragraphdb_common/ultragraphdb_common_service_config/src/types/compute_table.rs
+  s_21eff977e05256::t_f4d32e2fd2d392 9-11,13-16,19-38
+  s_21eff977e05256::t_4db6e9e8fc478d 39-42
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/utils/node_text_property_tests.rs
+  s_21eff977e05256::t_1e374c6372d73a 1-86
+  s_21eff977e05256::t_a4db047561d3c2 87-92
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/node_list/mod.rs
+  s_21eff977e05256::t_00fe9d0d3c6d77 6-157
+  s_21eff977e05256::t_427f42ac15de86 158-182
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/types/join_view_property_tests.rs
+  s_21eff977e05256::t_b9c7b7df5960b2 1-303
+  s_21eff977e05256::t_2001f486a932e8 304-321
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/types/members_view_property_tests.rs
+  s_21eff977e05256::t_929641047bd29a 1-89
+  s_21eff977e05256::t_919d7c597e6cd2 90-108
+openspec/changes/stage-5-9-compute-role/specs/settings-toml/spec.md
+  s_21eff977e05256::t_d60e16bea68043 1-63
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/roster/roster_tests.rs
+  s_21eff977e05256::t_db3611bc07384d 1-62
+  s_21eff977e05256::t_583a30ca39f1f7 63-64,67-68
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/join_view/join_view_tests.rs
+  s_21eff977e05256::t_8f0ef58f30fe72 6-9,11,17-20,39-46,51,58,62-68,76,80-81,93-183,186-209,213,215,217-218,225,228,232,243,247,250,253,256,264,278
+  s_21eff977e05256::t_a7dde3afaea77d 269,272,275
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/node_list/node_list_read.rs
+  s_21eff977e05256::t_5f000b0a98f388 1-175
+  s_21eff977e05256::t_248a63498d92e1 176-178
+  s_21eff977e05256::t_8a0d8d13bcfe45 179-199
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/nodes/nodes_tests.rs
+  s_21eff977e05256::t_c9e10efac69240 1-118
+  s_21eff977e05256::t_f495e23e704911 119-128
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/nodes_view/nodes_view_tests.rs
+  s_21eff977e05256::t_8f23e186386fd0 1-581
+  s_21eff977e05256::t_22c22d48072073 582-643
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/roster_view/roster_view_tests.rs
+  s_21eff977e05256::t_3b3e777b93cda0 1-157
+ultragraphdb_common/ultragraphdb_common_config_check/tests/property/utils/compute_check_property_tests.rs
+  s_21eff977e05256::t_e37cb07b03bd35 1-354,358
+  s_21eff977e05256::t_047bf6ab1cea78 355-357,359-380
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/types/nodes_view_property_tests.rs
+  s_21eff977e05256::t_5b2ef878baf207 1-493,495
+  s_21eff977e05256::t_5ad72dd3472207 494,496-529
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/utils/node_text.rs
+  s_21eff977e05256::t_ffa22d52b028d2 1-9,21-25,44-47,82
+  s_21eff977e05256::t_7a86e3081cb203 10-20,26-43,48-81
+  s_21eff977e05256::t_d129f59c4af5cc 83-85
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/types/epoch_close_view_property_tests.rs
+  s_21eff977e05256::t_b4c3ab18795148 1-174
+  s_21eff977e05256::t_1c01d4dc4a74d5 175-205
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/utils/node_text_tests.rs
+  s_21eff977e05256::t_9fa6e2a631b02e 1-149
+  s_21eff977e05256::t_0889702100b278 150-152
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/node_state.rs
+  s_21eff977e05256::t_de92bd0b3c049b 1-33
+  s_21eff977e05256::t_457f426739b57b 34-39
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/types/roster_view_property_tests.rs
+  s_21eff977e05256::t_ca5481d2007f1e 1-103
+  s_21eff977e05256::t_f0776d84fb6505 104-122
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/utils/node_lists.rs
+  s_21eff977e05256::t_a0ff95aa4fc887 1-216
+  s_21eff977e05256::t_6cf40a878afd66 217-246
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/utils/node_frames.rs
+  s_21eff977e05256::t_5a6ca5d066e1a3 1-170
+openspec/changes/stage-5-9-compute-role/notes/group-1.md
+  s_21eff977e05256::t_396af188789b18 1-18
+  s_21eff977e05256::t_57c925c5e3711e 19-339
+openspec/changes/stage-5-9-compute-role/notes/group-2.md
+  s_21eff977e05256::t_e759ef48ee8200 1-117
+  s_21eff977e05256::t_8452d6aa871fd4 118-224
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/join/mod.rs
+  s_21eff977e05256::t_a9d3cb387e25a7 8,11-13,18,22-29,33,36-37,41-43,46-47,49-50,58,61-62,72-78
+  s_21eff977e05256::t_074bd76428b69b 89-100
+ultragraphdb_common/ultragraphdb_common_config_check/tests/utils/compute_check_tests.rs
+  s_21eff977e05256::t_1032526a1ca358 1-327
+  s_21eff977e05256::t_5031585b29cb3b 328-358
+AGENTS.md
+  s_21eff977e05256::t_818c4a4e0bc37f 259,270-271
+deploy/helm/ultragraphdb/profile/kube/compute.toml
+  s_21eff977e05256::t_1da5de41ba47e5 10-11
+fuzz/Cargo.lock
+  s_21eff977e05256::t_542611435f798d 1693
+fuzz/ultragraphdb_protocol_wire/Cargo.toml
+  s_21eff977e05256::t_8a19dd0c22cd86 168-183
+fuzz/ultragraphdb_protocol_wire/fuzz_targets/body.rs
+  s_21eff977e05256::t_9a7d456446207d 23,32-34,81,105
+fuzz/ultragraphdb_protocol_wire/fuzz_targets/nodes.rs
+  s_21eff977e05256::t_e1b27b89efa500 1-77
+fuzz/ultragraphdb_protocol_wire/fuzz_targets/resume_key.rs
+  s_21eff977e05256::t_09dcf49776c3d5 14,17
+fuzz/ultragraphdb_protocol_wire/fuzz_targets/roster.rs
+  s_21eff977e05256::t_c0e322e2fc39de 1-58
+fuzz/ultragraphdb_tool_toml/fuzz_targets/document.rs
+  s_21eff977e05256::t_1f94b2e316f850 56-59,78-80
+openspec/changes/stage-5-9-compute-role/notes/corner-cases.md
+  s_21eff977e05256::t_691bbc044cac81 26,305,322-323,327,390-405
+openspec/changes/stage-5-9-compute-role/notes/laws.md
+  s_21eff977e05256::t_aaf285689255ba 27,175,179,184
+openspec/changes/stage-5-9-compute-role/tasks.md
+  s_21eff977e05256::t_3d5610299e827e 69-80
+scripts/bench_cluster.sh
+  s_21eff977e05256::t_8c6e97dc67d4d1 83-84
+specification/binary_protocol/PROTOCOL.md
+  s_21eff977e05256::t_159d2afbade538 680-682,689,3499,3502-3503,4494-4501
+ultragraphdb/ultragraphdb_compute_tests/tests/played_system.rs
+  s_21eff977e05256::t_17541b3f084708 249-259
+ultragraphdb/ultragraphdb_config/profiles/dev-net/compute.toml
+  s_21eff977e05256::t_843a22f7f87aee 10-11
+ultragraphdb/ultragraphdb_config/profiles/dev/compute.toml
+  s_21eff977e05256::t_10df3306849631 10-11
+ultragraphdb/ultragraphdb_config_tests/tests/bdd.rs
+  s_21eff977e05256::t_43f02ac8e83a0d 53,302,535,782
+ultragraphdb/ultragraphdb_supervisor_tests/tests/images.rs
+  s_21eff977e05256::t_a79dbd3e28cb13 618-620,624
+ultragraphdb/ultragraphdb_tests/src/utils/one_host.rs
+  s_21eff977e05256::t_5f1bafaa74952d 90,108-111
+ultragraphdb/ultragraphdb_tests/tests/request_steps.rs
+  s_21eff977e05256::t_6e71c91c59720f 2201-2204
+ultragraphdb/ultragraphdb_tests/tests/resume_steps.rs
+  s_21eff977e05256::t_13f8f3da773c85 437-440
+ultragraphdb/ultragraphdb_tests/tests/utils/harness_tests.rs
+  s_21eff977e05256::t_f1e964bdc88332 561
+ultragraphdb/ultragraphdb_tests/tests/utils/one_host_tests.rs
+  s_21eff977e05256::t_73bfc7bc3c1731 25-26,39-42,46
+ultragraphdb_client/ultragraphdb_client_core/src/utils_test/test_server/test_server_requests.rs
+  s_21eff977e05256::t_4bbc733ccef768 71,97-98,122,154-160
+ultragraphdb_client/ultragraphdb_client_core/tests/types/client_core/client_core_receive_tests.rs
+  s_21eff977e05256::t_8d1a8845b17f2d 74
+ultragraphdb_common/ultragraphdb_common_compute/BUILD.bazel
+  s_21eff977e05256::t_86905596cf6df6 90
+ultragraphdb_common/ultragraphdb_common_compute/features/wire-protocol/past_credit.feature
+  s_21eff977e05256::t_d2d45be390d9f1 1-11
+ultragraphdb_common/ultragraphdb_common_compute/src/types/client_session/client_session_prepared.rs
+  s_21eff977e05256::t_1d404ac9281b19 103
+ultragraphdb_common/ultragraphdb_common_compute/src/types/read_pattern/mod.rs
+  s_21eff977e05256::t_b23b7b314d2892 7-8,68-69,118,121-127
+ultragraphdb_common/ultragraphdb_common_compute/src/types/read_request.rs
+  s_21eff977e05256::t_033a2e4d3e2d5e 8,38-39,56,78
+ultragraphdb_common/ultragraphdb_common_compute/src/types/role_links.rs
+  s_21eff977e05256::t_dc97db501d045c 235-236
+ultragraphdb_common/ultragraphdb_common_compute/src/utils/run_read.rs
+  s_21eff977e05256::t_03e513ac7d6866 135-136
+ultragraphdb_common/ultragraphdb_common_compute/tests/bdd.rs
+  s_21eff977e05256::t_79471672d4b11f 22
+ultragraphdb_common/ultragraphdb_common_compute/tests/played/played_system.rs
+  s_21eff977e05256::t_4cd9fe73681a1b 7-8,29,140,235-236,238-250
+ultragraphdb_common/ultragraphdb_common_compute/tests/played_reads/played_cluster.rs
+  s_21eff977e05256::t_7c440e29131882 88
+ultragraphdb_common/ultragraphdb_common_compute/tests/property/types/read_executor_property_tests.rs
+  s_21eff977e05256::t_6a53c532785b7b 222,244
+ultragraphdb_common/ultragraphdb_common_compute/tests/types/partition_rows/partition_rows_terms_tests.rs
+  s_21eff977e05256::t_c3919df5a97d2f 187
+ultragraphdb_common/ultragraphdb_common_compute/tests/types/read_request_tests.rs
+  s_21eff977e05256::t_b2cf10a2278cdc 208-211,221
+ultragraphdb_common/ultragraphdb_common_compute/tests/types/role_links_tests.rs
+  s_21eff977e05256::t_439661c30b7886 13,76-80
+ultragraphdb_common/ultragraphdb_common_compute/tests/types/row_terms_tests.rs
+  s_21eff977e05256::t_e54cb977c39267 185
+ultragraphdb_common/ultragraphdb_common_compute/tests/utils/run_read_tests.rs
+  s_21eff977e05256::t_721bda9ea67044 523
+ultragraphdb_common/ultragraphdb_common_config/tests/bdd.rs
+  s_21eff977e05256::t_56893bfc273d69 20
+ultragraphdb_common/ultragraphdb_common_config/tests/types/config_api/config_api_tests.rs
+  s_21eff977e05256::t_22f662c6490e4f 28
+ultragraphdb_common/ultragraphdb_common_config/tests/types/config_store/config_store_tests.rs
+  s_21eff977e05256::t_9c76e7d1c6bb4d 21
+ultragraphdb_common/ultragraphdb_common_config_check/Cargo.toml
+  s_21eff977e05256::t_ab8586dd2c0a08 28
+ultragraphdb_common/ultragraphdb_common_config_check/features/config-service/validation.feature
+  s_21eff977e05256::t_ed1b33e3d30e71 6-7,41-56
+ultragraphdb_common/ultragraphdb_common_config_check/src/utils/check_target.rs
+  s_21eff977e05256::t_86f51b323fc41f 236,243
+ultragraphdb_common/ultragraphdb_common_config_check/src/utils/compute_check.rs
+  s_21eff977e05256::t_b8666df7fd352e 1-149
+ultragraphdb_common/ultragraphdb_common_config_check/src/utils/cross_checks.rs
+  s_21eff977e05256::t_e1e8896693ac58 18,22,29,110
+ultragraphdb_common/ultragraphdb_common_config_check/src/utils/merge.rs
+  s_21eff977e05256::t_3bfdac358aa3a0 101-107
+ultragraphdb_common/ultragraphdb_common_config_check/src/utils/mod.rs
+  s_21eff977e05256::t_2cdedac442f93a 8
+ultragraphdb_common/ultragraphdb_common_config_check/tests/bdd.rs
+  s_21eff977e05256::t_bd6afb7f331b89 24-26,47-48,365-367,386-486
+ultragraphdb_common/ultragraphdb_common_config_check/tests/property/utils/drawn_target.rs
+  s_21eff977e05256::t_171a7ea0f1f41f 126-128,140-144
+ultragraphdb_common/ultragraphdb_common_config_check/tests/property/utils/mod.rs
+  s_21eff977e05256::t_58b2cd5a8187cd 6-7
+ultragraphdb_common/ultragraphdb_common_config_check/tests/utils/cross_checks_tests.rs
+  s_21eff977e05256::t_d4bd6136728cc7 18-20,134-137
+ultragraphdb_common/ultragraphdb_common_config_check/tests/utils/merge_tests.rs
+  s_21eff977e05256::t_005d3fd49d77c9 96-130
+ultragraphdb_common/ultragraphdb_common_config_check/tests/utils/mod.rs
+  s_21eff977e05256::t_078c3df06c086e 11-12
+ultragraphdb_common/ultragraphdb_common_role/tests/property/types/role_client/role_client_answer_property_tests.rs
+  s_21eff977e05256::t_977a7722a3ed69 109,112-114
+ultragraphdb_common/ultragraphdb_common_role/tests/types/role_client/role_client_answer_tests.rs
+  s_21eff977e05256::t_ebe6786fd42581 77,80-82
+ultragraphdb_common/ultragraphdb_common_role/tests/types/role_client_tests.rs
+  s_21eff977e05256::t_b9788e24e35ab4 32,50
+ultragraphdb_common/ultragraphdb_common_role/tests/utils/serve_tests.rs
+  s_21eff977e05256::t_b5ab368830bd9c 31,34,352,546-548,555,558-559,562,584,595,608,624,1321
+ultragraphdb_common/ultragraphdb_common_service_config/src/types/settings_reader/mod.rs
+  s_21eff977e05256::t_f92a6781221e54 129-137
+ultragraphdb_common/ultragraphdb_common_service_config/tests/property/types/compute_table_property_tests.rs
+  s_21eff977e05256::t_f741650fe66d91 1-60
+ultragraphdb_common/ultragraphdb_common_service_config/tests/property/types/mod.rs
+  s_21eff977e05256::t_229a22b2dbb164 6-7
+ultragraphdb_common/ultragraphdb_common_service_config/tests/types/compute_table_tests.rs
+  s_21eff977e05256::t_3518f055dbcf99 1-135
+ultragraphdb_common/ultragraphdb_common_service_config/tests/types/mod.rs
+  s_21eff977e05256::t_e881684ae90f30 9-10
+ultragraphdb_common/ultragraphdb_common_service_config/tests/types/service_config/service_config_tests.rs
+  s_21eff977e05256::t_c1d6548b7a2c75 19-20,69-70
+ultragraphdb_common/ultragraphdb_common_system/src/types/membership.rs
+  s_21eff977e05256::t_1ed2738d231d71 6,10-11,28,66
+ultragraphdb_common/ultragraphdb_common_system/src/types/system_session/mod.rs
+  s_21eff977e05256::t_fb2570bc34b3da 348-353
+ultragraphdb_common/ultragraphdb_common_system/tests/property/types/system_session/system_session_session_property_tests.rs
+  s_21eff977e05256::t_73579bc4c22d0e 27-29,247-249,299
+ultragraphdb_common/ultragraphdb_common_system/tests/types/membership_tests.rs
+  s_21eff977e05256::t_e31ced77d6b90c 7,21-25,35,40,42,99-101
+ultragraphdb_common/ultragraphdb_common_system/tests/types/system_group_tests.rs
+  s_21eff977e05256::t_0048b92ffc6105 15,195,198-199
+ultragraphdb_common/ultragraphdb_common_system/tests/types/system_session/system_session_session_tests.rs
+  s_21eff977e05256::t_073360b46abf82 21-22,95-99
+ultragraphdb_common/ultragraphdb_common_system/tests/types/system_session/system_session_tests.rs
+  s_21eff977e05256::t_40f8da62e83dfe 187,327,331
+ultragraphdb_protocol/ultragraphdb_protocol_transport/src/types/client_authentication/mod.rs
+  s_21eff977e05256::t_1514f066d05896 95,118
+ultragraphdb_protocol/ultragraphdb_protocol_transport/src/types/server_connection/mod.rs
+  s_21eff977e05256::t_b6478a4dc36495 12-14,496
+ultragraphdb_protocol/ultragraphdb_protocol_transport/src/types/server_connection/request_kind.rs
+  s_21eff977e05256::t_4bf7d3b60bf325 26,70,78-79
+ultragraphdb_protocol/ultragraphdb_protocol_transport/tests/types/endpoint/endpoint_tests.rs
+  s_21eff977e05256::t_e3c07d6a6ce55c 98
+ultragraphdb_protocol/ultragraphdb_protocol_transport/tests/types/server_connection/server_connection_tests.rs
+  s_21eff977e05256::t_df018e3515b8e6 15-19,1555,2037,2040-2047
+ultragraphdb_protocol/ultragraphdb_protocol_wire/BUILD.bazel
+  s_21eff977e05256::t_a0f55062fc76a6 41,82,88
+ultragraphdb_protocol/ultragraphdb_protocol_wire/features/wire-protocol/node_list.feature
+  s_21eff977e05256::t_fdd0fc8aafc83e 1-34
+ultragraphdb_protocol/ultragraphdb_protocol_wire/features/wire-protocol/wire_protocol_bodies.feature
+  s_21eff977e05256::t_f7099dbf84fcb5 151-153
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/lib.rs
+  s_21eff977e05256::t_7a655f74a03b7f 75,143-146,198-199,236-240,242
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/command/mod.rs
+  s_21eff977e05256::t_f96b2c3061c648 69-70,118-119,126,152,175,209,232,243,272,295,333,362,375-376
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/compute_node.rs
+  s_21eff977e05256::t_f8ba4e3b3caeb6 1-44
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/epoch_close/epoch_close_body_builder.rs
+  s_21eff977e05256::t_ad7a648637b50d 21
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/epoch_close/mod.rs
+  s_21eff977e05256::t_02759d60219d22 20,32,46,60-66,102-107
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/epoch_close_view/epoch_close_view_body_view.rs
+  s_21eff977e05256::t_9418a661e08420 27,30,60,72-74
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/epoch_close_view/mod.rs
+  s_21eff977e05256::t_5b5589ff63288a 8-9,11,20,48-53,60-90
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/error_code/mod.rs
+  s_21eff977e05256::t_9afb35c7dce16a 44-46,118-121,126,158,164,167,175-181,201,215-217
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/join/join_body_builder.rs
+  s_21eff977e05256::t_7a595e04a6cbcb 6-7,11,13-14,22-23,27-32,35-53
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/join_view/join_view_body_view.rs
+  s_21eff977e05256::t_a6bd7b649a36e1 6,13-14,16-19,22-23,25-28,30-35,37-43,45-46,48-80,82-83,86-110,112-130,132-135,138-184,188-199
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/join_view/mod.rs
+  s_21eff977e05256::t_35ee31fa965b3b 8-10,17-32,42-54,57,60-63,66,69-72,78-101
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/member.rs
+  s_21eff977e05256::t_f23d10d7b9cb0c 10-12,66-68,75-77,85,93
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/members/mod.rs
+  s_21eff977e05256::t_99b9a101f813ee 10-12,20-21,52
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/members_view/members_view_body_view.rs
+  s_21eff977e05256::t_336aff8d1661a2 49,63,67
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/mod.rs
+  s_21eff977e05256::t_52a9865792010e 42,111-114,167-168
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/nodes/mod.rs
+  s_21eff977e05256::t_1a52da1aa0fc93 6-22,24-27,30-31,33-38,41,43-44,47,49-50,53,55-56
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/nodes/nodes_body_builder.rs
+  s_21eff977e05256::t_724520c37e57c4 6,10-14,18-19,23-24,29-47
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/nodes_view/mod.rs
+  s_21eff977e05256::t_4004c996688959 1-37
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/nodes_view/nodes_view_body_view.rs
+  s_21eff977e05256::t_33fc2a958973d3 11-13,15-16,18-31,35-36,38,40-46,49-57,60-65
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/read_level.rs
+  s_21eff977e05256::t_dc6be410c94fde 6
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/resume_key_view/mod.rs
+  s_21eff977e05256::t_52e864a8377b05 26,62-63,71-72,108-109,111,115
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/role_kind.rs
+  s_21eff977e05256::t_3844d096f1a348 6,14,21,30
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/roster/mod.rs
+  s_21eff977e05256::t_49c19750a73dc0 1-47
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/roster/roster_body_builder.rs
+  s_21eff977e05256::t_dfb1d0f4b95d79 1-43
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/roster_view/mod.rs
+  s_21eff977e05256::t_fe5028aacf00a0 1-30
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/types/roster_view/roster_view_body_view.rs
+  s_21eff977e05256::t_84d5350f5d62d6 1-76
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/utils/constants.rs
+  s_21eff977e05256::t_800653c0403696 64-65,72-74,79-87
+ultragraphdb_protocol/ultragraphdb_protocol_wire/src/utils/mod.rs
+  s_21eff977e05256::t_9743dea0902aa0 17
+ultragraphdb_protocol/ultragraphdb_protocol_wire/testdata/golden/bodies/generate_bodies.py
+  s_21eff977e05256::t_ce488297c3f9e3 579-601
+ultragraphdb_protocol/ultragraphdb_protocol_wire/testdata/golden/roles/generate_roles.py
+  s_21eff977e05256::t_b0b27c7149e428 212-223,227,239-243,294,505-528
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/bdd.rs
+  s_21eff977e05256::t_ef704adc8e3c3d 24-25,36,60,292-293,299,301,303
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/frames_steps.rs
+  s_21eff977e05256::t_96b4887bac3f0d 7,14-18,218
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/nodes_steps.rs
+  s_21eff977e05256::t_851868ba5320da 1-230
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/types/command_property_tests.rs
+  s_21eff977e05256::t_c0e79e275c69ac 14-16,19-21,24-25,51-52,59,63-64
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/types/mod.rs
+  s_21eff977e05256::t_fe6b2fba2fb8b5 27-36
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/utils/mod.rs
+  s_21eff977e05256::t_8f8a2ae7b8ad32 8-11
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/system_steps.rs
+  s_21eff977e05256::t_1193b2fb58b2d3 365-368,476-486,493
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/traits/body_view_tests.rs
+  s_21eff977e05256::t_dfe40b6da1e50c 42-43,71
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/command/command_tests.rs
+  s_21eff977e05256::t_c8f2c4308eefb1 13,40-41,61-62,66,93-95,108,200,263-264,266,271,284-287,313-337
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/compute_node/compute_node_tests.rs
+  s_21eff977e05256::t_334086551ca821 1-18
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/compute_node/mod.rs
+  s_21eff977e05256::t_81f0b076177839 7
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/epoch_close/epoch_close_tests.rs
+  s_21eff977e05256::t_8d2e93359ce3b7 88-101
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/epoch_close_view/epoch_close_view_tests.rs
+  s_21eff977e05256::t_0c790e41093cd6 79,81-82,213-287
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/error_code/error_code_tests.rs
+  s_21eff977e05256::t_76ab24dac1bee6 12-13,43-45,67-69,108,178-193
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/error_reply_view/error_reply_view_tests.rs
+  s_21eff977e05256::t_34ebd2173e4b13 123-124
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/join/join_tests.rs
+  s_21eff977e05256::t_2bf32dfcaacaa5 6-7,10,28,30-34,58-61,64-118
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/members/members_tests.rs
+  s_21eff977e05256::t_51614c123efd11 26,53,63
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/members_view/members_view_tests.rs
+  s_21eff977e05256::t_afeda9f536fe26 41,46-53,81,84,88-89,92,94,114,118-119,125-126,128,132-133,135-137
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/mod.rs
+  s_21eff977e05256::t_665c6650d90d90 77,207-214,309-312
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/node_list/mod.rs
+  s_21eff977e05256::t_8c508245271b39 7
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/node_list/node_list_tests.rs
+  s_21eff977e05256::t_570deea3538759 1-42
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/node_state/mod.rs
+  s_21eff977e05256::t_fa0b14607e9695 1-7
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/node_state/node_state_tests.rs
+  s_21eff977e05256::t_db07777e9389c9 1-20
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/nodes/mod.rs
+  s_21eff977e05256::t_2afae0ab1be2f6 1-7
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/nodes_view/mod.rs
+  s_21eff977e05256::t_a20f051f4f6941 1-7
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/read_view/read_view_tests.rs
+  s_21eff977e05256::t_036db601bd366a 94-95,97,100-103
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/resume_key/resume_key_tests.rs
+  s_21eff977e05256::t_af48f281199ffe 8,47,79,90-92,102-103,118,144,159-161,187-190,213,224,242,260,272-298
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/role_kind/role_kind_tests.rs
+  s_21eff977e05256::t_c91f06a0abad1e 11-12,19,22
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/roster/mod.rs
+  s_21eff977e05256::t_97aafc0335a89c 1-7
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/roster_view/mod.rs
+  s_21eff977e05256::t_8f97ef7e710130 1-7
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/subscribe_view/subscribe_view_tests.rs
+  s_21eff977e05256::t_05d22fd4171328 146-149,152
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/ugs_steps.rs
+  s_21eff977e05256::t_cd6ea7c565b054 317,340
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/utils/constants_tests.rs
+  s_21eff977e05256::t_9e3456e604de6e 51-52
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/utils/golden_bodies.rs
+  s_21eff977e05256::t_5a70452e6ba99d 18-19,52,97,312,335
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/utils/golden_roles.rs
+  s_21eff977e05256::t_d80041f56eddea 13,18-20,34-35,37,40,82-84,150,176-177
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/utils/mod.rs
+  s_21eff977e05256::t_92ad0133c34f57 19-22
+ultragraphdb_tool/ultragraphdb_tool_toml/BUILD.bazel
+  s_21eff977e05256::t_316df7086d211b 39-42,54-70
+ultragraphdb_tool/ultragraphdb_tool_toml/Cargo.toml
+  s_21eff977e05256::t_36465fc2d3417c 28,35-38
+ultragraphdb_tool/ultragraphdb_tool_toml/features/settings_toml/settings_toml.feature
+  s_21eff977e05256::t_d41de00e6e6a98 6-7,17-20,25-35
+ultragraphdb_tool/ultragraphdb_tool_toml/src/lib.rs
+  s_21eff977e05256::t_6188741caf1053 16-19
+ultragraphdb_tool/ultragraphdb_tool_toml/src/types/toml_document/mod.rs
+  s_21eff977e05256::t_6423b737be3878 15-17
+ultragraphdb_tool/ultragraphdb_tool_toml/src/types/toml_document/toml_document_read.rs
+  s_21eff977e05256::t_a85143ab5df8b4 21,33,45-58
+ultragraphdb_tool/ultragraphdb_tool_toml/src/types/toml_feature/mod.rs
+  s_21eff977e05256::t_231456ca9eedbc 26-31
+ultragraphdb_tool/ultragraphdb_tool_toml/src/types/toml_feature/toml_feature_display.rs
+  s_21eff977e05256::t_73c2caf2073acc 20-22
+ultragraphdb_tool/ultragraphdb_tool_toml/src/types/toml_invalid/mod.rs
+  s_21eff977e05256::t_c1a46159a3688e 35-36
+ultragraphdb_tool/ultragraphdb_tool_toml/src/types/toml_invalid/toml_invalid_display.rs
+  s_21eff977e05256::t_c1bef359a8723e 24
+ultragraphdb_tool/ultragraphdb_tool_toml/src/types/toml_kind/mod.rs
+  s_21eff977e05256::t_863cd5e67aeb85 17-18
+ultragraphdb_tool/ultragraphdb_tool_toml/src/types/toml_kind/toml_kind_display.rs
+  s_21eff977e05256::t_74b995dfc9df0b 16
+ultragraphdb_tool/ultragraphdb_tool_toml/src/types/toml_value/mod.rs
+  s_21eff977e05256::t_3d276b36052387 8-9,18-20,31
+ultragraphdb_tool/ultragraphdb_tool_toml/src/utils/array.rs
+  s_21eff977e05256::t_bac6bede3d1fba 1-71
+ultragraphdb_tool/ultragraphdb_tool_toml/src/utils/mod.rs
+  s_21eff977e05256::t_71ffc75e34b154 6,8
+ultragraphdb_tool/ultragraphdb_tool_toml/src/utils/value.rs
+  s_21eff977e05256::t_61096f171c9ac9 12,33-36
+ultragraphdb_tool/ultragraphdb_tool_toml/testdata/fuzz_seeds/document/settings-compute-arrays.toml
+  s_21eff977e05256::t_abf24da38d8dbc 1-4
+ultragraphdb_tool/ultragraphdb_tool_toml/testdata/fuzz_seeds/document/valid-array-string-quote-comma-2.toml
+  s_21eff977e05256::t_d4db5280c04c24 1
+ultragraphdb_tool/ultragraphdb_tool_toml/testdata/toml-test/SOURCE.txt
+  s_21eff977e05256::t_c3cba99ee62ae2 13,17-26,31-33
+ultragraphdb_tool/ultragraphdb_tool_toml/testdata/toml-test/valid/array/string-quote-comma-2.json
+  s_21eff977e05256::t_781b7f2fde1d89 1-3
+ultragraphdb_tool/ultragraphdb_tool_toml/testdata/toml-test/valid/array/string-quote-comma-2.toml
+  s_21eff977e05256::t_73c0140dbbe5db 1
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/bdd.rs
+  s_21eff977e05256::t_0d463b64099489 119-142,144,148-150,153,160-191
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/errors/toml_error/toml_error_display_tests.rs
+  s_21eff977e05256::t_1300b578206544 14-15
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/errors/toml_error/toml_error_tests.rs
+  s_21eff977e05256::t_bd8451d0b9fdd3 14,16,80
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/property/mod.rs
+  s_21eff977e05256::t_9bea674a326d1b 1-10
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/property/types/mod.rs
+  s_21eff977e05256::t_0ce2e3a245fe88 1-7
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/property/types/toml_document_property_tests.rs
+  s_21eff977e05256::t_52337f77b0c00b 1-75
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/types/toml_document/mod.rs
+  s_21eff977e05256::t_f0669486de9848 6-7
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/types/toml_document/toml_document_arrays_tests.rs
+  s_21eff977e05256::t_fcdab651423395 1-149
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/types/toml_document/toml_document_read_tests.rs
+  s_21eff977e05256::t_ea4892c0862ce9 224-265
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/types/toml_document/toml_document_suite_tests.rs
+  s_21eff977e05256::t_230bcbff9bc20c 39,43
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/types/toml_document/toml_document_unsupported_tests.rs
+  s_21eff977e05256::t_737d0c1ef25cf4 6-7,92,94,96-109,111-113,158,160
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/types/toml_feature/toml_feature_display_tests.rs
+  s_21eff977e05256::t_e10bc123d79dfa 21-26
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/types/toml_invalid/toml_invalid_display_tests.rs
+  s_21eff977e05256::t_cef019b4a534e8 31
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/types/toml_kind/toml_kind_display_tests.rs
+  s_21eff977e05256::t_a73ada509fb0ca 13
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/types/toml_value/toml_value_tests.rs
+  s_21eff977e05256::t_ef3ad0eab7c328 14
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/utils/document.rs
+  s_21eff977e05256::t_3bc3a32dd6dec0 54-57
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/utils/toml_test_suite.rs
+  s_21eff977e05256::t_a8f11e4556c22c 18,75-80
+ROADMAP.md
+  s_89263849d34834::t_182910feb68f28 20,24-26,28-29
+Cargo.lock
+  s_21eff977e05256::t_7014b3adf1bfd4 3223,4072
+ultragraphdb_common/ultragraphdb_common_compute/tests/past_credit_steps.rs
+  s_21eff977e05256::t_651a7a152dd795 1-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "feb3f2d25600836112e2ac24ceb80a714a415f20",
+  "prompts": {},
+  "sessions": {
+    "s_21eff977e05256": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "267d1cd9-f3b0-4e2d-81ca-8de0aa23f509",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    },
+    "s_89263849d34834": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-af7be02baeb3ee80c",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
