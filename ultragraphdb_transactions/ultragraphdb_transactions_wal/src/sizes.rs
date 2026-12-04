@@ -133,7 +133,8 @@ impl WalSizes {
         self
     }
 
-    /// Reads of entries in flight at once.
+    /// Reads of entries in flight at once, and logs walked at once on
+    /// opening; the set keeps a block-aligned buffer for each.
     #[must_use]
     pub const fn with_reads(mut self, reads: u32) -> WalSizes {
         self.reads = reads;

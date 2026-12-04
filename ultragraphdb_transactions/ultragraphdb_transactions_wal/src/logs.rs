@@ -55,6 +55,8 @@ pub struct Logs<F: Format> {
     pub(crate) set_events: VecDeque<Event>,
     /// A buffer of zeros.
     pub(crate) zero: Extent,
+    /// The buffers opening's walks read into, one a walk.
+    pub(crate) scan: Box<[Extent]>,
     /// The buffers the set stages its own blocks in.
     pub(crate) staging: Box<[Extent]>,
     /// Writes of the set in flight.
@@ -82,10 +84,12 @@ impl<F: Format> Logs<F> {
         }
         let mut take = || x.take().ok_or(ConfigError::Extents);
         let zero = take()?;
-        // One more is kept for the walk of opening, which task group 3
-        // adds.
-        let _scan: Extent = take()?;
-        let staged = (config.own_extents - 2) as usize;
+        let reads = config.sizes.reads as usize;
+        let mut scan = Vec::with_capacity(reads);
+        for _ in 0..reads {
+            scan.push(take()?);
+        }
+        let staged = config.own_extents as usize - 1 - reads;
         let mut staging = Vec::with_capacity(staged);
         for _ in 0..staged {
             staging.push(take()?);
@@ -103,6 +107,7 @@ impl<F: Format> Logs<F> {
             tags: vec![Tag::None; records].into_boxed_slice(),
             set_events: VecDeque::with_capacity(SET_EVENTS),
             zero,
+            scan: scan.into_boxed_slice(),
             staging: staging.into_boxed_slice(),
             writes_flying: 0,
             work: Work::IDLE,

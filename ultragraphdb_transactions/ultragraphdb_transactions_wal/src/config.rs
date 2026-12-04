@@ -93,9 +93,12 @@ impl WalConfig {
         let (limits, files) = plan_files(limits, &sizes, logs)?;
         let staging_blocks = staging_blocks(table_blocks, logs).ok_or(ConfigError::Tokens)?;
         let per_extent = aligned / block;
+        // A buffer of zeros, and one to scan with for each read planned:
+        // opening walks that many logs at once.
         let own_extents = staging_blocks
             .div_ceil(per_extent)
-            .checked_add(2)
+            .checked_add(1)
+            .and_then(|n| n.checked_add(sizes.reads))
             .ok_or(ConfigError::Tokens)?;
         let buffers = limits
             .aligned_buffers()

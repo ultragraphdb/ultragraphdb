@@ -18,8 +18,12 @@ Nothing SHALL be allocated after build.
 - **WHEN** a set of logs and a `Net` run on one backend and one thread, the logs appending while the connections receive
 - **THEN** each completion reaches its owner, and both make progress
 
+#### Scenario: Two sets on one backend
+- **WHEN** two sets, each with its own range of tokens and its own pool file, run on one backend and one thread, and a sync of the first one's pool fails
+- **THEN** both make progress until then, the first is poisoned, and the second goes on flushing
+
 #### Scenario: Nothing allocated after build
-- **WHEN** logs are created, appended to, synced, read, truncated, trimmed and reopened under the allocation guard
+- **WHEN** logs are created, appended to, synced, read, truncated, trimmed, removed and reopened under the allocation guard
 - **THEN** nothing is allocated after build
 
 ### Requirement: Entries in a declared format
@@ -137,9 +141,10 @@ the log's chunks show SHALL be reported, and its log held.
 
 ### Requirement: Restart reports what it finds and what it cannot judge
 Opening a set SHALL read its records, both copies of the flush table and
-every chunk's header, and walk each log from its beginning, taking an
-entry only at the place, with the op, the parent, the identity and the
-checksums the walk expects. For each log it SHALL report the valid prefix
+every chunk's header, and walk each log from its beginning, as many logs
+at once as reads are planned, taking an entry only at the place, with the
+op, the parent, the identity and the checksums the walk expects, every
+body verified, and passing no entry that fails to take those behind it. For each log it SHALL report the valid prefix
 and what the flush table shows. When the prefix ends before an op the
 table shows flushed, the ops between SHALL be reported missing, and the
 log SHALL be held: appends refused until its user repairs or truncates,
@@ -228,6 +233,31 @@ last, with a given parent.
 #### Scenario: Reset after a checkpoint
 - **WHEN** a log holding ops 1 to 20 is reset to continue after op 500 with a given parent, an entry is appended, and the set is reopened
 - **THEN** the log holds only that entry, with op 501 and the given parent, and none of ops 1 to 20
+
+### Requirement: Logs added and removed
+A log SHALL be added to a free slot of its class with the identity its
+user gives, refused when a log of the set already has that identity, and
+SHALL be removable: `remove` SHALL mark the slot empty with one durable
+record that keeps the slot's epoch, after which the log's chunks are free
+and its handle is refused, and a log added to the slot later SHALL start
+above that epoch, so that nothing the removed log wrote is taken for the
+new one's.
+
+#### Scenario: Removed and its chunks reused
+- **WHEN** a log holding entries is removed, another log appends into the chunks it freed, and the set is reopened
+- **THEN** the slot holds no log, the other log's entries are all found, and none of the removed log's is
+
+#### Scenario: Added again with the same identity
+- **WHEN** a log is removed, a log with the same identity is added to its slot and appends the same first entries, and the set is reopened
+- **THEN** the new log holds only what was appended to it
+
+#### Scenario: A crash during removal
+- **WHEN** power is lost while a removal is under way and the set is reopened
+- **THEN** the log is there whole, or the slot is empty; never between
+
+#### Scenario: An identity twice
+- **WHEN** a log is added with the identity of another log of the set
+- **THEN** it is refused
 
 ### Requirement: Reads verified
 `read` SHALL read an entry by its op into the caller's memory and verify

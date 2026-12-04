@@ -196,9 +196,10 @@ fn the_plan_refuses_or_plans_what_c2_says(tc: TestCase) {
             let blocks = 2 + 2 * table + 2 * u64::from(logs) + u64::from(chunks) * (chunk / b);
             assert_eq!(config.pool_bytes(), blocks * b);
             // A table copy, a record a log and two chunk headers a log are
-            // staged; with a buffer of zeros and one to scan with.
+            // staged; with a buffer of zeros and one to scan with for each
+            // of the four reads planned by default.
             let staged = table + 3 * u64::from(logs);
-            let own = staged.div_ceil(u64::from(per)) + 2;
+            let own = staged.div_ceil(u64::from(per)) + 1 + 4;
             assert_eq!(u64::from(config.own_extents()), own);
             assert_eq!(planned.aligned_buffers(), 3 + config.own_extents());
         }

@@ -55,7 +55,8 @@ built from them, stay with the user.
     flushed, the dead space at a chunk's end included, is bounded by the
     log's window; an append beyond it is refused, never queued.
   - A log's identity given by its user when the log is added, so a
-    replica group's logs share it.
+    replica group's logs share it; a log removed from its slot with one
+    record, and the slot used again.
   - A state record per log in two copies, durable by the barrier, which
     is the set's only sync; `truncate` after an op, one durable record,
     so a voided entry never returns; `trim` through an op; `reset` to
@@ -81,8 +82,9 @@ built from them, stay with the user.
   covers; results in `bench/results/`; `docs/wal.md`.
 - The design note is corrected where this change refines it.
 - **Not in this change:** replication (`add-vsr`); a graph of the log's
-  state machine for coverage (`add-statechart`); compaction, checkpoints
-  or any store built from entries.
+  state machine for coverage (`add-statechart`); a set over several
+  drives (a core builds a set a drive); salvage of entries beyond a lost
+  one; compaction, checkpoints or any store built from entries.
 
 ## Impact
 - Affected specs: `write-ahead-log` (ADDED); `model-checking` (ADDED: the

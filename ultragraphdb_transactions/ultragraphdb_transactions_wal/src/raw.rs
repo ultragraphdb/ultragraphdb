@@ -19,9 +19,9 @@ pub type ChunkFields = [u64; 6];
 
 /// The fields of a record that are the log's own: the copy's number,
 /// slot, class, identity, epoch, the beginning's op and parent, the
-/// beginning's sequence number and offset, the cut's, and the floor's
-/// table number and `flushed`.
-pub type RecordFields = [u128; 13];
+/// beginning's sequence number and offset, the cut's, the floor's table
+/// number and `flushed`, and whether the log was removed (0 or 1).
+pub type RecordFields = [u128; 14];
 
 /// Write the pool's header for `config` and the format tagged `tag`.
 pub fn pool_put(out: &mut [u8], config: &WalConfig, tag: u64) {
@@ -102,6 +102,11 @@ pub fn record_put(out: &mut [u8], f: RecordFields, area: &[u8]) -> bool {
             },
             floor_seq: wide(f[11])?,
             floor_flushed: wide(f[12])?,
+            removed: match f[13] {
+                0 => false,
+                1 => true,
+                _ => return None,
+            },
             area_len: u32::try_from(area.len()).ok()?,
         })
     })();
@@ -131,6 +136,7 @@ pub fn record_get(block: &[u8]) -> Option<(RecordFields, &[u8])> {
         u128::from(r.cut.off),
         u128::from(r.floor_seq),
         u128::from(r.floor_flushed),
+        u128::from(r.removed),
     ];
     Some((fields, area_of(block, &r)))
 }

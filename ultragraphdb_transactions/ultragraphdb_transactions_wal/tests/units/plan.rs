@@ -28,6 +28,11 @@ fn sizes() -> WalSizes {
     WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class())
 }
 
+/// The plan for `sizes`, which must be taken.
+fn planned(sizes: WalSizes) -> (Limits, WalConfig) {
+    longshore_file::check::must(WalConfig::plan(limits(), sizes), "a plan")
+}
+
 /// Why the plan refuses `sizes`; `None` when it takes them.
 fn refused(sizes: WalSizes) -> Option<ConfigError> {
     WalConfig::plan(limits(), sizes).err()
@@ -35,12 +40,16 @@ fn refused(sizes: WalSizes) -> Option<ConfigError> {
 
 #[test]
 fn the_plan_adds_the_sets_own_buffers_and_file() {
-    let (planned, config) = WalConfig::plan(limits(), sizes()).expect("a plan");
+    let (limits_after, config) = planned(sizes());
     // Two logs: one table block, two records, four chunk headers staged,
-    // which fit one extent; a buffer of zeros and one to scan with.
-    assert_eq!(config.own_extents(), 3);
-    assert_eq!(planned.aligned_buffers(), 8 + 3);
-    assert_eq!(planned.files_max(), limits().files_max() + 2);
+    // which fit one extent; a buffer of zeros; one to scan with for each of
+    // the four reads planned by default.
+    assert_eq!(config.own_extents(), 6);
+    assert_eq!(limits_after.aligned_buffers(), 8 + 6);
+    let (one_read, one) = planned(sizes().with_reads(1));
+    assert_eq!(one.own_extents(), 3);
+    assert_eq!(one_read.aligned_buffers(), 8 + 3);
+    assert_eq!(limits_after.files_max(), limits().files_max() + 2);
     // Two header blocks, two table copies of a block, two records a log,
     // eight chunks of eight blocks.
     assert_eq!(config.pool_bytes(), u64::from(BLOCK) * (2 + 2 + 4 + 64));
@@ -123,6 +132,6 @@ fn counts_are_not_zero() {
 
 #[test]
 fn tokens_start_where_they_are_told() {
-    let (_, config) = WalConfig::plan(limits(), sizes().with_token_base(1000)).expect("a plan");
+    let (_, config) = planned(sizes().with_token_base(1000));
     assert_eq!(config.token_base(), 1000);
 }

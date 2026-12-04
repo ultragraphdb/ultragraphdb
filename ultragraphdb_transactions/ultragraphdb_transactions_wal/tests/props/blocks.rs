@@ -69,6 +69,7 @@ fn record_fields(tc: &TestCase) -> raw::RecordFields {
         low(),
         wide(),
         wide(),
+        u128::from(between(tc, 0, 1)),
     ]
 }
 
@@ -99,6 +100,21 @@ fn a_record_takes_no_area_larger_than_its_block_leaves(tc: TestCase) {
         record_fields(&tc),
         &area[..room]
     ));
+}
+
+#[hegel::test(derandomize = true, database = None::<String>)]
+fn a_record_takes_no_field_too_wide(tc: TestCase) {
+    let mut block = vec![0u8; 4096];
+    // Slot, class and the places are 32 bits; whether the log was removed
+    // is 0 or 1; the parent alone is 128.
+    for field in [1usize, 2, 7, 8, 9, 10, 13] {
+        let mut fields = record_fields(&tc);
+        fields[field] = u128::from(u32::MAX) + 1 + u128::from(any32(&tc));
+        assert!(!raw::record_put(&mut block, fields, &[]), "field {field}");
+    }
+    let mut fields = record_fields(&tc);
+    fields[13] = 2;
+    assert!(!raw::record_put(&mut block, fields, &[]));
 }
 
 #[hegel::test(derandomize = true, database = None::<String>)]

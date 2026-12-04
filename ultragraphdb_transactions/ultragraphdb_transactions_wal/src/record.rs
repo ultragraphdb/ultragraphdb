@@ -56,6 +56,9 @@ pub(crate) struct Record {
     pub(crate) floor_seq: u64,
     /// The `flushed` set when the floor was.
     pub(crate) floor_flushed: u64,
+    /// Whether the log was removed: the slot holds none, and keeps its
+    /// epoch for the log added to it next.
+    pub(crate) removed: bool,
     /// Bytes of the user's area.
     pub(crate) area_len: u32,
 }
@@ -79,6 +82,7 @@ pub(crate) fn put_record(out: &mut [u8], record: &Record, area: &[u8]) {
     put_u64(out, 80, record.floor_seq);
     put_u64(out, 88, record.floor_flushed);
     put_u32(out, 96, record.area_len);
+    put_u32(out, 100, u32::from(record.removed));
     let len = (record.area_len as usize).min(area.len());
     let at = HEAD as usize;
     out[at..at + len].copy_from_slice(&area[..len]);
@@ -99,6 +103,11 @@ pub(crate) fn record_of(block: &[u8]) -> Option<Record> {
     if area_len > area_max(block_len) {
         return None;
     }
+    let removed = match u32_at(block, 100) {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
     Some(Record {
         seq: u64_at(block, 8),
         slot: u32_at(block, 16),
@@ -117,6 +126,7 @@ pub(crate) fn record_of(block: &[u8]) -> Option<Record> {
         },
         floor_seq: u64_at(block, 80),
         floor_flushed: u64_at(block, 88),
+        removed,
         area_len,
     })
 }

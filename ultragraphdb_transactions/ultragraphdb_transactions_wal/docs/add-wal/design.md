@@ -106,7 +106,7 @@ hold between its beginning and its end, which sizes its index). The plan:
 | Planned | From |
 |---|---|
 | `FileConfig` | Two files (the pool; its directory while creating), `ops_per_file` for the entry writes in flight (`with_writes`), the barrier's two steps, a record write a log, the reads, one path slot |
-| Block-aligned buffers | The set's own, added to `Limits` and taken from the caller's `Extents` in `Logs::new`: one of zeros, the staging blocks (the flush table, a record a log, two chunk headers a log), and one to scan with |
+| Block-aligned buffers | The set's own, added to `Limits` and taken from the caller's `Extents` in `Logs::new`: one of zeros, the staging blocks (the flush table, a record a log, two chunk headers a log), and one to scan with for each read planned (`with_reads`) |
 | Tables | The chunk table (`chunks`), each log's chunk chain (its quota) and index (its entries quota: a place, a length and a checksum each), each log's record area, one tag a `Files` record |
 
 Refused at plan time, each with its own `ConfigError`:
@@ -271,14 +271,19 @@ complete through that op.
 ### C7 Opening, and what a restart finds
 `open(path, policy)` reads the header, both copies of the flush table and
 every record (C8), then every chunk's header, and builds each log's chain
-(C4). Each log is then walked from its beginning: at each place, an entry
+(C4). Chunk headers are read, and logs then walked, as many at once as
+reads are planned, each walk in a scan buffer of its own: the walks are
+independent, and a drive takes many reads in flight. Each log is walked
+from its beginning: at each place, an entry
 whose header holds, whose op is the next, whose parent is the last `sum`,
 whose identity is the log's, whose size is one its class takes and fits
 before its chunk's end of entries, and whose body holds, is taken, and the
 next place is after it; at a chunk's end of entries the next chunk of the
 chain goes on, if its first op is the next. The first place where no such
-entry is found ends the **prefix**, at op `P`. Nothing after it is
-searched for.
+entry is found ends the **prefix**, at op `P`. Every body is verified:
+a log does not report what it has not checked. Nothing after the prefix
+is searched for, and the walk does not pass an entry whose body is bad to
+take those behind it: a log is a chain without gaps.
 
 The newest readable flush table gives, for the log, `F`, a `flushed` it
 had reported, and `t ≥ F`, the target of the last barrier whose table is
@@ -324,12 +329,13 @@ into a new chunk of the same number.
 
 ### C8 Records and the flush table
 - **A log's record**: two blocks, one copy in each, holding a sequence
-  number, the slot, the class, the log's identity, its epoch, the
-  beginning (its op, the parent of its first entry, and the sequence
+  number, the slot, the class, whether the slot holds a log or one was
+  removed from it, the log's identity, its epoch, the beginning (its op, the parent of its first entry, and the sequence
   number and offset it lies at), the cut (the sequence number and offset
   where the present epoch began), the floor (below), the length and bytes
-  of the user's area (the rest of the block) and a CRC-64/NVME of the
-  copy. A write goes to the copy that does not hold the current record (an
+  of the user's area (the rest of the block: 3,976 bytes with blocks of
+  4,096, 392 with blocks of 512; state that needs more is an entry or a
+  file of its user's) and a CRC-64/NVME of the copy. A write goes to the copy that does not hold the current record (an
   unreadable copy counts as not holding it), numbered one higher, and its
   operation completes only once a barrier has covered it (C6). Reading
   takes the readable copy with the higher number. One operation that
@@ -345,7 +351,9 @@ into a new chunk of the same number.
   is reported with `WalError::Record` and held. A beginning that an older
   record names in a chunk since freed is found as missing ops (C7).
 - **A slot with no readable record** holds no log; if chunks name it, the
-  slot is reported with `Unreadable { slot }`.
+  slot is reported with `Unreadable { slot }`. A slot whose record says
+  its log was removed holds none either, and keeps the record's epoch:
+  the log added to it next starts above it.
 - **The flush table**: two copies, taken in turn, each a sequence number,
   and for every log slot its `flushed` and its target as the barrier that
   writes it took them (C6), and a CRC-64/NVME. It is written only by a
@@ -381,6 +389,13 @@ a `set_record`, is in flight for a log at a time (`Busy`).
   its first entry, in the next chunk. The log is then empty, `flushed` is
   `after`, and its next append has op `after + 1`.
 
+- `remove(log)`: the log's entry writes in flight are waited for; a
+  record marks the slot's log removed, keeping its epoch. When it is
+  durable, `Removed` reports it, the log's chunks are free, its handle is
+  stale, and the slot takes `add` again. A log added to it starts at the
+  next epoch, with a cut before every chunk, so nothing the removed log
+  wrote is taken for the new one's, whatever its identity.
+
 A cut needs a free chunk for the log's next entry; a log whose quota is
 used up by cuts refuses appends with `Full` until a trim.
 
@@ -399,8 +414,8 @@ used up by cuts refuses appends with `Full` until a trim.
 
 ### C12 Events and bounds
 Every accepted operation reports exactly once: `Ready`, `Failed`,
-`Opened`, `Added`, `RecordSet`, `Truncated`, `Trimmed`, `Reset`,
-`Repaired`, `Read`, `Closed`, or `Dropped` when the set is poisoned under
+`Opened`, `Added`, `Removed`, `RecordSet`, `Truncated`, `Trimmed`,
+`Reset`, `Repaired`, `Read`, `Closed`, or `Dropped` when the set is poisoned under
 it. An append reports through its log: `Landed` when its write and every
 one before it has completed, `Flushed` when it is durable; an append
 truncated or reset away, or not yet flushed when the set is closed or
@@ -446,11 +461,11 @@ Empty, reporting nothing, releasing every hold, allocating nothing.
 |---|---|---|
 | Free | `add` | accepted → Adding |
 | Adding | nothing | its record durable → Open (`Added`) |
-| Open | appends, reads, `set_record`, `truncate`, `trim`, `reset` | – |
-| Held | reads, `set_record`, `repair`, `truncate`, `reset` | a repair that reaches `F`, a truncation or a reset → Open |
+| Open | appends, reads, `set_record`, `truncate`, `trim`, `reset`, `remove` | a removal durable → Free (`Removed`) |
+| Held | reads, `set_record`, `repair`, `truncate`, `reset`, `remove` | a repair that reaches `F`, a truncation or a reset → Open; a removal → Free |
 
 With an operation in flight (`set_record`, `trim`, `truncate`, `reset`,
-`repair`) a log takes reads, and appends too during a `set_record` or a
+`repair`, `remove`) a log takes reads, and appends too during a `set_record` or a
 `trim`; every other call is `Busy`.
 
 **A chunk**
@@ -459,7 +474,7 @@ With an operation in flight (`set_record`, `trim`, `truncate`, `reset`,
 |---|---|
 | Free | allocated to a log's append or repair → Owned |
 | Owned, its header not yet durable: one entry | a barrier → Owned |
-| Owned | its log's beginning passing it, or a cut before it, durable → Free |
+| Owned | its log's beginning passing it, a cut before it, or its log's removal, durable → Free |
 
 **An entry of the index**
 
@@ -499,7 +514,7 @@ With an operation in flight (`set_record`, `trim`, `truncate`, `reset`,
 | Entry writes in flight | `with_writes` | `Busy` |
 | `Files` operation slots | every slot in flight | `Busy` |
 | Staging blocks for chunk headers | two new chunks of one log in flight | `Busy` |
-| Reads in flight | `with_reads` | `Busy` |
+| Reads in flight | `with_reads`; opening walks as many logs at once | `Busy` |
 | Record's user area | longer than the block leaves | `TooLarge` |
 | Ops, epochs | `u64::MAX` | `Full` |
 | Chunk sequence numbers | `u32::MAX` chunks used by one log | `Full` |
@@ -592,14 +607,14 @@ entry write that fails poisons the set; `reset` only forward.
 - A new chunk takes one entry until a barrier has covered its header, so
   a log pauses for a barrier once a chunk.
 - Opening reads every chunk's header, then every body from each log's
-  beginning. A log whose beginning trails far behind opens slowly;
-  trimming keeps it short.
+  beginning, several logs at once. A log whose beginning trails far behind
+  opens slowly; trimming keeps it short, and the bench measures it.
 - The index holds eight bytes an entry of a log's entries quota, planned
   at build.
 - An entry intact beyond a lost one is recovered only by repairing the
   lost one, after which the walk goes on. A log without peers cannot, and
-  loses what follows a lost entry when it truncates there. Walking past an
-  entry whose header still holds is left for later (*Open Questions*).
+  loses what follows a lost entry when it truncates there: recovery to the
+  last point the log is whole (*Questions settled*, 3).
 - Opening writes back every entry above what the flush table shows
   flushed: at most a window a log when the table is there, the whole log
   when neither copy is.
@@ -613,16 +628,52 @@ entry write that fails poisons the set; `reset` only forward.
 New crate; nothing to migrate. UltraGraphDB adopts it through
 `longshore_vsr`, in its own repository.
 
-## Open Questions
-- Is reading every body at opening too slow for large logs, so that
-  headers are checked first and bodies when read? Should logs be walked
-  side by side rather than one after another?
-- Should the walk pass an entry whose header holds and whose body does
-  not, so that a log without peers keeps what follows it?
-- Removing a log from its slot.
-- Should the record's user area be larger than what a block leaves?
-- Should a set span several pool files, one a drive, for a core that
-  writes to more than one drive?
+## Questions settled
+The questions this design left open, each answered from longshore's first
+principles and from how write-ahead logs are built, and folded into the
+contract above. None is open.
+
+1. **Are bodies checked when opening, or only when read? When opening.**
+   Opening reports a prefix as held and flushed, and a log may not report
+   what it has not checked. A body found bad only when read later would be
+   found after the log had moved on, when the place to repair it is no
+   longer the walk's end. It also saves little: a log's user replays every
+   entry after a restart, so the bodies are read once either way, and
+   CRC-64/NVME checks them faster than a drive delivers them. What bounds
+   the cost is the log's length, which its user bounds by trimming (C7;
+   the bench, task 5.1).
+2. **Are logs walked one after another, or side by side? Side by side, as
+   many at once as reads are planned.** A core hosts many logs; one read
+   in flight wastes a drive that takes many, as one write in flight would.
+   The walks are independent, so no rule of C7 changes. Memory stays
+   planned (first principle 2): a scan buffer a walk (C2, C7).
+3. **Does the walk pass an entry whose header holds and whose body does
+   not? No.** A log is a chain without gaps (W1), and an entry after a
+   lost one is of no use to a replay until the lost one is back. A log
+   with peers gets it back by `repair`, and the walk then goes on over
+   everything intact beyond it. A log without peers stops at the first
+   loss and says so: recovery to the last point the log is whole, the
+   default of mature write-ahead logs, which keep skipping past corruption
+   as a salvage mode for disasters. Salvage is a tool's work, outside the
+   set (C7).
+4. **Can a log be removed from its slot? Yes: `remove`, one record.**
+   Every set of longshore frees its slots; a slot that can never be freed
+   makes a pool that only fills. Epochs make it safe at no new cost: the
+   record marks the slot empty and keeps its epoch, and the next log of
+   the slot starts above it (C8, C10).
+5. **Is the record's user area larger than a block leaves? No.** It is for
+   the few words of its user's state that must be durable apart from the
+   entries. One block is what a write replaces whole, with the other copy
+   standing if it tears, and it keeps the memory planned for records at a
+   block a log (C8).
+6. **Does a set span several pool files, one a drive? No: one set is one
+   file on one drive, and a core that writes to two drives builds two
+   sets.** Sets share a backend and a thread, each with its own range of
+   tokens (first principle 1). A sync covers one file, so a set over two
+   drives would need two syncs a barrier, and one drive's failed sync
+   would poison the logs on the other. One log per drive and one failure
+   per drive is how stores with a log per shard lay them out (the spec's
+   scenario of two sets on one backend).
 
 ## Evaluation against the Miniature Guide to Critical Thinking
 
