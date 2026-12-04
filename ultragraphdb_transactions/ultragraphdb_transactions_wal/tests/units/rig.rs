@@ -41,8 +41,9 @@ pub fn sizes() -> WalSizes {
     WalSizes::new(u64::from(CHUNK_BLOCKS) * u64::from(BLOCK), 8).with_class(class)
 }
 
-/// A simulated disk that holds the pool and its unsynced writes.
-fn disk() -> DiskConfig {
+/// A simulated disk that holds the pool and its unsynced writes, and
+/// tears a write at sectors of `sector` bytes.
+fn disk(sector: u32) -> DiskConfig {
     DiskConfig::BASE
         .with_max_files(8)
         .with_max_dirs(4)
@@ -51,7 +52,7 @@ fn disk() -> DiskConfig {
         .with_write_log_entries(256)
         .with_write_log_bytes(2 << 20)
         .with_read_error_sectors(16)
-        .with_sector_size(512)
+        .with_sector_size(sector)
 }
 
 /// The set, its backend and its buffers.
@@ -67,9 +68,22 @@ pub struct Rig {
 impl Rig {
     /// A set of `sizes` on a fresh simulated disk.
     pub fn new(sizes: WalSizes) -> Rig {
+        Rig::seeded(sizes, 11)
+    }
+
+    /// A set of `sizes` on a fresh simulated disk whose choices follow
+    /// `seed`.
+    pub fn seeded(sizes: WalSizes, seed: u64) -> Rig {
+        Rig::on_disk(sizes, seed, 512)
+    }
+
+    /// A set of `sizes` on a fresh simulated disk of sectors of `sector`
+    /// bytes: with the pool's block, a block is written whole or not at
+    /// all, as on a drive whose atomic unit it is.
+    pub fn on_disk(sizes: WalSizes, seed: u64, sector: u32) -> Rig {
         let (limits, config) = must(WalConfig::plan(limits(), sizes), "the plan");
-        let mut sim = SimIo::new(limits, 11, Faults::NONE);
-        sim.setup_disk(disk());
+        let mut sim = SimIo::new(limits, seed, Faults::NONE);
+        sim.setup_disk(disk(sector));
         let io = Spy::new(sim, 4096);
         let mut x = Extents::new(limits.aligned(0), limits.aligned_buffers());
         let logs = must(Logs::new(config, &limits, &mut x), "the set");

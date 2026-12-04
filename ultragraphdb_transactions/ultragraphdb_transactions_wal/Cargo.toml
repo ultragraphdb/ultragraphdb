@@ -37,5 +37,9 @@ path = "tests/units/main.rs"
 name = "wal_props"
 path = "tests/props/main.rs"
 
+[[test]]
+name = "wal_model"
+path = "tests/model/main.rs"
+
 [lints]
 workspace = true
