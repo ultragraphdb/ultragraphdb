@@ -64,9 +64,16 @@ pub struct Usage {
     chunks_free: u32,
     writes: u32,
     reads: u32,
+    barriers: u64,
 }
 
 impl Usage {
+    /// Barriers started since the pool was created or opened: each is one
+    /// sync of the pool, or with durable writes none.
+    pub const fn barriers(&self) -> u64 {
+        self.barriers
+    }
+
     /// Log slots that hold a log.
     pub const fn logs(&self) -> u32 {
         self.logs
@@ -271,6 +278,7 @@ impl<F: Format> Logs<F> {
             chunks_free: self.chunks.free(),
             writes: self.writes_flying,
             reads: count(reading + self.read_events.len()),
+            barriers: self.barrier.next - 1,
         }
     }
 
