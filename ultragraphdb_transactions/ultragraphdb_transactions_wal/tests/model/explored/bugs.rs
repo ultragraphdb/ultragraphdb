@@ -37,9 +37,9 @@ macro_rules! finds {
     ($name:ident, $bug:literal, $scenario:expr) => {
         #[test]
         #[cfg_attr(
-                                            not(longshore_mutant = $bug),
-                                            ignore = "needs its --cfg longshore_mutant"
-                                        )]
+                                                    not(longshore_mutant = $bug),
+                                                    ignore = "needs its --cfg longshore_mutant"
+                                                )]
         fn $name() {
             let why = found(&$scenario);
             assert!(!why.is_empty(), "the check that failed said nothing");

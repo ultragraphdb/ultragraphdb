@@ -43,8 +43,15 @@ pub const SLOTS: usize = 3;
 /// Blocks of one copy of the table.
 pub const TABLE_BLOCKS: u32 = 2;
 /// Bytes of an entry an explored run appends: a header and a body of one
-/// byte.
-pub const ENTRY: u32 = 65;
+/// byte; or, where its entries are wide, of a block and a byte, so that
+/// an entry lies in two blocks and a write of it can be torn.
+pub const fn entry_bytes(wide: bool) -> u32 {
+    if wide {
+        BLOCK + 65
+    } else {
+        65
+    }
+}
 /// The buffers an explored run keeps: two a slot to append from, one to
 /// read into and one to repair from.
 pub const BUFFERS: usize = 2 * SLOTS + 2;
@@ -52,13 +59,14 @@ pub const BUFFERS: usize = 2 * SLOTS + 2;
 /// The slots of each class: its first, and how many.
 pub const CLASSES: [(usize, usize); 2] = [(0, 2), (2, 1)];
 
-/// The pool's sizes: a log owns two chunks, so four entries fill it; it
-/// may have two entries appended and not flushed; four entry writes are
-/// in flight at most, and two logs walked at once.
-pub fn sizes() -> WalSizes {
+/// The pool's sizes: a log owns two chunks, so four entries fill it, or
+/// two wide ones; it may have two entries appended and not flushed; four
+/// entry writes are in flight at most, and two logs walked at once.
+pub fn sizes(wide: bool) -> WalSizes {
     let block = u64::from(BLOCK);
+    let entry = if wide { 2 * BLOCK } else { BLOCK };
     let class = |logs: u32| {
-        LogClass::new(logs, BLOCK, 2 * block)
+        LogClass::new(logs, entry, 2 * u64::from(entry))
             .with_chunks(2)
             .with_entries(8)
     };
@@ -107,8 +115,8 @@ pub const fn record_at(copy: u64, slot: u64) -> u64 {
 
 /// A set for an exploration, every decision of its simulator answered by
 /// `chooser`, on a disk with room for the pool and what a short run
-/// writes before a sync.
-pub fn explored_rig(chooser: Chooser) -> Rig {
+/// writes before a sync; its logs take entries of two blocks if `wide`.
+pub fn explored_rig(chooser: Chooser, wide: bool) -> Rig {
     let disk = DiskConfig::BASE
         .with_max_files(2)
         .with_max_dirs(2)
@@ -118,7 +126,7 @@ pub fn explored_rig(chooser: Chooser) -> Rig {
         .with_write_log_bytes(160 << 10)
         .with_read_error_sectors(4)
         .with_sector_size(BLOCK);
-    let (limits, config) = must(WalConfig::plan(limits(), sizes()), "the plan");
+    let (limits, config) = must(WalConfig::plan(limits(), sizes(wide)), "the plan");
     let mut sim = SimIo::with_chooser(limits, 1, Faults::NONE, chooser);
     sim.setup_disk(disk);
     let io = Spy::new(sim, 16);

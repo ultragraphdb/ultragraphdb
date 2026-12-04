@@ -4,19 +4,61 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The explorations of the log model: each scenario of `scenarios` within
-//! the bounds kept for CI, and the cases it must reach.
+//! the bounds kept for CI, and the cases it must reach. On the machine
+//! they were chosen on, one core each, in release:
+//!
+//! | Exploration | Operations | Faults | Departures | States | Time |
+//! |---|---|---|---|---|---|
+//! | `flight` | 5 | 0 | 4 | 69,923 | 44 s |
+//! | `crashes` | 4 | 1 | 1 | 273,637 | 63 s |
+//! | `holds` | 4 | 1 | 1 | 432,584 | 114 s |
+//! | `syncs` | 5 | 1 | 1 | 111,593 | 49 s |
+//! | `torn` | 5 | 1 | 1 | 91,779 | 31 s |
+//! | `changes` | 4 | 0 | 3 | 56,603 | 20 s |
+//! | `quota` | 5 | 1 | 1 | 154,229 | 47 s |
+//! | `bits` | 4 | one bit | 0 | 422,635 | 135 s |
+//! | `stale` | 3 | one bit | 0 | 37,451 | 14 s |
+//! | `repair` | 4 | 1 and a bit | 2 | 120,583 | 46 s |
+//! | `three` | 3 | 1 | 3 | 358,088 | 59 s |
+//! | `reopened` | 3 | 0 | 2 | 29,767 | 11 s |
+//!
+//! and a pool's creation (`creating`), with one power loss and two
+//! departures: 23,587 states in a second. The thirteen side by side take
+//! two and a quarter minutes.
+//!
+//! A fault is a power loss, a process's exit, a failed sync or a torn
+//! write, as its scenario says; a departure is a completion handed to the
+//! set out of the first order, or a write no sync covered that a power
+//! loss keeps. `measure` gives the same for other bounds.
 
 use super::super::drive::{
     EXIT, FLIPPED, FULL, HELD, NAMES, POISONED, POWER, REFUSED, REPAIRED, WAITED,
 };
-use super::super::explore::{explore, Scenario, Stepped};
+use super::super::explore::{check, explore, Scenario, Stepped};
 use super::scenarios::{
     bits, changes, crashes, failed_syncs, holds, in_flight, quota, reopened, repair_open,
-    stale_table, three_logs,
+    stale_table, three_logs, torn,
 };
 use super::Wal;
 use longshore_common::sim::choose::Chooser;
 use longshore_common::sim::digest::Digester;
+
+/// The bounds kept for CI: each scenario's operations, and its departures
+/// from the first order of completions.
+const KEPT: [(&str, u32, u32); 12] = [
+    ("flight", 5, 4),
+    ("crashes", 4, 1),
+    ("holds", 4, 1),
+    ("syncs", 5, 1),
+    ("torn", 5, 1),
+    ("changes", 4, 3),
+    ("quota", 5, 1),
+    ("bits", 4, 0),
+    ("stale", 3, 0),
+    ("repair", 4, 2),
+    ("three", 3, 3),
+    ("reopened", 3, 2),
+];
 
 #[test]
 #[cfg_attr(
@@ -26,8 +68,8 @@ use longshore_common::sim::digest::Digester;
 fn appends_and_truncations_in_flight_in_any_order_keep_the_contract() {
     static CASES: [usize; 2] = [WAITED, REFUSED];
     static CASE_NAMES: [&str; 2] = [NAMES[WAITED], NAMES[REFUSED]];
-    let report = explore(&in_flight(4, 3).cases(&CASES, &CASE_NAMES));
-    assert!(report.states > 500, "{report}");
+    let report = explore(&kept("flight").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 30_000, "{report}");
 }
 
 #[test]
@@ -38,8 +80,8 @@ fn appends_and_truncations_in_flight_in_any_order_keep_the_contract() {
 fn a_power_loss_or_an_exit_at_any_step_keeps_what_was_flushed() {
     static CASES: [usize; 3] = [POWER, EXIT, HELD];
     static CASE_NAMES: [&str; 3] = [NAMES[POWER], NAMES[EXIT], NAMES[HELD]];
-    let report = explore(&crashes(3, 1).cases(&CASES, &CASE_NAMES));
-    assert!(report.states > 500, "{report}");
+    let report = explore(&kept("crashes").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 100_000, "{report}");
 }
 
 #[test]
@@ -50,8 +92,8 @@ fn a_power_loss_or_an_exit_at_any_step_keeps_what_was_flushed() {
 fn a_hold_is_found_again_until_its_user_ends_it() {
     static CASES: [usize; 3] = [POWER, HELD, REPAIRED];
     static CASE_NAMES: [&str; 3] = [NAMES[POWER], NAMES[HELD], NAMES[REPAIRED]];
-    let report = explore(&holds(3, 1).cases(&CASES, &CASE_NAMES));
-    assert!(report.states > 500, "{report}");
+    let report = explore(&kept("holds").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 200_000, "{report}");
 }
 
 #[test]
@@ -62,8 +104,20 @@ fn a_hold_is_found_again_until_its_user_ends_it() {
 fn a_failed_sync_poisons_the_set_and_nothing_it_left_is_reported_unless_durable() {
     static CASES: [usize; 1] = [POISONED];
     static CASE_NAMES: [&str; 1] = [NAMES[POISONED]];
-    let report = explore(&failed_syncs(3, 1).cases(&CASES, &CASE_NAMES));
-    assert!(report.states > 500, "{report}");
+    let report = explore(&kept("syncs").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 50_000, "{report}");
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "an exploration: run in release by scripts/test-explore.sh"
+)]
+fn a_torn_write_poisons_the_set_and_a_write_torn_by_a_power_loss_is_not_taken() {
+    static CASES: [usize; 2] = [POWER, POISONED];
+    static CASE_NAMES: [&str; 2] = [NAMES[POWER], NAMES[POISONED]];
+    let report = explore(&kept("torn").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 40_000, "{report}");
 }
 
 #[test]
@@ -72,8 +126,8 @@ fn a_failed_sync_poisons_the_set_and_nothing_it_left_is_reported_unless_durable(
     ignore = "an exploration: run in release by scripts/test-explore.sh"
 )]
 fn a_log_removed_added_reset_and_given_a_record_keeps_the_contract() {
-    let report = explore(&changes(4, 2));
-    assert!(report.states > 500, "{report}");
+    let report = explore(&kept("changes"));
+    assert!(report.states > 25_000, "{report}");
 }
 
 #[test]
@@ -84,8 +138,8 @@ fn a_log_removed_added_reset_and_given_a_record_keeps_the_contract() {
 fn a_dropped_chunk_is_taken_only_once_its_barrier_has_completed() {
     static CASES: [usize; 2] = [POWER, FULL];
     static CASE_NAMES: [&str; 2] = [NAMES[POWER], NAMES[FULL]];
-    let report = explore(&quota(3, 1).cases(&CASES, &CASE_NAMES));
-    assert!(report.states > 500, "{report}");
+    let report = explore(&kept("quota").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 70_000, "{report}");
 }
 
 #[test]
@@ -96,8 +150,8 @@ fn a_dropped_chunk_is_taken_only_once_its_barrier_has_completed() {
 fn a_flipped_bit_anywhere_holds_a_log_or_leaves_it_whole() {
     static CASES: [usize; 2] = [FLIPPED, HELD];
     static CASE_NAMES: [&str; 2] = [NAMES[FLIPPED], NAMES[HELD]];
-    let report = explore(&bits(3).cases(&CASES, &CASE_NAMES));
-    assert!(report.states > 100, "{report}");
+    let report = explore(&kept("bits").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 200_000, "{report}");
 }
 
 #[test]
@@ -108,8 +162,8 @@ fn a_flipped_bit_anywhere_holds_a_log_or_leaves_it_whole() {
 fn a_log_found_through_an_older_table_block_leaves_another_logs_chunk_alone() {
     static CASES: [usize; 2] = [FLIPPED, HELD];
     static CASE_NAMES: [&str; 2] = [NAMES[FLIPPED], NAMES[HELD]];
-    let report = explore(&stale_table(2).cases(&CASES, &CASE_NAMES));
-    assert!(report.states > 10, "{report}");
+    let report = explore(&kept("stale").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 15_000, "{report}");
 }
 
 #[test]
@@ -120,8 +174,8 @@ fn a_log_found_through_an_older_table_block_leaves_another_logs_chunk_alone() {
 fn a_repair_of_an_open_log_is_durable_when_it_is_reported() {
     static CASES: [usize; 2] = [POISONED, REPAIRED];
     static CASE_NAMES: [&str; 2] = [NAMES[POISONED], NAMES[REPAIRED]];
-    let report = explore(&repair_open(2, 1).cases(&CASES, &CASE_NAMES));
-    assert!(report.states > 100, "{report}");
+    let report = explore(&kept("repair").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 50_000, "{report}");
 }
 
 #[test]
@@ -132,8 +186,8 @@ fn a_repair_of_an_open_log_is_durable_when_it_is_reported() {
 fn three_logs_in_two_table_blocks_each_keep_their_own_across_a_power_loss() {
     static CASES: [usize; 1] = [POWER];
     static CASE_NAMES: [&str; 1] = [NAMES[POWER]];
-    let report = explore(&three_logs(3, 1).cases(&CASES, &CASE_NAMES));
-    assert!(report.states > 500, "{report}");
+    let report = explore(&kept("three").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 150_000, "{report}");
 }
 
 #[test]
@@ -142,25 +196,54 @@ fn three_logs_in_two_table_blocks_each_keep_their_own_across_a_power_loss() {
     ignore = "an exploration: run in release by scripts/test-explore.sh"
 )]
 fn logs_found_by_an_opening_append_trim_read_and_reopen() {
-    let report = explore(&reopened(3, 1));
-    assert!(report.states > 500, "{report}");
+    let report = explore(&kept("reopened"));
+    assert!(report.states > 15_000, "{report}");
 }
 
-/// The scenario an exploration is named by, to replay a list of answers.
-fn named(which: &str) -> Wal {
+/// The scenario named `which`, of `ops` operations within `orders`
+/// departures from the first order of completions.
+fn sized(which: &str, ops: u32, orders: u32) -> Wal {
     match which {
-        "flight" => in_flight(4, 3),
-        "crashes" => crashes(3, 1),
-        "holds" => holds(3, 1),
-        "syncs" => failed_syncs(3, 1),
-        "changes" => changes(4, 2),
-        "quota" => quota(3, 1),
-        "bits" => bits(3),
-        "stale" => stale_table(2),
-        "repair" => repair_open(2, 1),
-        "three" => three_logs(3, 1),
-        "reopened" => reopened(3, 1),
+        "flight" => in_flight(ops, orders),
+        "crashes" => crashes(ops, orders),
+        "holds" => holds(ops, orders),
+        "syncs" => failed_syncs(ops, orders),
+        "torn" => torn(ops, orders),
+        "changes" => changes(ops, orders),
+        "quota" => quota(ops, orders),
+        "bits" => bits(ops),
+        "stale" => stale_table(ops),
+        "repair" => repair_open(ops, orders),
+        "three" => three_logs(ops, orders),
+        "reopened" => reopened(ops, orders),
         other => panic!("no exploration {other}"),
+    }
+}
+
+/// The scenario named `which` within the bounds kept for it.
+fn kept(which: &str) -> Wal {
+    let (_, ops, orders) = KEPT
+        .iter()
+        .find(|(name, _, _)| *name == which)
+        .expect("a scenario with bounds kept");
+    sized(which, *ops, *orders)
+}
+
+/// One scenario within bounds given, to choose the bounds kept:
+/// `WAL_MEASURE="crashes 4 1" cargo test -p longshore_wal --release
+/// --test wal_model measure -- --ignored --nocapture`, the scenario, its
+/// operations and its departures from the first order.
+#[test]
+#[ignore = "explores the scenario and bounds named in WAL_MEASURE"]
+fn measure() {
+    let spec = std::env::var("WAL_MEASURE").expect("WAL_MEASURE=\"<scenario> <ops> <orders>\"");
+    let mut words = spec.split_whitespace();
+    let which = words.next().expect("a scenario");
+    let mut number = || words.next().expect("a number").parse().expect("a number");
+    let (ops, orders) = (number(), number());
+    match check(&sized(which, ops, orders)) {
+        Ok(report) => println!("{which} {ops} {orders}: {report}"),
+        Err(failure) => println!("{which} {ops} {orders}: {failure}"),
     }
 }
 
@@ -168,7 +251,7 @@ fn named(which: &str) -> Wal {
 /// run that prints every step, to its end:
 /// `WAL_EXPLORE=flight:0,2,1 cargo test -p longshore_wal --release
 /// --test wal_model replay -- --ignored --nocapture`, with the
-/// exploration one of those `named` knows. A deliberate bug's list is
+/// exploration one of those `sized` knows, within the bounds kept for it. A deliberate bug's list is
 /// replayed in a build with its `--cfg longshore_mutant`.
 #[test]
 #[ignore = "replays a list of answers named in WAL_EXPLORE"]
@@ -181,7 +264,7 @@ fn replay() {
         .map(|a| a.trim().parse().expect("an answer"))
         .collect();
     // To its end, every decision past the list answered the first way.
-    let scenario = named(which).traced();
+    let scenario = kept(which).traced();
     let chooser = Chooser::scripted(scenario.bounds().script(&answers));
     let mut w = scenario.build(chooser);
     while scenario.step(&mut w) == Stepped::Going {}

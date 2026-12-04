@@ -55,8 +55,6 @@ pub enum Pre {
     Append(usize, u32),
     /// Trim the slot's log through the op.
     Trim(usize, u64),
-    /// Truncate the slot's log after the op.
-    Truncate(usize, u64),
     /// Set the slot's log's record.
     Record(usize),
     /// Flip a bit of the entry with this op of the slot's log on the
@@ -99,6 +97,8 @@ pub struct How {
     pub before: &'static [Pre],
     /// What a flipped bit may fall on.
     pub flips: &'static [Target],
+    /// Entries of two blocks, so that a write of one can be torn.
+    pub wide: bool,
 }
 
 impl How {
@@ -115,6 +115,7 @@ impl How {
             keep_holds: false,
             before: &[],
             flips: &[],
+            wide: false,
         }
     }
 }
@@ -148,7 +149,7 @@ impl Run {
     /// A run whose every decision `chooser` answers: the pool created,
     /// and `how.before` done, quietly.
     pub fn explored(chooser: Chooser, how: How, trace: bool) -> Run {
-        let mut rig = explored_rig(chooser);
+        let mut rig = explored_rig(chooser, how.wide);
         let buffers = (0..BUFFERS)
             .map(|_| some(rig.x.take(), "a buffer of the run's"))
             .collect();
@@ -287,7 +288,8 @@ impl Run {
     /// Open the pool and hold it to the model, lose the power, and open
     /// it again: it must be as it was just reported.
     fn reopen_twice(&mut self, restart: bool) {
-        if let Some(explored) = self.explored.as_mut() {
+        if let Some(explored) = self.explored.as_mut().filter(|_| !restart) {
+            // What was in flight ended with the crash.
             explored.reading = None;
         }
         self.quiet(|r| {

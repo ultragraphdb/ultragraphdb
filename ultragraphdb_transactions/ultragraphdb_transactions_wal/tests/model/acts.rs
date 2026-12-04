@@ -11,7 +11,7 @@
 use super::drive::{Act, Pre, Target, FLIPPED, FULL, REFUSED, WAITED};
 use super::model::{Doing, Version};
 use super::run::Run;
-use super::world::{header_at, record_at, table_at, BLOCK, ENTRY, SLOTS, TABLE_BLOCKS};
+use super::world::{entry_bytes, header_at, record_at, table_at, BLOCK, SLOTS, TABLE_BLOCKS};
 use longshore_common::io::Io;
 use longshore_file::check::{fail, must, some, Kind};
 use longshore_wal::{Log, Refused, WalError};
@@ -160,15 +160,17 @@ impl Run {
             return;
         }
         let fill = u8::try_from(self.slots[s].made % 250).unwrap_or(0) + 1;
-        let spans = self.write_entry(extent, (ENTRY, fill));
+        let wide = explored.how.wide;
+        let size = entry_bytes(wide);
+        let spans = self.write_entry(extent, (size, fill));
         // The set's own answer, for the cases a refusal reaches.
         let slot = &self.slots[s];
         let refuses = slot.held.is_some() || (slot.changing && slot.doing != Doing::Trim);
         let entries = slot.now().entries.len();
-        if !self.append_spans(s, log, now, (ENTRY, fill), (extent, &spans)) {
+        if !self.append_spans(s, log, now, (size, fill), (extent, &spans)) {
             if refuses {
                 self.mark(REFUSED);
-            } else if entries >= 4 {
+            } else if entries >= if wide { 2 } else { 4 } {
                 self.mark(FULL);
             }
         }
@@ -180,7 +182,7 @@ impl Run {
             return;
         };
         let extent = self.reader();
-        let into = (extent, 0, BLOCK);
+        let into = (extent, 0, 2 * BLOCK);
         let asked = self
             .rig
             .logs
@@ -285,7 +287,7 @@ impl Run {
     /// reads it from.
     fn entry_at(&mut self, log: Log, op: u64) -> Option<u64> {
         let extent = self.reader();
-        let from = self.rig.submitted();
+        let from = self.rig.io.submitted();
         let _: Option<u32> = self.read_now(log, op, extent);
         self.rig.io.since(from).find_map(|sent| {
             let (kind, _, at) = sent.describe();
@@ -301,7 +303,7 @@ impl Run {
             Aim::Byte(at) => Some(at),
             Aim::Entry(s, op) => {
                 let log = some(self.slots[s].handle, "the slot's log");
-                self.entry_at(log, op).map(|at| at + 70)
+                self.entry_at(log, op).map(|at| at + 30)
             }
         };
         self.close_for_flip();
@@ -338,12 +340,6 @@ impl Run {
                 self.trim(s, log, &now, through);
                 assert!(self.slots[s].changing, "{pre:?}");
             }
-            Pre::Truncate(s, after) => {
-                let log = some(self.slots[s].handle, "the slot's log");
-                let now = self.slots[s].now().clone();
-                self.truncate(s, log, &now, after);
-                assert!(self.slots[s].changing, "{pre:?}");
-            }
             Pre::Record(s) => {
                 let log = some(self.slots[s].handle, "the slot's log");
                 self.record(s, log);
@@ -353,7 +349,7 @@ impl Run {
                 let log = some(self.slots[s].handle, "the slot's log");
                 let at = some(self.entry_at(log, op), "where the entry lies");
                 let sim = self.rig.io.inner_mut();
-                must(sim.corrupt_medium_bit("/pool", at + 70, 3), "a bit");
+                must(sim.corrupt_medium_bit("/pool", at + 30, 3), "a bit");
                 if let Some(explored) = self.explored.as_mut() {
                     explored.damaged = Some((s, op));
                 }

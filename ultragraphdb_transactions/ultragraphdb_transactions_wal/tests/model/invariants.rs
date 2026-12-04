@@ -59,6 +59,13 @@ impl Run {
     /// reported (W7), and every entry appended to a log that is not held
     /// is flushed.
     pub fn settled(&self) {
+        // A read reports whether the set is poisoned or not.
+        let reading = self.explored.as_ref().and_then(|e| e.reading);
+        assert!(
+            reading.is_none(),
+            "{}: a read not reported: {reading:?}",
+            self.what
+        );
         if self.poisoned {
             return;
         }

@@ -46,6 +46,8 @@ mod campaigns;
 #[cfg(test)]
 mod checks;
 #[cfg(test)]
+mod creating;
+#[cfg(test)]
 mod drive;
 #[cfg(test)]
 mod explored;

@@ -181,6 +181,15 @@ impl<F: Format> Logs<F> {
                 continue;
             }
             l.links = k;
+            // The chunks from the cut on that no other log owns are
+            // neither the log's nor free: its entry on disk names them
+            // until the set is opened again.
+            for j in k + 1..links {
+                let after = self.logs[slot as usize].link(j).chunk;
+                if self.chunks.all[after as usize] == Chunk::Free {
+                    self.chunks.keep(after);
+                }
+            }
             return;
         }
     }

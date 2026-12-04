@@ -84,11 +84,26 @@ pub fn failed_syncs(ops: u32, orders: u32) -> Wal {
     Wal::new(how, bounds(1, orders))
 }
 
-/// One slot whose log is removed and added again, reset, appended to,
-/// and given a record, on a disk that does nothing wrong.
+/// One log that holds an entry, with entries of two blocks, appended to
+/// and truncated, with one write torn and reported, or the power lost
+/// once, which may leave the first block of a write and not the second.
+pub fn torn(ops: u32, orders: u32) -> Wal {
+    static PALETTE: [Act; 2] = [Act::Append, Act::Truncate];
+    static BEFORE: [Pre; 2] = [Pre::Add(0), Pre::Append(0, 1)];
+    let mut how = How::new(&PALETTE, &[0], ops);
+    how.before = &BEFORE;
+    how.wide = true;
+    how.power = true;
+    how.faults = DiskFaults::NONE.with_torn_reported(1);
+    Wal::new(how, bounds(1, orders))
+}
+
+/// One slot whose log, which has a record, is removed and added again,
+/// reset, appended to, and given a record, on a disk that does nothing
+/// wrong.
 pub fn changes(ops: u32, orders: u32) -> Wal {
     static PALETTE: [Act; 5] = [Act::Add, Act::Remove, Act::Record, Act::Reset, Act::Append];
-    static BEFORE: [Pre; 2] = [Pre::Add(0), Pre::Append(0, 1)];
+    static BEFORE: [Pre; 3] = [Pre::Add(0), Pre::Append(0, 1), Pre::Record(0)];
     let mut how = How::new(&PALETTE, &[0], ops);
     how.before = &BEFORE;
     Wal::new(how, bounds(0, orders))
@@ -141,9 +156,16 @@ pub fn bits(ops: u32) -> Wal {
 /// flipped in a copy of a block of the table: where it is the newer copy
 /// of the first log's block, that log is found as it was before its
 /// trim, naming a chunk that is the third's. Its user then repairs it,
-/// which must not reach that chunk.
+/// truncates it or removes it, and the third log is appended to: no
+/// repair reaches that chunk, and nothing frees it.
 pub fn stale_table(ops: u32) -> Wal {
-    static PALETTE: [Act; 2] = [Act::Flip, Act::Repair];
+    static PALETTE: [Act; 5] = [
+        Act::Flip,
+        Act::Repair,
+        Act::Truncate,
+        Act::Remove,
+        Act::Append,
+    ];
     static FLIPS: [Target; 1] = [Target::Table];
     static BEFORE: [Pre; 10] = [
         Pre::Add(0),
@@ -157,7 +179,7 @@ pub fn stale_table(ops: u32) -> Wal {
         Pre::Trim(2, 2),
         Pre::Append(2, 1),
     ];
-    let mut how = How::new(&PALETTE, &[0], ops);
+    let mut how = How::new(&PALETTE, &[0, 2], ops);
     how.before = &BEFORE;
     how.flips = &FLIPS;
     how.keep_holds = true;
