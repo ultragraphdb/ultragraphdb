@@ -272,7 +272,11 @@ poisoned first: a write in flight may still read the page.
 - **The barrier is the set's only sync.** A barrier is due when a log's
   target is above its `flushed`, when a log's table entry is to change
   (C10), or when a record's or a repair's write has completed that no
-  barrier covers. When one is due and none is in flight, the set writes
+  barrier covers. A barrier starts in `poll`, which the driver calls
+  after it has given the set a turn's completions, so one barrier takes
+  everything that turn landed; started at the first of several
+  completions it would give each its own sync. When one is due and none
+  is in flight, the set writes
   the new version of every table block that holds a changed entry (C8),
   each entry with the log's present `flushed` and its target, all of
   them taken at one moment, and, when those writes have completed,

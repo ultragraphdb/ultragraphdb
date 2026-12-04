@@ -1,0 +1,267 @@
+// Copyright 2026 Carver Automation Corporation.
+//
+// Licensed under the Apache License, Version 2.0 (the "License").
+// SPDX-License-Identifier: Apache-2.0
+
+//! Adding, removing, truncating, trimming and resetting a log (contract
+//! C10): each is one change of the log's entry in the table, in effect and
+//! reported when the barrier that wrote it completes. Nothing on disk is
+//! written over or zeroed for any of them.
+
+use crate::entry::Link;
+use crate::state::{Change, Slot, Stage};
+use crate::{Format, Log, Logs, Refused};
+use longshore_common::io::extents::Extents;
+use longshore_common::io::Io;
+
+impl<F: Format> Logs<F> {
+    /// Add a log to a free slot of class `class`, with the identity its
+    /// user gives; `Added` reports it, and the log takes appends from
+    /// then. `Range` for a class there is not, or an identity a log of the
+    /// set already has; `Full` when the class has no free slot.
+    pub fn add<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        x: &mut Extents,
+        class: u32,
+        identity: u64,
+    ) -> Result<Log, Refused> {
+        let _pool = self.ready()?;
+        let g = self.config.geometry;
+        let share = *g.shares().get(class as usize).ok_or(Refused::Range)?;
+        if self
+            .logs
+            .iter()
+            .any(|l| l.slot != Slot::Free && l.identity == identity)
+        {
+            return Err(Refused::Range);
+        }
+        let slots = share.first_slot..share.first_slot + share.logs;
+        let slot = slots
+            .into_iter()
+            .find(|&s| {
+                let l = &self.logs[s as usize];
+                l.slot == Slot::Free && !l.notes.queued && l.owned == 0
+            })
+            .ok_or(Refused::Full)?;
+        let l = &mut self.logs[slot as usize];
+        l.slot = Slot::Adding;
+        l.identity = identity;
+        l.born = 0;
+        l.empty_after(0, 0);
+        l.flying = 0;
+        l.shown = 0;
+        l.ride = None;
+        l.area.len = 0;
+        l.change = Change::Add;
+        l.stage = Stage::Staged;
+        self.due = true;
+        let log = l.handle(slot);
+        self.turn(io, x);
+        Ok(log)
+    }
+
+    /// The slot of `log` for a change of its entry: `Busy` while another
+    /// is in flight or its event not taken.
+    fn changeable(&self, log: Log) -> Result<u32, Refused> {
+        let _pool = self.ready()?;
+        let slot = self.live(log)?;
+        let l = &self.logs[slot as usize];
+        if l.slot == Slot::Adding || l.change != Change::None || l.notes.done.is_some() {
+            return Err(Refused::Busy);
+        }
+        Ok(slot)
+    }
+
+    /// End the log after op `after`, from the op before its beginning to
+    /// its last. Appends are refused from now until `Truncated` reports
+    /// it; the log's entry writes in flight are waited for first.
+    pub fn truncate<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        x: &mut Extents,
+        log: Log,
+        after: u64,
+    ) -> Result<(), Refused> {
+        let slot = self.changeable(log)?;
+        let l = &self.logs[slot as usize];
+        if after + 1 < l.begin_op || after > l.last.op {
+            return Err(Refused::Range);
+        }
+        self.change(io, x, slot, Change::Truncate { after });
+        Ok(())
+    }
+
+    /// Empty the log and continue it after op `after`, at or above its
+    /// last, with `parent` as the parent of its first entry.
+    pub fn reset<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        x: &mut Extents,
+        log: Log,
+        after: u64,
+        parent: u128,
+    ) -> Result<(), Refused> {
+        let slot = self.changeable(log)?;
+        if after < self.logs[slot as usize].last.op || after == u64::MAX {
+            return Err(Refused::Range);
+        }
+        self.change(io, x, slot, Change::Reset { after, parent });
+        Ok(())
+    }
+
+    /// Remove the log from its slot. From now it takes nothing but reads;
+    /// every write of it in flight is waited for first.
+    pub fn remove<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        x: &mut Extents,
+        log: Log,
+    ) -> Result<(), Refused> {
+        let slot = self.changeable(log)?;
+        self.change(io, x, slot, Change::Remove);
+        Ok(())
+    }
+
+    /// Drop the log's entries through op `through`, from its beginning to
+    /// its `flushed`. Appends go on meanwhile.
+    pub fn trim<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        x: &mut Extents,
+        log: Log,
+        through: u64,
+    ) -> Result<(), Refused> {
+        let slot = self.changeable(log)?;
+        let l = &self.logs[slot as usize];
+        if l.slot != Slot::Open {
+            return Err(Refused::Held);
+        }
+        if through < l.begin_op || through > l.flushed.op {
+            return Err(Refused::Range);
+        }
+        self.trim_now(slot, through);
+        self.turn(io, x);
+        Ok(())
+    }
+
+    /// Take `change` for the log in `slot`: it waits for the log's writes
+    /// in flight, then takes effect in memory.
+    fn change<IO: Io>(&mut self, io: &mut IO, x: &mut Extents, slot: u32, change: Change) {
+        let l = &mut self.logs[slot as usize];
+        l.change = change;
+        l.stage = Stage::Waiting;
+        self.change_ready(slot);
+        self.turn(io, x);
+    }
+
+    /// Put the change of the log in `slot` in effect in memory, if it
+    /// waited for the log's writes and none is in flight now: a write of a
+    /// voided entry that landed after a new one at its place would replace
+    /// it.
+    pub(crate) fn change_ready(&mut self, slot: u32) {
+        let l = &self.logs[slot as usize];
+        let record_flying = l.area.writing && !l.area.landed && l.area.riding.is_none();
+        let waits = match l.change {
+            Change::Remove => l.flying > 0 || record_flying,
+            Change::Truncate { .. } | Change::Reset { .. } => l.flying > 0,
+            Change::None | Change::Add | Change::Trim => return,
+        };
+        if l.stage != Stage::Waiting || waits {
+            return;
+        }
+        match l.change {
+            Change::Truncate { after } => self.truncate_now(slot, after),
+            Change::Reset { after, parent } => self.empty_now(slot, after, parent),
+            Change::Remove => {
+                let last = l.last;
+                self.empty_now(slot, last.op, last.sum);
+            }
+            Change::None | Change::Add | Change::Trim => {}
+        }
+        let log = &mut self.logs[slot as usize];
+        log.changes = log.changes.wrapping_add(1);
+        log.stage = Stage::Staged;
+        self.due = true;
+    }
+
+    /// Drop the chunks of the log in `slot` at chain positions from `from`
+    /// to before `to`. They stay the log's, in its quota, until the
+    /// barrier that writes its entry without them has completed.
+    fn drop_chunks(&mut self, slot: u32, from: u32, to: u32) {
+        let l = &self.logs[slot as usize];
+        let mut pos = from;
+        while pos != to {
+            self.chunks.drop_one(l.link(pos).chunk, slot);
+            pos = pos.wrapping_add(1);
+        }
+    }
+
+    /// The log in `slot` holds no entry: every chunk dropped, and it
+    /// continues after `after`.
+    fn empty_now(&mut self, slot: u32, after: u64, parent: u128) {
+        let l = &self.logs[slot as usize];
+        let (from, to) = (l.first_pos, l.next_pos());
+        self.drop_chunks(slot, from, to);
+        self.logs[slot as usize].empty_after(after, parent);
+    }
+
+    /// The log in `slot` ends after `after`: its end, its target and, if
+    /// it was above, its `flushed` are there, and the chunks after the one
+    /// `after` ends in are dropped.
+    fn truncate_now(&mut self, slot: u32, after: u64) {
+        let l = &self.logs[slot as usize];
+        if after < l.begin_op {
+            let parent = l.begin_parent;
+            return self.empty_now(slot, after, parent);
+        }
+        let end = l.end_of(after);
+        let (from, to) = (end.at.pos.wrapping_add(1), l.next_pos());
+        self.drop_chunks(slot, from, to);
+        let log = &mut self.logs[slot as usize];
+        log.links = end.at.pos.wrapping_sub(log.first_pos) + 1;
+        log.set_link(
+            end.at.pos,
+            Link {
+                used: 0,
+                ..log.link(end.at.pos)
+            },
+        );
+        log.last = end;
+        log.landed = end;
+        if log.flushed.op > after {
+            log.flushed = end;
+        }
+    }
+
+    /// The log in `slot` begins after `through`: every chunk before the
+    /// beginning's is dropped, and all of them if nothing is left.
+    fn trim_now(&mut self, slot: u32, through: u64) {
+        let l = &self.logs[slot as usize];
+        let parent = l.end_of(through).sum;
+        if through == l.last.op {
+            self.empty_now(slot, through, parent);
+        } else {
+            let begin = l.note(through + 1).at;
+            let from = l.first_pos;
+            self.drop_chunks(slot, from, begin.pos);
+            let log = &mut self.logs[slot as usize];
+            log.links -= begin.pos.wrapping_sub(from);
+            log.first_pos = begin.pos;
+            log.begin_op = through + 1;
+            log.begin_parent = parent;
+            log.begin = begin;
+            // An end at the op before the beginning lies where it does.
+            if log.flushed.op == through {
+                log.flushed.at = begin;
+            }
+            if log.landed.op == through {
+                log.landed.at = begin;
+            }
+        }
+        let trimmed = &mut self.logs[slot as usize];
+        trimmed.change = Change::Trim;
+        trimmed.stage = Stage::Staged;
+        self.due = true;
+    }
+}

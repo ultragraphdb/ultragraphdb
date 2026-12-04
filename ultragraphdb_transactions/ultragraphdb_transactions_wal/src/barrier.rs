@@ -1,0 +1,282 @@
+// Copyright 2026 Carver Automation Corporation.
+//
+// Licensed under the Apache License, Version 2.0 (the "License").
+// SPDX-License-Identifier: Apache-2.0
+
+//! The barrier (contract C6): the set's only sync. It writes the new
+//! version of every table block that holds a changed entry, every entry
+//! taken at one moment, and when those writes have completed, syncs the
+//! pool. When the sync completes each log's `flushed` becomes the target
+//! its entry was written with, and every change of an entry takes effect.
+
+use crate::entry::{put_entry, put_link, End, Link};
+use crate::logs::{SetState, Tag};
+use crate::phase::Phase;
+use crate::state::{Change, Ride, Slot, Stage};
+use crate::table::{seal_block, start_block, Head};
+use crate::{Format, Logs, WalError};
+use longshore_common::io::extents::Extents;
+use longshore_common::io::Io;
+use longshore_file::{File, FileError};
+
+impl<F: Format> Logs<F> {
+    /// Start a barrier if one is due and none is in flight, and submit
+    /// what the one in flight can now submit.
+    pub(crate) fn barrier_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) {
+        let Some(pool) = self.pool else {
+            return;
+        };
+        if !matches!(self.state, SetState::Ready | SetState::Closing) || self.poisoned {
+            return;
+        }
+        if self.barrier.phase == Phase::Idle && self.due && self.polling {
+            self.barrier_start(io);
+        }
+        if self.barrier.phase == Phase::Tables {
+            self.table_writes(io, x, pool);
+        }
+    }
+
+    /// Whether the log in `slot` has an entry on disk that is not what the
+    /// log now is.
+    fn wants_writing(&self, slot: usize) -> bool {
+        let l = &self.logs[slot];
+        l.stage == Stage::Staged
+            || (l.slot == Slot::Open && (l.landed.op > l.flushed.op || l.shown < l.flushed.op))
+    }
+
+    /// Take every changed log's entry, at this moment, into the staged
+    /// blocks of a new barrier.
+    fn barrier_start<IO: Io>(&mut self, io: &mut IO) {
+        let g = self.config.geometry;
+        self.due = false;
+        let number = self.barrier.next;
+        self.barrier.next += 1;
+        self.barrier.number = number;
+        self.barrier.flying = 0;
+        self.barrier.phase = Phase::Tables;
+        for slot in 0..self.logs.len() {
+            if self.wants_writing(slot) {
+                let seat = u32::try_from(slot).ok().and_then(|s| g.seat(s));
+                if let Some(seat) = seat {
+                    self.blocks[seat.block as usize].staged = true;
+                }
+            }
+        }
+        for index in 0..g.table_blocks {
+            if self.blocks[index as usize].staged {
+                self.stage_block(io, index, number);
+            }
+        }
+        self.chunks.ride(number);
+    }
+
+    /// Stage table block `index` as barrier `number` writes it: every
+    /// entry in it as it now stands.
+    fn stage_block<IO: Io>(&mut self, io: &mut IO, index: u32, number: u64) {
+        let g = self.config.geometry;
+        let Some((class, first, count)) = g.seats(index) else {
+            return;
+        };
+        let head = Head {
+            index,
+            copy: 1 - self.blocks[index as usize].newest,
+            class,
+            count,
+        };
+        let durable = self.config.sizes.durable_writes;
+        let (extent, at) = self.staged(index);
+        let out = &mut io.buf(extent.buf())[at as usize..(at + g.block) as usize];
+        start_block(out, number, &head);
+        for slot in first..first + count {
+            let Some(seat) = g.seat(slot) else {
+                continue;
+            };
+            let l = &mut self.logs[slot as usize];
+            if l.stage == Stage::Staged {
+                l.stage = Stage::Riding(number);
+                if l.change == Change::Add {
+                    l.born = number;
+                }
+            }
+            let mut entry = l.shown_entry();
+            if durable {
+                // Every entry write it covers was durable when it completed.
+                entry.flushed = entry.target;
+            }
+            let bytes = &mut out[seat.at as usize..(seat.at + seat.len) as usize];
+            put_entry(bytes, &entry);
+            for k in 0..entry.links {
+                let link = l.link(l.first_pos.wrapping_add(k));
+                let used = if k + 1 == entry.links { 0 } else { link.used };
+                put_link(bytes, k, Link { used, ..link });
+            }
+            l.ride = Some(Ride {
+                barrier: number,
+                target: l.landed,
+                changes: l.changes,
+                shown: entry.flushed.op,
+            });
+        }
+        seal_block(out);
+    }
+
+    /// Submit the staged blocks not yet submitted, and when every one has
+    /// completed, the sync.
+    fn table_writes<IO: Io>(&mut self, io: &mut IO, x: &mut Extents, pool: File) {
+        let g = self.config.geometry;
+        let mut waiting = false;
+        for index in 0..g.table_blocks {
+            let b = self.blocks[index as usize];
+            if !b.staged || b.sent {
+                continue;
+            }
+            let (extent, at) = self.staged(index);
+            let off = g.offset(g.table_at(1 - b.newest, index));
+            match self.files.write_at(io, x, pool, (extent, at, g.block), off) {
+                Ok(ticket) => {
+                    self.tag(ticket, Tag::Table { index });
+                    self.blocks[index as usize].sent = true;
+                    self.barrier.flying += 1;
+                    self.busy += 1;
+                }
+                // No room now: again on the next turn.
+                Err(FileError::Full) => waiting = true,
+                Err(e) => {
+                    self.poison(WalError::File(e));
+                    return;
+                }
+            }
+        }
+        if waiting || self.barrier.flying > 0 {
+            return;
+        }
+        if self.config.sizes.durable_writes {
+            self.cover_records();
+            self.barrier_done(io);
+            return;
+        }
+        match self.files.sync(io, pool, true) {
+            Ok(ticket) => {
+                self.tag(ticket, Tag::Sync);
+                self.busy += 1;
+                self.barrier.phase = Phase::Sync;
+                self.cover_records();
+            }
+            Err(FileError::Full) => {}
+            Err(e) => self.poison(WalError::File(e)),
+        }
+    }
+
+    /// The barrier's sync is asked for: it covers every record write that
+    /// has completed.
+    fn cover_records(&mut self) {
+        let number = self.barrier.number;
+        for l in &mut *self.logs {
+            if l.area.landed {
+                l.area.landed = false;
+                l.area.riding = Some(number);
+            }
+        }
+    }
+
+    /// A table block's write finished.
+    pub(crate) fn table_done(&mut self, result: Result<u64, FileError>) {
+        self.barrier.flying = self.barrier.flying.saturating_sub(1);
+        let whole = u64::from(self.config.geometry.block);
+        match result {
+            Ok(n) if n == whole => {}
+            Ok(_) => self.poison(WalError::Short),
+            Err(e) => self.poison(WalError::File(e)),
+        }
+    }
+
+    /// The barrier's sync finished.
+    pub(crate) fn sync_done<IO: Io>(&mut self, io: &mut IO, result: Result<u64, FileError>) {
+        match result {
+            Ok(_) => self.barrier_done(io),
+            Err(e) => self.poison(WalError::File(e)),
+        }
+    }
+
+    /// The barrier completed: everything it wrote and covered is durable.
+    fn barrier_done<IO: Io>(&mut self, io: &mut IO) {
+        let number = self.barrier.number;
+        self.barrier.phase = Phase::Idle;
+        for b in &mut *self.blocks {
+            if b.staged {
+                b.newest = 1 - b.newest;
+                b.staged = false;
+                b.sent = false;
+            }
+        }
+        for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
+            self.log_settled(io, slot, number);
+        }
+        let logs = &mut self.logs;
+        self.chunks.settle(number, |slot| {
+            let l = &mut logs[slot as usize];
+            l.owned = l.owned.saturating_sub(1);
+        });
+    }
+
+    /// What barrier `number` made durable of the log in `slot`.
+    fn log_settled<IO: Io>(&mut self, io: &mut IO, slot: u32, number: u64) {
+        let l = &mut self.logs[slot as usize];
+        let mut eventful = false;
+        if let Some(ride) = l.ride.take_if(|r| r.barrier == number) {
+            l.shown = ride.shown;
+            // A truncation, a reset or a removal that took effect since
+            // changed the log under the barrier: it raises nothing.
+            if ride.changes == l.changes && ride.target.op > l.flushed.op {
+                // A trim since may have moved the beginning up to it.
+                l.flushed = End {
+                    at: l.end_of(ride.target.op).at,
+                    ..ride.target
+                };
+                l.notes.flushed = Some(ride.target.op);
+                eventful = true;
+            }
+            if l.shown < l.flushed.op {
+                // The entry on disk shows less flushed than was reported:
+                // another barrier confirms it.
+                self.due = true;
+            }
+        }
+        let recorded = l.area.riding == Some(number);
+        if recorded {
+            l.area.riding = None;
+            l.area.writing = false;
+            l.notes.record_set = true;
+        }
+        let riding = l.stage == Stage::Riding(number);
+        if recorded {
+            self.record_kept(io, slot);
+        }
+        if riding {
+            self.change_done(slot);
+        }
+        if eventful || recorded || riding {
+            self.eventful(slot);
+        }
+    }
+
+    /// The change of the log in `slot` is in effect: its barrier
+    /// completed.
+    fn change_done(&mut self, slot: u32) {
+        let l = &mut self.logs[slot as usize];
+        let change = core::mem::replace(&mut l.change, Change::None);
+        l.stage = Stage::Idle;
+        l.notes.done = Some(change);
+        match change {
+            Change::Add => l.slot = Slot::Open,
+            Change::Remove => {
+                l.slot = Slot::Free;
+                l.generation = l.generation.wrapping_add(1);
+                l.identity = 0;
+                l.area.len = 0;
+            }
+            Change::None | Change::Trim | Change::Truncate { .. } | Change::Reset { .. } => {}
+        }
+    }
+}

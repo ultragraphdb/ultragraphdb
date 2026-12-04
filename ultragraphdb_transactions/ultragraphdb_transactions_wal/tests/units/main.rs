@@ -5,7 +5,9 @@
 
 //! Focused cases of the set's parts.
 
+mod change;
 mod create;
 mod format;
+mod log;
 mod plan;
 mod rig;

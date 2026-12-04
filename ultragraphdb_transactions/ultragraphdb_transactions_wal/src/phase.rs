@@ -55,3 +55,59 @@ impl Work {
         cursor: 0,
     };
 }
+
+/// Where a barrier is (contract C6).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Phase {
+    /// None in flight.
+    Idle,
+    /// Its table blocks are being written.
+    Tables,
+    /// Its sync is in flight.
+    Sync,
+}
+
+/// The barrier in flight, and the number of the next.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Barrier {
+    pub(crate) phase: Phase,
+    /// The number of the barrier in flight.
+    pub(crate) number: u64,
+    /// The number the next barrier takes.
+    pub(crate) next: u64,
+    /// Its table writes in flight.
+    pub(crate) flying: u32,
+}
+
+impl Barrier {
+    pub(crate) const IDLE: Barrier = Barrier {
+        phase: Phase::Idle,
+        number: 0,
+        next: 1,
+        flying: 0,
+    };
+}
+
+/// A block of the table.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct TableBlock {
+    /// The copy that holds its newest version.
+    pub(crate) newest: u32,
+    /// The barrier in flight writes it: staged, and not yet submitted.
+    pub(crate) staged: bool,
+    /// Its write was submitted by the barrier in flight.
+    pub(crate) sent: bool,
+}
+
+/// A read in flight.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Reading {
+    pub(crate) log: crate::Log,
+    pub(crate) op: u64,
+    /// Where the entry is read into.
+    pub(crate) extent: longshore_common::io::extents::Extent,
+    pub(crate) at: u32,
+    /// What the index held of the entry when the read was asked for.
+    pub(crate) size: u32,
+    pub(crate) sum: u128,
+}

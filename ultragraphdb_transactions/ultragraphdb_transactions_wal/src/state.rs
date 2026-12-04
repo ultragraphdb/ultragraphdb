@@ -1,0 +1,337 @@
+// Copyright 2026 Carver Automation Corporation.
+//
+// Licensed under the Apache License, Version 2.0 (the "License").
+// SPDX-License-Identifier: Apache-2.0
+
+//! A log in memory (contract C4, C9): its chain of chunks, the index of
+//! its entries, and its three ends: what is appended, what has landed and
+//! what is flushed. Places here count a chain's chunks from when the log
+//! was added, so trimming moves no entry of the index; an entry of the
+//! table counts them from the chain's first.
+
+use crate::entry::{End, Entry, Link, Place};
+use crate::geometry::Geometry;
+use crate::{Log, LogClass};
+
+/// No chunk.
+pub(crate) const NONE: u32 = u32::MAX;
+
+/// What a log slot is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Slot {
+    /// No log.
+    Free,
+    /// A log whose entry no barrier has written yet.
+    Adding,
+    /// A log.
+    Open,
+    /// A log held at opening, until its user resolves it.
+    Held,
+}
+
+/// The change of its table entry a log waits for, one at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Change {
+    None,
+    Add,
+    Trim,
+    Truncate { after: u64 },
+    Reset { after: u64, parent: u128 },
+    Remove,
+}
+
+/// How far a change is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Stage {
+    /// No change.
+    Idle,
+    /// The log's writes in flight are waited for.
+    Waiting,
+    /// In effect in memory; the next barrier writes it.
+    Staged,
+    /// Written by the barrier of this number, and in effect when it
+    /// completes.
+    Riding(u64),
+}
+
+/// An entry of the index: where it lies, how much, and its checksum.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Note {
+    pub(crate) at: Place,
+    pub(crate) blocks: u32,
+    pub(crate) size: u32,
+    pub(crate) sum: u128,
+    /// Whether its write has completed.
+    pub(crate) landed: bool,
+}
+
+/// What a barrier in flight took of a log.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Ride {
+    /// The barrier's number.
+    pub(crate) barrier: u64,
+    /// The target the log's entry was written with.
+    pub(crate) target: End,
+    /// The log's count of changes then: a truncation, a reset or a
+    /// removal since changed the log under the barrier.
+    pub(crate) changes: u32,
+    /// The `flushed` the entry was written with.
+    pub(crate) shown: u64,
+}
+
+/// What a log has to report, one of each kind (contract C12).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Notes {
+    pub(crate) landed: Option<u64>,
+    pub(crate) flushed: Option<u64>,
+    pub(crate) record_set: bool,
+    pub(crate) done: Option<Change>,
+    pub(crate) dropped: bool,
+    /// Whether the slot is in the queue of logs with something to report.
+    pub(crate) queued: bool,
+}
+
+/// A log's record in memory: which copy is written next and with what
+/// number, and how far a `set_record` is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) struct Area {
+    /// The highest number of a copy on disk.
+    pub(crate) seq: u64,
+    /// The copy that holds it.
+    pub(crate) copy: u32,
+    /// Bytes of the area.
+    pub(crate) len: u32,
+    /// A write of the record is in flight.
+    pub(crate) writing: bool,
+    /// The write completed, and no barrier's sync was asked for since.
+    pub(crate) landed: bool,
+    /// The barrier whose sync covers the write.
+    pub(crate) riding: Option<u64>,
+}
+
+/// A log.
+pub(crate) struct LogState {
+    pub(crate) slot: Slot,
+    pub(crate) generation: u32,
+    pub(crate) class: LogClass,
+    pub(crate) identity: u64,
+    pub(crate) born: u64,
+    pub(crate) begin_op: u64,
+    pub(crate) begin_parent: u128,
+    pub(crate) begin: Place,
+    /// The chain, a ring: the chunk at position `p` is at `p % quota`.
+    pub(crate) chain: Box<[Link]>,
+    /// The position of the chain's first chunk, and its chunks.
+    pub(crate) first_pos: u32,
+    pub(crate) links: u32,
+    /// Chunks counted in the quota: the chain's, and those dropped and not
+    /// yet free.
+    pub(crate) owned: u32,
+    /// The last entry appended, the target, and `flushed`.
+    pub(crate) last: End,
+    pub(crate) landed: End,
+    pub(crate) flushed: End,
+    /// The index, a ring: op `k` is at `k % entries`.
+    pub(crate) index: Box<[Note]>,
+    /// Entry writes in flight.
+    pub(crate) flying: u32,
+    pub(crate) change: Change,
+    pub(crate) stage: Stage,
+    pub(crate) changes: u32,
+    pub(crate) ride: Option<Ride>,
+    /// The `flushed` the log's entry on disk was last written with.
+    pub(crate) shown: u64,
+    pub(crate) area: Area,
+    pub(crate) notes: Notes,
+}
+
+impl LogState {
+    /// A free slot of `class`.
+    pub(crate) fn new(class: LogClass) -> LogState {
+        let chain = vec![Link::default(); class.chunks as usize].into_boxed_slice();
+        let index = vec![Note::default(); class.entries as usize].into_boxed_slice();
+        LogState::recycled(class, 0, chain, index)
+    }
+
+    /// A free slot of `class` that keeps the tables of the slot it was, so
+    /// that forgetting a set allocates nothing.
+    pub(crate) fn recycled(
+        class: LogClass,
+        generation: u32,
+        chain: Box<[Link]>,
+        index: Box<[Note]>,
+    ) -> LogState {
+        LogState {
+            slot: Slot::Free,
+            generation,
+            class,
+            identity: 0,
+            born: 0,
+            begin_op: 1,
+            begin_parent: 0,
+            begin: Place::default(),
+            chain,
+            first_pos: 0,
+            links: 0,
+            owned: 0,
+            last: End::default(),
+            landed: End::default(),
+            flushed: End::default(),
+            index,
+            flying: 0,
+            change: Change::None,
+            stage: Stage::Idle,
+            changes: 0,
+            ride: None,
+            shown: 0,
+            area: Area::default(),
+            notes: Notes::default(),
+        }
+    }
+
+    /// An empty log that continues after op `after`, whose `sum` is
+    /// `parent`: no entry, no chunk, every place nil.
+    pub(crate) fn empty_after(&mut self, after: u64, parent: u128) {
+        let nil = End {
+            op: after,
+            sum: parent,
+            at: Place::default(),
+        };
+        self.begin_op = after + 1;
+        self.begin_parent = parent;
+        self.begin = Place::default();
+        self.first_pos = self.first_pos.wrapping_add(self.links);
+        self.links = 0;
+        self.last = nil;
+        self.landed = nil;
+        self.flushed = nil;
+    }
+
+    /// The handle of the log in slot `slot`.
+    pub(crate) fn handle(&self, slot: u32) -> Log {
+        Log {
+            slot,
+            generation: self.generation,
+        }
+    }
+
+    fn ring(&self, pos: u32) -> usize {
+        pos as usize % self.chain.len().max(1)
+    }
+
+    /// The chunk at position `pos` of the chain.
+    pub(crate) fn link(&self, pos: u32) -> Link {
+        self.chain[self.ring(pos)]
+    }
+
+    /// Set the chunk at position `pos` of the chain.
+    pub(crate) fn set_link(&mut self, pos: u32, link: Link) {
+        let i = self.ring(pos);
+        self.chain[i] = link;
+    }
+
+    /// The position after the chain's last chunk.
+    pub(crate) fn next_pos(&self) -> u32 {
+        self.first_pos.wrapping_add(self.links)
+    }
+
+    /// The index's note of op `op`, which the log holds.
+    pub(crate) fn note(&self, op: u64) -> &Note {
+        &self.index[(op % self.index.len().max(1) as u64) as usize]
+    }
+
+    /// The index's note of op `op`, to change.
+    pub(crate) fn note_mut(&mut self, op: u64) -> &mut Note {
+        let i = (op % self.index.len().max(1) as u64) as usize;
+        &mut self.index[i]
+    }
+
+    /// Entries from the beginning to the last appended.
+    pub(crate) fn entries(&self) -> u64 {
+        self.last.op + 1 - self.begin_op
+    }
+
+    /// Whether the log holds op `op`.
+    pub(crate) fn holds(&self, op: u64) -> bool {
+        op >= self.begin_op && op <= self.last.op
+    }
+
+    /// Op `op` as an end: its `sum` and the place where it ends. The op
+    /// before the beginning ends where the beginning lies.
+    pub(crate) fn end_of(&self, op: u64) -> End {
+        if op < self.begin_op {
+            return End {
+                op,
+                sum: self.begin_parent,
+                at: self.begin,
+            };
+        }
+        let note = self.note(op);
+        End {
+            op,
+            sum: note.sum,
+            at: Place {
+                pos: note.at.pos,
+                off: note.at.off + note.blocks,
+            },
+        }
+    }
+
+    /// The first block in the pool of the place `at` of this log.
+    pub(crate) fn block_of(&self, g: &Geometry, at: Place) -> u64 {
+        g.chunk_at(self.link(at.pos).chunk) + u64::from(at.off)
+    }
+
+    /// Blocks along the log from `from` to `to`, dead space counted.
+    pub(crate) fn distance(&self, g: &Geometry, from: Place, to: Place) -> u64 {
+        let chunks = u64::from(to.pos.wrapping_sub(from.pos));
+        (chunks * u64::from(g.chunk_blocks) + u64::from(to.off)).saturating_sub(u64::from(from.off))
+    }
+
+    /// The log's entry in the table as it now stands, and its chain's
+    /// first position: an entry counts positions from there, and names the
+    /// chain up to the chunk its target ends in.
+    pub(crate) fn shown_entry(&self) -> Entry {
+        let live = matches!(self.slot, Slot::Adding | Slot::Open | Slot::Held);
+        if !live || (self.change == Change::Remove && self.stage != Stage::Waiting) {
+            return Entry::default();
+        }
+        let rel = |end: End| End {
+            at: Place {
+                pos: end.at.pos.wrapping_sub(self.first_pos),
+                off: end.at.off,
+            },
+            ..end
+        };
+        let none = self.landed.op < self.begin_op;
+        let nil = |end: End| End {
+            at: Place::default(),
+            ..end
+        };
+        Entry {
+            live: true,
+            identity: self.identity,
+            born: self.born,
+            begin_op: self.begin_op,
+            begin_parent: self.begin_parent,
+            begin_off: if none { 0 } else { self.begin.off },
+            flushed: if none {
+                nil(self.flushed)
+            } else {
+                rel(self.flushed)
+            },
+            target: if none {
+                nil(self.landed)
+            } else {
+                rel(self.landed)
+            },
+            links: if none {
+                0
+            } else {
+                self.landed.at.pos.wrapping_sub(self.first_pos) + 1
+            },
+            hold: 0,
+            hold_prefix: 0,
+        }
+    }
+}

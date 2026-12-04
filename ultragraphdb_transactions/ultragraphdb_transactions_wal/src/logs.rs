@@ -5,8 +5,10 @@
 
 //! The set of logs: its tables, how it is built, and what it reports.
 
-use crate::phase::Work;
-use crate::{ConfigError, Event, Format, WalConfig};
+use crate::chunks::Chunks;
+use crate::phase::{Barrier, Reading, TableBlock, Work};
+use crate::state::LogState;
+use crate::{ConfigError, Event, Format, Log, Refused, WalConfig};
 use core::marker::PhantomData;
 use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::Limits;
@@ -35,6 +37,16 @@ pub(crate) enum Tag {
     None,
     /// A step of creating or closing the pool.
     Pool,
+    /// The write of the entry with this op of the log in this slot.
+    Entry { slot: u32, op: u64 },
+    /// The write of this block of the table, by a barrier.
+    Table { index: u32 },
+    /// A barrier's sync.
+    Sync,
+    /// The write of the record of the log in this slot.
+    Record { slot: u32 },
+    /// The read in this slot of the reads' table.
+    Read { n: u32 },
 }
 
 /// A set of logs sharing one pool file.
@@ -59,9 +71,32 @@ pub struct Logs<F: Format> {
     pub(crate) scan: Box<[Extent]>,
     /// The buffers the set stages its own blocks in.
     pub(crate) staging: Box<[Extent]>,
-    /// Writes of the set in flight.
+    /// Writes of entries in flight, and of zeros while the pool is made.
     pub(crate) writes_flying: u32,
+    /// Operations of the pool in flight but its close: what a close waits
+    /// for.
+    pub(crate) busy: u32,
     pub(crate) work: Work,
+    /// The logs, by slot.
+    pub(crate) logs: Box<[LogState]>,
+    pub(crate) chunks: Chunks,
+    /// The table's blocks: which copy holds each one's newest version.
+    pub(crate) blocks: Box<[TableBlock]>,
+    pub(crate) barrier: Barrier,
+    /// Whether something waits for a barrier.
+    pub(crate) due: bool,
+    /// The slots of logs with something to report, in order.
+    pub(crate) eventful: VecDeque<u32>,
+    pub(crate) reads: Box<[Option<Reading>]>,
+    pub(crate) read_events: VecDeque<Event>,
+    /// Every log's record area, as its user was last told it is durable.
+    pub(crate) areas: Box<[u8]>,
+    /// Whether the set is poisoned, also once it is closing.
+    pub(crate) poisoned: bool,
+    /// Whether the pool's close was submitted.
+    pub(crate) closing_sent: bool,
+    /// Whether the set is being polled: a barrier starts only then.
+    pub(crate) polling: bool,
     pub(crate) format: PhantomData<F>,
 }
 
@@ -95,6 +130,14 @@ impl<F: Format> Logs<F> {
             staging.push(take()?);
         }
         let files = Files::new(config.files, limits);
+        let g = &config.geometry;
+        let mut logs = Vec::with_capacity(g.logs as usize);
+        for class in config.sizes.classes() {
+            for _ in 0..class.logs {
+                logs.push(LogState::new(*class));
+            }
+        }
+        let area = crate::geometry::record_area(block) as usize;
         let records = usize::try_from(config.files.tokens()).map_err(|_| ConfigError::Tokens)?;
         Ok(Logs {
             config,
@@ -110,7 +153,20 @@ impl<F: Format> Logs<F> {
             scan: scan.into_boxed_slice(),
             staging: staging.into_boxed_slice(),
             writes_flying: 0,
+            busy: 0,
             work: Work::IDLE,
+            logs: logs.into_boxed_slice(),
+            chunks: Chunks::new(g.chunks),
+            blocks: vec![TableBlock::default(); g.table_blocks as usize].into_boxed_slice(),
+            barrier: Barrier::IDLE,
+            due: false,
+            eventful: VecDeque::with_capacity(g.logs as usize),
+            reads: vec![None; reads].into_boxed_slice(),
+            read_events: VecDeque::with_capacity(reads),
+            areas: vec![0; area * g.logs as usize].into_boxed_slice(),
+            poisoned: false,
+            closing_sent: false,
+            polling: false,
             format: PhantomData,
         })
     }
@@ -120,16 +176,48 @@ impl<F: Format> Logs<F> {
         &self.config
     }
 
-    /// The next outcome, if any.
-    pub fn next_event(&mut self) -> Option<Event> {
-        self.set_events.pop_front()
+    /// The pool, if the set is ready to take a call.
+    pub(crate) fn ready(&self) -> Result<File, Refused> {
+        match self.state {
+            SetState::Ready => self.pool.ok_or(Refused::NotOpen),
+            SetState::Poisoned => Err(Refused::Poisoned),
+            SetState::Empty | SetState::Making | SetState::Closing => Err(Refused::NotOpen),
+        }
     }
 
-    /// Report an event of the set itself.
-    pub(crate) fn report(&mut self, event: Event) {
-        debug_assert!(self.set_events.len() < SET_EVENTS, "a set event too many");
-        if self.set_events.len() < SET_EVENTS {
-            self.set_events.push_back(event);
+    /// The slot of `log`, if the handle is not stale.
+    pub(crate) fn live(&self, log: Log) -> Result<u32, Refused> {
+        match self.logs.get(log.slot as usize) {
+            Some(l) if l.generation == log.generation && l.slot != crate::state::Slot::Free => {
+                Ok(log.slot)
+            }
+            Some(_) | None => Err(Refused::Stale),
         }
+    }
+
+    /// The record area of `log` as it was last reported durable; empty for
+    /// a log that has set none.
+    pub fn record(&self, log: Log) -> Result<&[u8], Refused> {
+        let slot = self.live(log)?;
+        let area = crate::geometry::record_area(self.config.geometry.block) as usize;
+        let at = slot as usize * area;
+        let len = self.logs[slot as usize].area.len as usize;
+        Ok(&self.areas[at..at + len])
+    }
+
+    /// The log's `flushed`: an op at or below which every entry is
+    /// durable.
+    pub fn flushed(&self, log: Log) -> Result<u64, Refused> {
+        Ok(self.logs[self.live(log)? as usize].flushed.op)
+    }
+
+    /// The last op appended to the log.
+    pub fn last(&self, log: Log) -> Result<u64, Refused> {
+        Ok(self.logs[self.live(log)? as usize].last.op)
+    }
+
+    /// The first op the log holds, or will.
+    pub fn beginning(&self, log: Log) -> Result<u64, Refused> {
+        Ok(self.logs[self.live(log)? as usize].begin_op)
     }
 }

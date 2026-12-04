@@ -33,9 +33,9 @@ pub enum Refused {
     /// staging block, or an operation of the same log still in flight or
     /// its event not yet taken.
     Busy,
-    /// The log is held: ops it had made durable are missing. Repair or
-    /// truncate it.
-    Missing,
+    /// The log is held: its table entry promises more than was found, or
+    /// could not be trusted. Repair, truncate, reset or remove it.
+    Held,
     /// The set, or the log, is not in a state that takes the call.
     NotOpen,
     /// The set is poisoned: close it and open it again.
@@ -96,6 +96,9 @@ pub enum WalError {
     Format,
     /// A read ended before the entry did.
     Short,
+    /// The entry's log dropped it while its read was in flight: a trim, a
+    /// truncation, a reset or a removal.
+    Gone,
     /// A file operation failed.
     File(FileError),
 }

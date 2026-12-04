@@ -8,8 +8,9 @@
 //! allows is submitted, so no work waits for a call that does not come.
 
 use crate::logs::{SetState, Tag};
-use crate::phase::Work;
-use crate::{Event, Format, Logs, Refused};
+use crate::phase::{Barrier, Phase, TableBlock, Work};
+use crate::state::{Change, LogState, Slot, Stage};
+use crate::{Event, Format, Logs, Refused, WalError};
 use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::{Completion, Io};
 use longshore_file::{Event as FileEvent, File, FileError, Ticket};
@@ -24,20 +25,29 @@ impl<F: Format> Logs<F> {
         true
     }
 
-    /// Submit what waited for room.
+    /// Submit what waited for room, and start a barrier if one is due.
+    /// The driver calls it after it has given the set a turn's
+    /// completions, so one barrier takes everything that turn landed:
+    /// started at the first completion, it would give each its own sync.
     pub fn poll<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) {
         self.files.poll(io, x);
+        self.polling = true;
         self.turn(io, x);
+        self.polling = false;
     }
 
-    /// Close the pool; `Closed` reports it.
+    /// Close the pool; `Closed` reports it. Every call after this one is
+    /// refused. The writes and reads in flight are waited for; then,
+    /// unless the set is poisoned, a barrier covers everything written and
+    /// completes every operation in flight, and a last one confirms every
+    /// log's entry.
     pub fn close<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) -> Result<(), Refused> {
         if !matches!(self.state, SetState::Ready | SetState::Poisoned) {
             return Err(Refused::NotOpen);
         }
-        let pool = self.pool.ok_or(Refused::NotOpen)?;
-        let ticket = self.files.close(io, pool).map_err(Refused::of)?;
-        self.tag(ticket, Tag::Pool);
+        if self.pool.is_none() {
+            return Err(Refused::NotOpen);
+        }
         self.state = SetState::Closing;
         self.turn(io, x);
         Ok(())
@@ -58,8 +68,24 @@ impl<F: Format> Logs<F> {
         self.dir = None;
         self.tags.fill(Tag::None);
         self.set_events.clear();
+        self.read_events.clear();
+        self.eventful.clear();
         self.writes_flying = 0;
+        self.busy = 0;
         self.work = Work::IDLE;
+        self.barrier = Barrier::IDLE;
+        self.due = false;
+        self.poisoned = false;
+        self.closing_sent = false;
+        self.polling = false;
+        self.chunks.clear();
+        self.blocks.fill(TableBlock::default());
+        self.reads.fill(None);
+        for l in &mut *self.logs {
+            let generation = l.generation.wrapping_add(1);
+            let (chain, index) = (core::mem::take(&mut l.chain), core::mem::take(&mut l.index));
+            *l = LogState::recycled(l.class, generation, chain, index);
+        }
     }
 
     /// Route what the file set finished, then do what can now be done.
@@ -72,13 +98,99 @@ impl<F: Format> Logs<F> {
             } = event;
             let i = ticket.index() as usize;
             let tag = core::mem::replace(&mut self.tags[i], Tag::None);
-            match tag {
-                Tag::None => {}
-                Tag::Pool => self.pool_done(io, file, result),
+            self.route(io, tag, file, result);
+        }
+        match self.state {
+            SetState::Making => self.make_step(io, x),
+            SetState::Ready => self.barrier_step(io, x),
+            SetState::Closing => self.close_step(io, x),
+            SetState::Empty | SetState::Poisoned => {}
+        }
+    }
+
+    /// What finished, to what it was for.
+    fn route<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        tag: Tag,
+        file: Option<File>,
+        result: Result<u64, FileError>,
+    ) {
+        if !matches!(tag, Tag::None | Tag::Pool) {
+            self.busy = self.busy.saturating_sub(1);
+        }
+        // What a poisoned set had in flight ends without effect, but for
+        // its reads.
+        let dead = self.poisoned && !matches!(tag, Tag::Pool | Tag::Read { .. });
+        if dead {
+            if matches!(tag, Tag::Entry { .. }) {
+                self.writes_flying = self.writes_flying.saturating_sub(1);
+            }
+            return;
+        }
+        match tag {
+            Tag::None => {}
+            Tag::Pool => self.pool_done(io, file, result),
+            Tag::Entry { slot, op } => self.entry_done(slot, op, result),
+            Tag::Table { .. } => self.table_done(result),
+            Tag::Sync => self.sync_done(io, result),
+            Tag::Record { slot } => self.record_done(slot, result),
+            Tag::Read { n } => self.read_done(io, n, result),
+        }
+    }
+
+    /// Closing: when nothing is in flight and no barrier is due, close the
+    /// pool.
+    fn close_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) {
+        self.barrier_step(io, x);
+        let settled = self.poisoned || (!self.due && self.barrier.phase == Phase::Idle);
+        if self.busy > 0 || !settled || self.closing_sent {
+            return;
+        }
+        let Some(pool) = self.pool else {
+            return;
+        };
+        match self.files.close(io, pool) {
+            Ok(ticket) => {
+                self.tag(ticket, Tag::Pool);
+                self.closing_sent = true;
+            }
+            Err(FileError::Full) => {}
+            Err(_) => {
+                self.forget();
+                self.report(Event::Closed);
             }
         }
-        if self.state == SetState::Making {
-            self.make_step(io, x);
+    }
+
+    /// A failure no barrier can pass (contract C11): nothing more is
+    /// reported flushed, every operation in flight is dropped, and only
+    /// `close` and reads are taken.
+    pub(crate) fn poison(&mut self, error: WalError) {
+        if self.poisoned {
+            return;
+        }
+        self.poisoned = true;
+        if self.state == SetState::Ready {
+            self.state = SetState::Poisoned;
+        }
+        self.barrier.phase = Phase::Idle;
+        self.due = false;
+        self.report(Event::Poisoned(error));
+        for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
+            let l = &mut self.logs[slot as usize];
+            let waiting = l.stage != Stage::Idle || l.area.writing || l.last.op > l.flushed.op;
+            if l.slot == Slot::Free || !waiting {
+                continue;
+            }
+            l.change = Change::None;
+            l.stage = Stage::Idle;
+            l.ride = None;
+            l.area.writing = false;
+            l.area.landed = false;
+            l.area.riding = None;
+            l.notes.dropped = true;
+            self.eventful(slot);
         }
     }
 

@@ -20,6 +20,10 @@
     reason = "the set's operations, which use these, are added by task groups 2 and 3 of add-wal"
 )]
 
+mod append;
+mod area;
+mod barrier;
+mod chunks;
 mod config;
 mod disk;
 mod entry;
@@ -30,12 +34,15 @@ mod geometry;
 mod handle;
 mod logs;
 mod make;
+mod ops;
 mod phase;
 #[doc(hidden)]
 pub mod raw;
+mod read;
 mod record;
 mod route;
 mod sizes;
+mod state;
 mod table;
 
 pub use config::{ConfigError, WalConfig};

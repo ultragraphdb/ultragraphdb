@@ -17,13 +17,13 @@ change.
 - [ ] 1.5 Review of group 1
 
 ## 2. Writing
-- [ ] 2.1 Creating a pool: the file reserved and written through, its header, both copies of every table block and record, syncs of file and directory; adding a log to a slot
-- [ ] 2.2 Chunks: chains with `used`, quotas, the free list, `Full`; a dropped chunk free only when its barrier has completed
-- [ ] 2.3 `append` and `append_sealed`: sealing, the chain check, block layout, a chunk's end and its dead space
-- [ ] 2.4 Flushing: the barrier as the set's only sync, the table blocks that changed and then the sync, entries with `flushed`, target, checksums and places, durable writes, `flushed` over out-of-order completions, a log changed under a barrier, confirming, the window, `Landed`
-- [ ] 2.5 Records: two copies, the copy written, `born`, durable by the barrier, `set_record`
-- [ ] 2.6 `read` with verification; each log's index
-- [ ] 2.7 Failures: poisoning the set, `WalError`
+- [x] 2.1 (`make.rs`, `ops.rs` `add`; `wal_units` `create::*`, `change::a_log_is_removed_and_its_slot_and_identity_taken_again`) Creating a pool: the file reserved and written through, its header, both copies of every table block and record, syncs of file and directory; adding a log to a slot
+- [x] 2.2 (`chunks.rs`, `state.rs`; `log::a_log_at_its_quota_is_full_until_it_trims`) Chunks: chains with `used`, quotas, the free list, `Full`; a dropped chunk free only when its barrier has completed
+- [x] 2.3 (`append.rs`; `log::entries_are_appended_in_a_chain_*`, `a_sealed_entry_is_taken_only_in_the_chain`, `spans_that_are_no_entry_are_refused`) `append` and `append_sealed`: sealing, the chain check, block layout, a chunk's end and its dead space
+- [x] 2.4 (`barrier.rs`; barriers start in `poll`, so one takes a turn's completions; `log::one_sync_covers_every_log`, `an_append_is_refused_beyond_the_window_*`, `change::a_barrier_raises_nothing_for_a_log_truncated_under_it`; durable writes are built and not yet tested) Flushing: the barrier as the set's only sync, the table blocks that changed and then the sync, entries with `flushed`, target, checksums and places, durable writes, `flushed` over out-of-order completions, a log changed under a barrier, confirming, the window, `Landed`
+- [x] 2.5 (`area.rs`; `change::a_record_is_durable_by_a_barrier_and_reads_back`) Records: two copies, the copy written, `born`, durable by the barrier, `set_record`
+- [x] 2.6 (`read.rs`; `change::an_entry_reads_back_verified_and_a_flipped_bit_is_reported`) `read` with verification; each log's index
+- [x] 2.7 (`route.rs` `poison`, `close`; `change::a_failed_sync_poisons_every_log`, `a_close_completes_what_is_in_flight_and_then_reports`) Failures: poisoning the set, `WalError`
 - [ ] 2.8 Review of group 2
 
 ## 3. Opening, truncating, trimming
@@ -31,7 +31,7 @@ change.
 - [ ] 3.1b The walks side by side, as many as reads are planned, each in its own scan buffer
 - [ ] 3.2 `repair` at the place the table names, refused when it cannot be the lost entry, the walk going on from it, the hold ending at the target; a held log's table entry not written
 - [ ] 3.3 `Policy::Alone`
-- [ ] 3.4 `truncate`: appends refused, writes in flight waited for, the entry's ends lowered, chunks dropped, appends again at the new end once its barrier has completed
+- [x] 3.4 (`ops.rs`; `change::a_truncated_log_ends_there_*`, `a_truncation_waits_for_the_logs_writes_in_flight`; across a restart with task 3.1) `truncate`: appends refused, writes in flight waited for, the entry's ends lowered, chunks dropped, appends again at the new end once its barrier has completed
 - [ ] 3.5 `trim` with the beginning's place, and chunks back to the pool; `reset` after an op the log never held; a record copy that does not verify reported
 - [ ] 3.5b `remove`: the entry holding no log, chunks freed, the slot added to again with a `born` of its own; an identity refused twice; `close` with work in flight
 - [ ] 3.6 Review of group 3
