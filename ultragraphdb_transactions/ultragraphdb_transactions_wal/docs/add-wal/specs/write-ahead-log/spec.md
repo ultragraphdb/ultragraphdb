@@ -199,7 +199,10 @@ unasked. A repair SHALL write a sealed copy of the first missing entry
 at its place, refused if it cannot be the entry the table names, and the
 walk SHALL go on from it, writing again what it takes above `flushed`;
 a repair of an open log SHALL replace an entry the log holds by the same
-entry, in place.
+entry, in place, after the log's table entry has been marked for it, so
+that an opening after a failed sync writes the entry again. Opening
+SHALL confirm in the table what it reports flushed, and SHALL clear the
+mark of a log held only for missing or unjudged ops that it finds whole.
 
 #### Scenario: Power loss after a reported flush
 - **WHEN** power is lost after `flushed` reached op 40 and the set is reopened, the disk having lost nothing it held

@@ -97,7 +97,8 @@ truncation), so no work waits for a call that does not come.
 **What the set needs of the layer below**, beyond what `docs/file.md`
 promises, and as the simulated disk gives it:
 - after a process's exit, bytes of a write that completed stay readable,
-  durable or not;
+  durable or not, and no write of the dead process lands after the pool
+  is opened again;
 - bytes written after a failed sync, and covered by a later sync of the
   file that succeeds, are durable. Where a kernel or a drive does not
   give that, a pool poisoned by a failed sync is not reopened but made
@@ -210,9 +211,10 @@ the two header copies written, and the file synced again; then its
 directory is opened, synced and closed. So a header that verifies is
 never on disk before the zeros, the table and the records under it are
 durable, and every copy of every table block and record verifies from
-then on: one that does not has been damaged. A crash before the end
-leaves a file without a valid header, which `open` refuses as not a pool,
-and which its user removes before creating again.
+then on: one that does not has been damaged. A crash before the header
+is durable leaves a file without a valid header, which `open` refuses as
+not a pool, and which its user removes before creating again; one after
+it leaves a pool, whether or not `Ready` was reported.
 
 **A log's chain** is the list of chunks in its table entry, in order, and
 nothing else: the first holds the log's beginning, the last its end. A
@@ -233,8 +235,8 @@ chunk. A table entry's chain ends with the chunk `t` ends in, even when
 the log has since taken another in memory; an entry whose `t` is the op
 before its beginning names no chunk.
 
-**A chunk is free** when no log's chain holds it, in memory or in the
-newest table on disk. A chunk a log drops (by a trim, a truncation, a
+**A chunk is free** when no log's chain holds it in memory and no entry
+of the newest table on disk names it. A chunk a log drops (by a trim, a truncation, a
 reset or its removal) stays the log's, counted in its quota, until the
 barrier that wrote the entry without it has completed; only then can any
 log take it. So no log ever writes into a chunk that a table on disk
@@ -282,10 +284,10 @@ poisoned first: a write in flight may still read the page.
 - **With durable writes** (`O_DSYNC`) the barrier is the table blocks'
   writes alone, and an entry is written with `flushed` equal to its
   target: every entry write it covers was durable when it completed.
-- **A log changed under a barrier.** A truncation or a reset that takes
-  effect in memory after a barrier took the log's target and before that
-  barrier completes, whenever it was accepted, changed the log under
-  it. When that barrier completes it raises nothing for that log; the
+- **A log changed under a barrier.** A truncation, a reset or a removal
+  that takes effect in memory after a barrier took the log's target and
+  before that barrier completes, whenever it was accepted, changed the
+  log under it. When that barrier completes it raises nothing for that log; the
   next barrier writes the log as it now is.
 - So one barrier makes every log of the set durable, no two syncs of the
   pool are ever in flight, and every `flushed` an entry of the table
@@ -300,8 +302,11 @@ poisoned first: a write in flight may still read the page.
   raised a log's `flushed` makes another due at once, which writes such
   an entry again with its `flushed` as it then is. Under load that is
   the next batch's barrier and costs nothing; a set that falls idle
-  runs one barrier more. Until it completes a restart treats the
-  entries between as it treats any last barrier's (C7).
+  runs one barrier more, and opening's barrier does the same for every
+  log it opens (C7). Until it completes a restart treats the entries
+  between as it treats any last barrier's (C7). Every barrier takes the
+  next number, whether or not it writes a block of the table; the first
+  is 1.
 - **The window.** The distance (C4) from the end of a log's `flushed`
   entry to the end of its last appended entry never exceeds its window: an
   append that would exceed it is refused with `Window`. The plan's lower
@@ -362,23 +367,37 @@ Then, for each log:
   and is free: it holds no log, takes `add`, and the chunks its log
   owned are free.
 
-**A chunk named twice.** A chunk that two entries name belongs to the
-log whose table block verified in both copies and whose entry bears no
-hold mark; the other log is already held. If that is true of both, or of
-neither, the drive lost a table block it reported written, both logs are
-held, reported with `table: Conflict`, and the chunk is no one's until
-both are resolved. Two logs found with one identity are held the same
-way. A held log's chain is cut before the first chunk that is not its
-own: the walk ends there, a repair there is refused with `Chain`, and
-when the log drops its chunks that one and those after it are not freed
-by it.
+**A chunk named twice.** A log's claim to its chunks is in doubt when its
+table block was read from one copy, or its entry is marked as held for
+its table block or for a chunk named twice; a mark for missing or
+unjudged ops puts nothing in doubt. A chunk that two entries name
+belongs to the log whose claim is not in doubt. If neither is, or both
+are, the drive lost a table block it reported written: both logs are
+held, reported with `table: Conflict`, and the chunk is no one's. Two
+logs found with one identity are held the same way. A held log's chain
+is cut, in memory, before the first chunk that is not its own: the walk
+ends there and a repair there is refused with `Chain`. The chunks from
+the cut on that no other log owns are kept, neither the log's nor free,
+while an entry on disk names them (C4): they are free when the logs
+that name them have been resolved and those barriers have completed. A
+cut stands until the set is opened again.
 
-**A hold is marked.** Before a held log is reported, a barrier writes
-its entry with a hold mark: why it is held, and the prefix found. The
-entry is otherwise as it was read. So a hold does not rest on what a
-later barrier, writing the same block for another log, may put right,
-and every later opening holds the log whose entry bears the mark,
-whatever else it finds. Only its user's resolving it clears the mark.
+**A hold is marked.** Before a held log is reported, opening's barrier
+writes its entry with a mark: the reasons it is held, as a set, and the
+prefix found. The entry is otherwise as it was read. So a hold does not
+rest on what a later barrier, writing the same block for another log,
+may put right. An opening that finds a mark adds the reasons it finds
+itself and keeps the lower prefix. A log marked for its table block or
+for a chunk named twice is held by every later opening, whatever else
+it finds, until its user truncates, resets or removes it. A log marked
+only for missing or unjudged ops, and found whole to `t`, is whole: its
+repairs were finished, or the first reading was at fault. Opening
+writes again what it took above the mark's prefix and clears the mark,
+and the log is open. The same barrier writes the entry of every log
+that opens with `F` below `t`, so that what the report calls flushed is
+confirmed (C6). The marking barrier writes over the copy of a block
+that did not verify; if that copy was the newest and only misread, the
+block is from then on the version before it.
 
 The set's barrier numbers go on above the highest found in any table
 block or record.
@@ -390,8 +409,8 @@ report survive every barrier and every restart until its user resolves
 it:
 
 - `repair(log, entry)` takes a sealed entry with op `P + 1`, the last
-  `sum` as its parent and the log's identity, and writes it where C4
-  places it. It is refused with `Chain` if it cannot be the entry the
+  `sum` as its parent and the log's identity, both of its checksums
+  verified, and writes it where C4 places it. It is refused with `Chain` if it cannot be the entry the
   table names: if it would end beyond its chunk's `used` or beyond `t`'s
   place, or has op `F` or `t` and not that op's `sum` and place. Once
   its write has completed, the walk goes on from it as opening's does,
@@ -430,9 +449,17 @@ the peer's; its user then truncates lower.
 
 **A corrupt entry of an open log.** `read` reports it as `Corrupt { op }`
 (C9). `repair(log, entry)` on an open log takes a sealed entry for an op
-the index holds, with the `sum` and the length the index holds for it,
-and writes it in place; `Repaired` reports it once a barrier covers it.
-Anything else is refused with `Chain`.
+the index holds, with the `sum` and the length the index holds for it
+and both checksums verified; anything else is refused with `Chain`. One
+is in flight for a log at a time, and the log takes appends, reads and
+`set_record` meanwhile. Its write may be left readable and not durable
+by a sync that fails, below `F`, where opening writes nothing again. So
+first a barrier writes the log's entry with the mark `repairing`, its
+prefix the op before; then the entry is written in place; then a
+barrier covers it, and `Repaired` reports it; and the barrier after
+that writes the entry without the mark. An opening that finds the mark
+writes again what it takes above its prefix, as for any mark, and
+clears it; `repairing` holds no log.
 
 **What opening makes durable before it reports.** A restart cannot tell
 whether what it reads is durable: after a process's exit, or after a
@@ -463,12 +490,11 @@ whichever durability mode wrote it.
   with the higher barrier number. A table block is written by a barrier,
   and by opening when it writes again what it read, and by nothing else.
 - **A log's entry** is 128 bytes and 8 for every chunk of its class's
-  quota: whether the slot holds a log; its identity; the barrier number
-  at which it was added (`born`); the beginning (its op, the parent of
+  quota: whether the slot holds a log; its identity; the number of the
+  barrier that added it (`born`); the beginning (its op, the parent of
   its first entry, its place); `F` and `t`, each an op, a `sum` and a
-  place; a hold mark (none, or why the log is held, with the prefix
-  found when it was marked); the count of chunks in its chain; and for
-  each its number in the pool and its `used` blocks.
+  place; a mark; the count of chunks in its chain; and for each its
+  number in the pool and its `used` blocks. *Layouts* gives the bytes.
 - **A block is replaced whole.** A write of one block is taken to be
   atomic under a power loss, as NVMe promises for a logical block. Safety
   does not rest on it: a block torn within itself fails its checksum,
@@ -484,8 +510,9 @@ whichever durability mode wrote it.
   an entry or a file of its user's) and a CRC-64/NVME. `set_record`
   writes the copy that does not hold the higher number, whatever log
   wrote it (copy 1 when the numbers are equal, or copy 0 when only copy
-  1 verifies), numbered one higher than the highest, and its operation
-  completes only once a barrier has covered it (C6). Reading takes the copy that verifies with the higher number and
+  1 verifies or neither does), numbered one higher than the highest
+  that verifies, or 1, and its operation completes only once a barrier
+  has covered it (C6). Reading takes the copy that verifies with the higher number and
   the log's `born`; a record of another `born` is an earlier log's, and
   the area is empty. One `set_record` is in flight for a log at a time;
   another is refused with `Busy`.
@@ -495,6 +522,78 @@ whichever durability mode wrote it.
   not hold the log; what it means is its user's to say.
 - The record takes no part in where a log begins or ends, so no order
   between a record and the table has to be kept.
+
+### Layouts
+Everything is little-endian; bytes not named are zero; a block's last
+eight bytes are the CRC-64/NVME of all before them. A place is a
+position in the chain and a block of that chunk, each 32 bits; an entry
+that ends at its chunk's end has the chunk's blocks as its block.
+
+**The pool's header**, one block:
+
+| Offset | Width | Field |
+|---|---|---|
+| 0 | 8 | magic `LSWALPL3` |
+| 8 | 4 | version, 1 |
+| 12 | 4 | bytes of a block |
+| 16 | 8 | the format's tag |
+| 24 | 4 | blocks of a chunk |
+| 28 | 4 | chunks |
+| 32 | 4 | classes |
+| 40 | 24 a class | logs (4), `entry_max` (4), window bytes (8), chunk quota (4), entries quota (4) |
+
+**A table block.** Log slots are numbered through the classes in their
+order; each class's slots fill table blocks of its own, as many entries
+to a block as fit in its bytes less 40, in slot order.
+
+| Offset | Width | Field |
+|---|---|---|
+| 0 | 8 | magic `LSWALTB3` |
+| 8 | 8 | the number of the barrier that wrote it; 0 as creating leaves it |
+| 16 | 4 | the block's index in the table |
+| 20 | 4 | its copy, 0 or 1 |
+| 24 | 4 | the class of its entries |
+| 28 | 4 | its entries |
+| 32 | – | the entries |
+
+**A log's entry.** A slot that holds no log is all zero.
+
+| Offset | Width | Field |
+|---|---|---|
+| 0 | 4 | 1 if the slot holds a log |
+| 4 | 4 | chunks in the chain |
+| 8 | 8 | identity |
+| 16 | 8 | `born` |
+| 24 | 8 | the beginning's op, at least 1 |
+| 32 | 16 | the parent of the first entry |
+| 48 | 8 | `F`'s op |
+| 56 | 16 | `F`'s `sum` |
+| 72 | 8 | `t`'s op |
+| 80 | 16 | `t`'s `sum` |
+| 96 | 4 | the beginning's block, in the chain's first chunk |
+| 100 | 8 | `F`'s place |
+| 108 | 8 | `t`'s place, in the chain's last chunk |
+| 116 | 4 | the mark: 1 ops missing or unjudged, 2 the table block, 4 a chunk or an identity named twice, 8 repairing, added together; 0 for none |
+| 120 | 8 | the mark's prefix; 0 without a mark |
+| 128 | 8 a chunk | its number in the pool (4) and its `used` blocks (4); 0 for the last |
+
+With `F` at the op before the beginning, `F`'s `sum` is the parent of the
+first entry and its place the beginning's. An entry whose chain is empty
+has every place zero. An entry that breaks one of these, or holds a
+chunk, a place or a count outside the plan's, makes its block one that
+does not verify (C7).
+
+**A record**, one block:
+
+| Offset | Width | Field |
+|---|---|---|
+| 0 | 8 | magic `LSWALRC3` |
+| 8 | 8 | its number; 0 as creating leaves it |
+| 16 | 4 | the slot |
+| 20 | 4 | the copy, 0 or 1 |
+| 24 | 8 | the `born` of the log it belongs to; 0 as creating leaves it, which is no log's |
+| 32 | 4 | bytes of the area |
+| 40 | – | the area |
 
 ### C9 Reading and the index
 Each log keeps, in memory planned at build, its chain of chunks and the
@@ -594,9 +693,10 @@ has).
   names the range that was unjudged. That is the one case in which the
   set lowers a log's end unasked, and it can cut entries the log had
   reported flushed, if the disk damaged them before a barrier confirmed
-  them (C6). A log with ops missing, or held for its table block, is
-  reported with `WalError::Corrupt { op }`, `op` the first after its
-  prefix, and stays held, for its user to truncate knowingly, since
+  them (C6). A log held for any other reason (ops missing, its table
+  block, a chunk or an identity named twice) is reported with
+  `WalError::Corrupt { op }`, `op` the first after its prefix, and stays
+  held, for its user to truncate knowingly, since
   there is no copy to repair it from.
 - The policy is the set's. A set that holds replicated logs and lone ones
   opens with `Policy::Report`, and its user truncates a lone log at its
@@ -628,8 +728,8 @@ Empty, reporting nothing, releasing every hold, allocating nothing.
 | Held | reads, `set_record`, `repair`, `truncate`, `reset`, `remove` | a repair whose prefix reaches `t` (and the table block read from two copies), a truncation or a reset → Open; a removal → Free |
 
 With an operation in flight (`trim`, `truncate`, `reset`, `repair`) a
-log takes reads and `set_record`, and appends too during a `trim`;
-every other call is `Busy`. With a `remove` in flight it takes reads
+log takes reads and `set_record`, and appends too during a `trim` or
+the repair of an open log; every other call is `Busy`. With a `remove` in flight it takes reads
 alone.
 
 **A chunk**
@@ -638,6 +738,7 @@ alone.
 |---|---|
 | Free | taken by a log's append → Owned |
 | Owned | dropped by its log (a trim, a truncation, a reset, a removal) → Dropped |
+| Kept: cut from a held log's chain, and no other log's | the logs whose entries name it resolved, and those barriers completed → Free |
 | Dropped: still its log's on disk, and in its quota | the barrier that wrote the entry without it completes → Free |
 
 **An entry of the index**
@@ -745,13 +846,13 @@ rules that kept them in step, are gone.
 | Finding of the second review (0.3) | Met by |
 |---|---|
 | A reused chunk could chain truncated entries back: entries carry no epoch, and a chunk's header and its entry settle separately | Chunks have no headers and logs no epochs. A restart reads only what the table names, to `t`, and takes it only if it arrives at `t`'s `sum` (C7, *Why it holds* 1) |
-| The table and the record's floor claimed `flushed` before it was durable (reset, opening, truncation) | No floor. An entry's `flushed` is always one a completed barrier made durable, or lower (C6); opening writes no new `flushed` at all, except the policy's truncation (C7, C13) |
+| The table and the record's floor claimed `flushed` before it was durable (reset, opening, truncation) | No floor. An entry's `flushed` is always one a completed barrier made durable, or lower (C6); opening writes a `flushed` only after it has written again and synced what it covers (C7, C13) |
 | The window refused every append after a cut, since the dead space of the cut chunk was counted | A truncation leaves the log at the place where it now ends; nothing is dead but a chunk's end (C10) |
 | A barrier in flight at a truncation raised `flushed` back over the cut | A barrier raises nothing for a log changed under it (C6) |
 | A cut where no chunk exists was undefined | A log that holds no entry owns no chunk; a place is a position in the chain (C4, C10) |
 | One lost chunk header put truncated entries in place of flushed ones, silently | No chunk headers. The chain is in the entry of the table; a table block that does not verify holds its logs (C7, C8) |
 | The write-back covered entries only, not chunk headers and records | Everything a report rests on and no table shows flushed is written again: entries above `F`, table blocks, records (C7) |
-| Opening erased the evidence of an unjudged tail before its report was read | A held log's entry is not written until its user resolves the hold; only `Policy::Alone` truncates, as its stated meaning (C7, C13) |
+| Opening erased the evidence of an unjudged tail before its report was read | A held log's entry is changed in nothing but its mark until its user resolves the hold; only `Policy::Alone` truncates, as its stated meaning (C7, C13) |
 | A stale record was detected in one case of four | The record is the user's area alone; every copy that does not verify is reported (C8) |
 | Operations in flight at `close` | C12 |
 | How a hold ends | C7: a repair that reaches `t`, a truncation, a reset, a removal |
@@ -771,7 +872,7 @@ The first review's findings stand met, most of them more simply:
 | Chunks past the prefix counted as live | A chunk is a log's only if its entry names it (C4) |
 | The state after opening was unstated; entries read after a process's exit are not durable | Opening writes again and syncs before it reports (C7) |
 | After a failed sync, bytes are readable that no sync makes durable | The same (C7, C11) |
-| A hold did not survive the next barrier | A held log's entry is not written (C7, C8) |
+| A hold did not survive the next barrier | A hold is marked in the log's entry (C7, C8) |
 | The older record copy kept a truncation's mark | A truncation writes no record (C10) |
 | The tail was judged clean on a stale table | An entry holds `flushed` and target; a block read from one copy holds its logs (C7, C8) |
 | A crash while creating could keep the header and lose the zeros | The fill is synced before the header is written (C4) |
@@ -808,6 +909,17 @@ edges:
 | A corrupt entry of an open log could be repaired only by reopening the set | `repair` on an open log, in place (C7) |
 | `Flushed` for each rise against one event a kind; `Dropped` against "poisoned"; a repair taking a chunk; what a stale table block brings back | C6; the spec; the chunk table; *What is not detected* |
 
+The reviewer then checked these corrections (task 0.5): no fault without
+a fault of the disk remained, and four narrow ones did, met as follows.
+
+| Finding of the re-check (0.5) | Met by |
+|---|---|
+| A repair of an open log was trusted as durable after a failed sync | The mark `repairing`, written before the repair and cleared a barrier after it was covered (C7) |
+| Who owns a chunk named twice went by whether a mark was there, not why | A claim is in doubt for the table block or a chunk named twice, not for missing ops (C7) |
+| Opening left the logs it opened unconfirmed | Opening's barrier writes their entries (C7) |
+| A marked log found whole had no way out | Opening clears a mark for missing or unjudged ops on a log whole to `t` (C7, W12) |
+| No byte layouts; the mark's encoding; starting values; chunks after a cut; `remove` under a barrier; a repair's own checksums; W6 | *Layouts*; C4, C6, C7 |
+
 Task 0.1's own changes stand: appends are refused, not queued; the format
 feeds a body in pieces and its checksums are `u128`; a log's identity is
 always given; an entries quota a class; a lower bound on the window; an
@@ -841,8 +953,8 @@ entry write that fails poisons the set; `reset` only forward.
 - **W6** No append or repair writes into a chunk that another log's entry
   names, in memory or on disk, nor over an entry between its own log's
   beginning and its end in memory, nor over one that its entry of the
-  table on disk names at or below `t`, except a repair of a held log
-  above its prefix.
+  table on disk names at or below `t`, except a repair: of a held log
+  above its prefix, or of an open log's entry by the same entry.
 - **W7** Every accepted operation reports exactly once; every refusal is
   typed and leaks no hold.
 - **W8** A poisoned set reports nothing flushed after the failure.
@@ -860,8 +972,9 @@ entry write that fails poisons the set; `reset` only forward.
   or its chain.
 - **W12** A hold ends only by its user: across any barriers, restarts,
   power losses and failed syncs a log once reported held is reported
-  held again, for the same reason, until it is repaired to its target,
-  truncated, reset or removed.
+  held again, for the reasons it was and any found since, until it is
+  truncated, reset or removed, or, held only for missing or unjudged
+  ops, is whole to its target.
 
 ## Corrections to the note
 - *On disk*: a pool of chunks in one file per set, not segment files per

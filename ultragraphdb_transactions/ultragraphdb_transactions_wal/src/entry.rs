@@ -58,8 +58,8 @@ pub(crate) struct Entry {
     pub(crate) target: End,
     /// Chunks in the chain.
     pub(crate) links: u32,
-    /// Why the log is held, as [`HOLD_SHORT`], [`HOLD_TABLE`] and
-    /// [`HOLD_CHUNK`] together; 0 when it is not.
+    /// The mark: why the log is held, as [`HOLD_SHORT`], [`HOLD_TABLE`]
+    /// and [`HOLD_CHUNK`] together, and [`REPAIRING`]; 0 for none.
     pub(crate) hold: u32,
     /// The prefix found when the hold was marked: what a later opening
     /// takes above it was repaired, and is written again.
@@ -72,7 +72,10 @@ pub(crate) const HOLD_SHORT: u32 = 1;
 pub(crate) const HOLD_TABLE: u32 = 2;
 /// Held: the log names a chunk, or has an identity, that another log has.
 pub(crate) const HOLD_CHUNK: u32 = 4;
-const HOLDS: u32 = HOLD_SHORT | HOLD_TABLE | HOLD_CHUNK;
+/// Not a hold: an entry of the open log is being repaired in place, and
+/// an opening writes again what it takes above the mark's prefix.
+pub(crate) const REPAIRING: u32 = 8;
+const HOLDS: u32 = HOLD_SHORT | HOLD_TABLE | HOLD_CHUNK | REPAIRING;
 
 /// What an entry's numbers must stay within.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

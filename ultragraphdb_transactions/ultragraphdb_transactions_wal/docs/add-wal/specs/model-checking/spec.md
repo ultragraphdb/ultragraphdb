@@ -16,8 +16,9 @@ barrier made durable; a sync submitted before its barrier's table writes
 completed; a barrier raising `flushed` of a log truncated under it; a
 restart reading beyond the target; the entries between `flushed` and the
 target taken without arriving at the target's checksum; a log with ops
-missing opened without being held; a held log's table entry written by a
-barrier; an opening that reports before it has written again and synced;
+missing opened without being held; a held log's table entry changed by a
+barrier in anything but its mark; a repair of an open log written before
+its mark is durable; an opening that reports before it has written again and synced;
 a truncation that takes effect with a write of the log in flight;
 appends taken again before a truncation's barrier completed; a dropped
 chunk taken before its barrier completed; a table block or a record copy

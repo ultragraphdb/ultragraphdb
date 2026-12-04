@@ -160,7 +160,7 @@ fn extent(tc: &TestCase) -> (raw::EntryFields, Vec<(u32, u32)>, raw::EntryBounds
 /// Mark the extent `f` as held, or not: any of the three reasons, with a
 /// prefix from the op before its beginning to its target.
 fn mark(tc: &TestCase, f: &mut raw::EntryFields) {
-    let hold = between(tc, 0, 7);
+    let hold = between(tc, 0, 15);
     if hold == 0 {
         return;
     }
@@ -254,7 +254,7 @@ fn an_entry_out_of_its_bounds_is_not_taken(tc: TestCase) {
             f[7] = f[11];
             f[8] = f[12];
         }
-        Out::AHoldOfNoKind => f[13] = 8,
+        Out::AHoldOfNoKind => f[13] = 16,
         Out::AHoldsPrefixBeyondTheTarget => {
             f[13] = 1;
             f[14] = f[9] + 1;
