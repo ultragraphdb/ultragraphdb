@@ -270,9 +270,15 @@ impl<F: Format> Logs<F> {
             return;
         };
         let b = &mut self.blocks[index as usize];
+        // A deliberate bug the explorations must find: the copy of a table
+        // block chosen by the lower number.
+        let higher = if cfg!(longshore_mutant = "wal_copy_by_lower_number") {
+            number < b.number
+        } else {
+            number > b.number
+        };
         // Of two with one number, as creating leaves them, copy 0.
-        let newer =
-            !b.valid[1 - copy as usize] || number > b.number || (number == b.number && copy == 0);
+        let newer = !b.valid[1 - copy as usize] || higher || (number == b.number && copy == 0);
         b.valid[copy as usize] = true;
         if !newer {
             return;

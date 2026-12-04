@@ -19,6 +19,15 @@ use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
 use longshore_file::{File, FileError};
 
+/// Whether the walk goes on beyond its log's target: never, but for a
+/// deliberate bug the explorations must find (`wal_walk_past_target`).
+fn beyond(links: u32, walk: &Walk, g: &crate::geometry::Geometry) -> bool {
+    cfg!(longshore_mutant = "wal_walk_past_target")
+        && links > 0
+        && !walk.again
+        && walk.at.off < g.chunk_blocks
+}
+
 impl<F: Format> Logs<F> {
     /// Start the walks of logs not yet walked, as many at once as there
     /// are scan buffers, and go on with those that waited for room.
@@ -56,6 +65,11 @@ impl<F: Format> Logs<F> {
         }
         let walking = self.jobs.iter().any(|j| matches!(j, Job::Walk(_)));
         if !walking && self.opening.step == Open::Walks {
+            // A deliberate bug the explorations must find: an opening
+            // that reports before it has written again and synced.
+            if cfg!(longshore_mutant = "wal_open_reports_unsynced") {
+                return self.judged();
+            }
             self.opening.step = Open::Settle;
             self.opening.cursor = 0;
         }
@@ -109,6 +123,12 @@ impl<F: Format> Logs<F> {
                     walk.leg = Leg::ToTarget;
                     continue;
                 }
+                // A deliberate bug the explorations must find: a restart
+                // reading beyond the target, while its chunk has room.
+                Leg::ToTarget if walk.op > l.landed.op && beyond(l.links, &walk, &g) => (
+                    walk.at,
+                    (g.chunk_blocks - walk.at.off).min(g.blocks_of(l.class.entry_max)),
+                ),
                 // Arrived at `t`: everything up to it is taken.
                 Leg::ToTarget if walk.op > l.landed.op => {
                     walk = self.walk_taken(walk, l.landed.op);
@@ -213,6 +233,20 @@ impl<F: Format> Logs<F> {
                 };
                 match taken {
                     Some(note) => {
+                        let l = &mut self.logs[walk.slot as usize];
+                        if cfg!(longshore_mutant = "wal_walk_past_target") && walk.op > l.landed.op
+                        {
+                            // Only the walk of the deliberate bug comes
+                            // here: the log ends where it found an entry.
+                            l.landed = crate::entry::End {
+                                op: walk.op,
+                                sum: note.sum,
+                                at: Place {
+                                    pos: note.at.pos,
+                                    off: note.at.off + note.blocks,
+                                },
+                            };
+                        }
                         *self.logs[walk.slot as usize].note_mut(walk.op) = note;
                         walk.op += 1;
                         walk.parent = note.sum;
@@ -295,10 +329,15 @@ impl<F: Format> Logs<F> {
             pos: walk.at.pos,
             off: walk.at.off + blocks,
         };
+        // A deliberate bug the explorations must find: the entries
+        // between `flushed` and the target taken without arriving at
+        // the target's checksum.
+        let unanchored =
+            cfg!(longshore_mutant = "wal_tail_without_target") && walk.op > l.flushed.op;
         let anchored = [l.flushed, l.landed]
             .iter()
             .all(|e| e.op != walk.op || (e.sum == sum && e.at == end));
-        (F::body_holds(header, &body) && anchored).then_some(Note {
+        (F::body_holds(header, &body) && (anchored || unanchored)).then_some(Note {
             at: walk.at,
             blocks,
             size,

@@ -102,6 +102,11 @@ impl<F: Format> Logs<F> {
             Make::Tables(n) if n + 1 < 2 * self.config.geometry.table_blocks => Make::Tables(n + 1),
             Make::Tables(_) => Make::Records(0),
             Make::Records(n) if n + 1 < 2 * self.config.geometry.logs => Make::Records(n + 1),
+            // A deliberate bug the explorations must find: the header
+            // written before the table under it is durable.
+            Make::Records(_) if cfg!(longshore_mutant = "wal_header_before_table") => {
+                Make::Heads(0)
+            }
             Make::Records(_) => Make::BodySync,
             Make::BodySync => Make::Heads(0),
             Make::Heads(0) => Make::Heads(1),

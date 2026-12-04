@@ -150,8 +150,20 @@ impl Run {
         self.note(format_args!(
             "opened, strict {strict}, same {same}: {events:?}"
         ));
+        let damaged = self.explored.as_mut().and_then(|e| e.damaged.take());
         for s in 0..self.slots.len() {
-            self.reopened_slot(s, &events, (strict, same));
+            let slot = u32::try_from(s).unwrap_or(u32::MAX);
+            let held = events.iter().any(|e| {
+                matches!(e, Event::Opened { log, report } if log.slot() == slot && report.held())
+            });
+            if held && damaged.is_some_and(|(of, _)| of == s) {
+                // An entry of the slot's log was damaged on the medium,
+                // and the log is held for it: what is found of it reads
+                // back, and it ends there.
+                self.flipped_slot(s, &events, "an entry damaged");
+            } else {
+                self.reopened_slot(s, &events, (strict, same));
+            }
         }
         self.clean = true;
     }
@@ -210,8 +222,15 @@ impl Run {
         );
         let keep_n = usize::try_from(prefix + 1 - version.first).unwrap_or(0);
         version.entries.truncate(keep_n);
-        version.flushed = prefix;
+        // A held log shows the `flushed` of its entry in the table until
+        // its user resolves it.
+        version.flushed = if keep {
+            prefix.min(report.flushed())
+        } else {
+            prefix
+        };
         let held = keep.then(|| Held {
+            found: was.map_or(prefix, |h| h.found),
             prefix,
             target: report.target(),
             short_only: was.is_none_or(|h| h.short_only)
@@ -241,7 +260,7 @@ impl Run {
             // target, the log is whole; any other hold is its user's to end.
             let ended_rightly = h.short_only && report.prefix() == report.target();
             assert!(
-                report.held() || ended_rightly,
+                (report.held() || ended_rightly) && report.prefix() >= h.found,
                 "{}: slot {s} was held ({h:?}) and its user did not resolve it: {report:?} (W12)",
                 self.what
             );

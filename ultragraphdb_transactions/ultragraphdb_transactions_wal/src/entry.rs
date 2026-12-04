@@ -123,6 +123,12 @@ pub(crate) fn put_entry(out: &mut [u8], entry: &Entry) {
     put_u64(out, 120, entry.hold_prefix);
 }
 
+/// Set the target of an entry. Nothing but a deliberate bug does, which
+/// the explorations must find (`wal_held_entry_rewritten`).
+pub(crate) fn put_target(out: &mut [u8], target: &End) {
+    put_end(out, 72, 108, target);
+}
+
 /// Set the mark of an entry: why its log is held, and the prefix found.
 pub(crate) fn put_mark(out: &mut [u8], hold: u32, prefix: u64) {
     put_u32(out, 116, hold);

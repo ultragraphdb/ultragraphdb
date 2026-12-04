@@ -49,7 +49,7 @@ impl Run {
     }
 
     /// What a flip left of slot `s`, against the model.
-    fn flipped_slot(&mut self, s: usize, events: &[Event], flipped: &str) {
+    pub fn flipped_slot(&mut self, s: usize, events: &[Event], flipped: &str) {
         let slot = u32::try_from(s).unwrap_or(u32::MAX);
         let there = events
             .iter()
@@ -83,9 +83,13 @@ impl Run {
         if report.held() {
             // What is found reads back, whatever version of the table
             // it was found through.
-            let found = self.adopt(s, log, (report.first(), prefix), flipped);
+            let mut found = self.adopt(s, log, (report.first(), prefix), flipped);
             if self.explored.as_ref().is_some_and(|e| e.how.keep_holds) {
+                // Held, the log shows the `flushed` of its entry in the
+                // table.
+                found.flushed = prefix.min(report.flushed());
                 let held = Held {
+                    found: prefix,
                     prefix,
                     target: report.target(),
                     short_only: !report.conflict() && report.table() == Copies::Two,

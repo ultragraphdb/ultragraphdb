@@ -233,7 +233,11 @@ fn a_hold_for_a_table_block_survives_the_blocks_rewriting() {
         rig.logs.truncate(&mut rig.io, &mut rig.x, held_b, 1),
         Ok(())
     );
-    assert_eq!(rig.settle(), vec![Event::Truncated { log: held_b }]);
+    // The copy read shows its entry as the target alone: accepted at its
+    // prefix, the log reports it flushed.
+    let flushed = Event::Flushed { log: held_b, op: 1 };
+    let resolved = vec![Event::Truncated { log: held_b }, flushed];
+    assert_eq!(rig.settle(), resolved);
     let (extent, spans) = rig.entry(100, 2);
     let refused = rig.logs.append(&mut rig.io, &mut rig.x, held_a, &spans);
     assert_eq!(refused, Err(Refused::Held));
@@ -250,4 +254,48 @@ fn a_hold_for_a_table_block_survives_the_blocks_rewriting() {
     assert_eq!(still.table(), Copies::Two);
     let (_, free) = opened(&next, b.slot());
     assert_eq!((free.held(), free.prefix()), (false, 2));
+}
+
+/// A set with one log of one flushed entry, closed, and a bit flipped in
+/// copy `copy` of its table block: the log is found held through the
+/// other copy.
+fn held_through_one_copy(copy: u64) -> (Rig, Log, longshore_wal::Report) {
+    let (mut rig, log) = Rig::with_log();
+    let _: u64 = rig.append(log, 100, 1);
+    let _: Vec<Event> = rig.settle();
+    must(rig.logs.close(&mut rig.io, &mut rig.x), "close");
+    let _: Vec<Event> = rig.settle();
+    // The table's one block is the second block of each copy of the
+    // pool's own blocks, which lie on either side of the chunks.
+    let chunks = 8 * u64::from(super::rig::CHUNK_BLOCKS) * u64::from(BLOCK);
+    let side = (rig.config.pool_bytes() - chunks) / 2;
+    let at = copy * (side + chunks) + u64::from(BLOCK) + 200;
+    must(
+        rig.io.inner_mut().corrupt_medium_bit("/pool", at, 5),
+        "a bit",
+    );
+    let events = rig.open(Policy::Report);
+    let (held, report) = opened(&events, log.slot());
+    assert!(report.held() && report.table() == Copies::One, "{report:?}");
+    (rig, held, report)
+}
+
+#[test]
+fn a_held_log_truncated_above_its_tables_flushed_is_flushed_to_its_end() {
+    // One copy of the block shows the entry flushed, the one a barrier
+    // wrote before it shows it as its target alone: whichever is lost,
+    // the log its user accepts at its prefix reports that prefix flushed.
+    let mut below = 0;
+    for copy in 0..2 {
+        let (mut rig, log, report) = held_through_one_copy(copy);
+        assert_eq!((report.prefix(), report.target()), (1, 1), "{report:?}");
+        below += u32::from(report.flushed() < report.prefix());
+        assert_eq!(rig.logs.truncate(&mut rig.io, &mut rig.x, log, 1), Ok(()));
+        let events = rig.settle();
+        assert!(events.contains(&Event::Truncated { log }), "{events:?}");
+        assert_eq!(rig.logs.flushed(log), Ok(1), "copy {copy}: {events:?}");
+        let reported = events.contains(&Event::Flushed { log, op: 1 });
+        assert_eq!(reported, report.flushed() < 1, "copy {copy}: {events:?}");
+    }
+    assert_eq!(below, 1, "one copy shows the entry as its target alone");
 }

@@ -9,15 +9,40 @@
 //! pool. When the sync completes each log's `flushed` becomes the target
 //! its entry was written with, and every change of an entry takes effect.
 
-use crate::entry::{put_entry, put_link, put_mark, End, Link};
+use crate::entry::{put_entry, put_link, put_mark, put_target, End, Link};
 use crate::logs::{SetState, Tag};
 use crate::phase::Phase;
-use crate::state::{Change, Repair, Ride, Slot, Stage};
+use crate::state::{Change, LogState, Repair, Ride, Slot, Stage};
 use crate::table::{seal_block, start_block, Head};
 use crate::{Format, Logs, WalError};
 use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
 use longshore_file::{File, FileError};
+
+/// Stage a held log's entry as barrier `number` writes it: as it was
+/// read, but for its mark, until its user resolves it.
+fn stage_held(l: &mut LogState, bytes: &mut [u8], number: u64) {
+    bytes.copy_from_slice(&l.raw);
+    // A deliberate bug the explorations must find: a hold lost when a
+    // barrier writes its block, the entry written as it was read and no
+    // more.
+    if !cfg!(longshore_mutant = "wal_hold_lost_on_rewrite") {
+        put_mark(bytes, l.hold, l.hold_prefix);
+    }
+    // Another: a held log's entry changed in more than its mark, its
+    // target written as the prefix found.
+    if cfg!(longshore_mutant = "wal_held_entry_rewritten") {
+        let mut prefix = l.last;
+        prefix.at.pos = prefix.at.pos.wrapping_sub(l.first_pos);
+        put_target(bytes, &prefix);
+    }
+    l.ride = Some(Ride {
+        barrier: number,
+        target: l.landed,
+        changes: l.changes,
+        shown: l.shown,
+    });
+}
 
 impl<F: Format> Logs<F> {
     /// Start a barrier if one is due and none is in flight, and submit
@@ -113,20 +138,14 @@ impl<F: Format> Logs<F> {
                         | Change::Unmark
                 );
             if l.slot == Slot::Held && !resolving {
-                // A held log's entry is written as it was read, but for
-                // its mark, until its user resolves it.
-                bytes.copy_from_slice(&l.raw);
-                put_mark(bytes, l.hold, l.hold_prefix);
-                l.ride = Some(Ride {
-                    barrier: number,
-                    target: l.landed,
-                    changes: l.changes,
-                    shown: l.shown,
-                });
+                stage_held(l, bytes, number);
                 continue;
             }
             let mut entry = l.shown_entry();
-            if durable {
+            // A deliberate bug the explorations must find: an entry of
+            // the table written with a `flushed` that no completed
+            // barrier made durable.
+            if durable || cfg!(longshore_mutant = "wal_table_flushed_unsynced") {
                 // Every entry write it covers was durable when it completed.
                 entry.flushed = entry.target;
             }
@@ -179,7 +198,10 @@ impl<F: Format> Logs<F> {
                 }
             }
         }
-        if waiting || self.barrier.flying > 0 {
+        // A deliberate bug the explorations must find: the sync submitted
+        // before the barrier's table writes have completed.
+        let flying = self.barrier.flying > 0 && !cfg!(longshore_mutant = "wal_sync_before_tables");
+        if waiting || flying {
             return;
         }
         if self.config.sizes.durable_writes {
@@ -265,14 +287,25 @@ impl<F: Format> Logs<F> {
             l.shown = ride.shown;
             // A truncation, a reset or a removal that took effect since
             // changed the log under the barrier: it raises nothing.
-            let raises = l.slot == Slot::Open && ride.changes == l.changes;
-            if raises && ride.target.op > l.flushed.op {
+            // A deliberate bug the explorations must find: a barrier
+            // raising `flushed` of a log truncated under it.
+            let unchanged = ride.changes == l.changes
+                || cfg!(longshore_mutant = "wal_barrier_raises_truncated");
+            let raises = l.slot == Slot::Open && unchanged;
+            // Another: `flushed` raised past an entry not durable, to
+            // what has landed since the barrier took its target.
+            let reached = if cfg!(longshore_mutant = "wal_flushed_past_durable") {
+                l.landed
+            } else {
+                ride.target
+            };
+            if raises && reached.op > l.flushed.op {
                 // A trim since may have moved the beginning up to it.
                 l.flushed = End {
-                    at: l.end_of(ride.target.op).at,
-                    ..ride.target
+                    at: l.end_of(reached.op).at,
+                    ..reached
                 };
-                l.notes.flushed = Some(ride.target.op);
+                l.notes.flushed = Some(reached.op);
                 eventful = true;
             }
             if l.slot == Slot::Open && l.change != Change::Remove && l.shown < l.flushed.op {
@@ -317,12 +350,23 @@ impl<F: Format> Logs<F> {
                 l.generation = l.generation.wrapping_add(1);
                 l.identity = 0;
                 l.area.len = 0;
+                // A held log's mark goes with it: the slot's next log is
+                // written without it.
+                l.hold = 0;
+                l.hold_prefix = 0;
             }
             Change::Truncate { .. } | Change::Reset { .. } => {
                 // A held log's user resolved it.
                 l.slot = Slot::Open;
                 l.hold = 0;
                 l.hold_prefix = 0;
+                // What a held log kept above the `flushed` of its entry
+                // was made durable before it was reported, and no barrier
+                // raised `flushed` for a log that was held: its target is
+                // above its `flushed`, and a barrier is due (C6).
+                if l.landed.op > l.flushed.op {
+                    self.due = true;
+                }
             }
             Change::Opening => l.notes.done = None,
             Change::Mark => {

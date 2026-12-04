@@ -355,8 +355,13 @@ impl Run {
                 let sim = self.rig.io.inner_mut();
                 must(sim.corrupt_medium_bit("/pool", at + 70, 3), "a bit");
                 if let Some(explored) = self.explored.as_mut() {
-                    explored.damaged = Some(s);
+                    explored.damaged = Some((s, op));
                 }
+            }
+            Pre::Restart => {
+                self.settle();
+                self.settled();
+                self.restart();
             }
         }
         self.settle();

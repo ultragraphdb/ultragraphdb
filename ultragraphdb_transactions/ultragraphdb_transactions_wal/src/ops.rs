@@ -48,6 +48,8 @@ impl<F: Format> Logs<F> {
         l.slot = Slot::Adding;
         l.identity = identity;
         l.born = 0;
+        l.hold = 0;
+        l.hold_prefix = 0;
         l.empty_after(0, 0);
         l.flying = 0;
         l.shown = 0;
@@ -171,7 +173,12 @@ impl<F: Format> Logs<F> {
         let l = &self.logs[slot as usize];
         let record_flying = l.area.writing && !l.area.landed && l.area.riding.is_none();
         let waits = match l.change {
-            Change::Remove => l.flying > 0 || record_flying,
+            // A deliberate bug the explorations must find: a removal that
+            // does not wait for a write of the log's record.
+            Change::Remove => {
+                l.flying > 0
+                    || (record_flying && !cfg!(longshore_mutant = "wal_remove_before_record"))
+            }
             // A deliberate bug the explorations must find: a truncation
             // takes effect with a write of the log in flight.
             Change::Truncate { .. } => {
@@ -218,6 +225,13 @@ impl<F: Format> Logs<F> {
         while pos != to {
             self.chunks.drop_one(l.link(pos).chunk, slot);
             pos = pos.wrapping_add(1);
+        }
+        // With the deliberate bug of `Chunks::drop_one`, the chunks are
+        // out of the log's quota at once too.
+        if cfg!(longshore_mutant = "wal_dropped_chunk_free") {
+            let dropped = to.wrapping_sub(from);
+            let log = &mut self.logs[slot as usize];
+            log.owned = log.owned.saturating_sub(dropped);
         }
     }
 

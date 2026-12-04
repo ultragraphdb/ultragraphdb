@@ -187,5 +187,11 @@ impl Scenario for Wal {
 }
 
 #[cfg(test)]
+#[path = "explored/bugs.rs"]
+mod bugs;
+#[cfg(test)]
+#[path = "explored/scenarios.rs"]
+mod scenarios;
+#[cfg(test)]
 #[path = "explored/tests.rs"]
 mod tests;

@@ -86,6 +86,14 @@ impl Chunks {
             self.all[chunk as usize] == Chunk::Owned(slot),
             "not its chunk"
         );
+        // A deliberate bug the explorations must find: a dropped chunk
+        // free at once, before the barrier that writes its log's entry
+        // without it has completed.
+        if cfg!(longshore_mutant = "wal_dropped_chunk_free") {
+            self.all[chunk as usize] = Chunk::Free;
+            self.free += 1;
+            return;
+        }
         self.all[chunk as usize] = Chunk::Dropped { slot, barrier: 0 };
         self.dropped += 1;
     }

@@ -62,6 +62,8 @@ pub enum Pre {
     /// Flip a bit of the entry with this op of the slot's log on the
     /// medium, the pool open.
     Damage(usize, u64),
+    /// Close the pool and open it again.
+    Restart,
 }
 
 /// What a flipped bit falls on.

@@ -68,9 +68,10 @@ pub struct Explored {
     pub reading: Option<(Log, u64, Kept)>,
     /// A bit was flipped: one a run.
     pub flipped: bool,
-    /// An entry of this slot was damaged on the medium while the pool
-    /// was open: until it is repaired, the log may be found short of it.
-    pub damaged: Option<usize>,
+    /// The entry with this op of this slot's log was damaged on the
+    /// medium while the pool was open: until it is repaired, a read of
+    /// it may fail, and the log may be found held short of it.
+    pub damaged: Option<(usize, u64)>,
     /// Print each step.
     pub trace: bool,
 }
@@ -138,7 +139,17 @@ impl Run {
                 self.clean = false;
                 self.mark(super::drive::POISONED);
             }
-            Event::Repaired { .. } => self.mark(super::drive::REPAIRED),
+            Event::Repaired { log, prefix } => {
+                self.mark(super::drive::REPAIRED);
+                let slot = log.slot() as usize;
+                let open = self.slots[slot].held.is_none();
+                if let Some(explored) = self.explored.as_mut() {
+                    // The entry is whole again.
+                    if open && explored.damaged == Some((slot, *prefix)) {
+                        explored.damaged = None;
+                    }
+                }
+            }
             // Nothing is reported flushed after the failure (W8).
             Event::Flushed { .. } if self.poisoned => fail(format_args!(
                 "{}: {event:?} after the set was poisoned (W8)",

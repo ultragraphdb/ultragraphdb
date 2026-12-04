@@ -74,6 +74,9 @@ pub enum Doing {
 /// A hold its user has not resolved: what opening reported of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Held {
+    /// The prefix the first opening found: what it took was made durable
+    /// before it was reported, so no later opening finds less.
+    pub found: u64,
     /// The prefix found, and since repaired to.
     pub prefix: u64,
     /// The target of the log's entry in the table.

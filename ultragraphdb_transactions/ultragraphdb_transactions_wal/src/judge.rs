@@ -37,6 +37,13 @@ fn copies(valid: [bool; 2]) -> Copies {
     }
 }
 
+/// Whether a log with ops missing below its `flushed` opens at its
+/// prefix, held by nothing: never, but for a deliberate bug the
+/// explorations must find (`wal_missing_not_held`).
+fn missing_opens(prefix: u64, flushed: u64) -> bool {
+    cfg!(longshore_mutant = "wal_missing_not_held") && prefix < flushed
+}
+
 impl<F: Format> Logs<F> {
     /// The table and the records were read: load every log from its
     /// entry, then settle who owns each chunk.
@@ -78,7 +85,10 @@ impl<F: Format> Logs<F> {
         let room = record_area(g.block) as usize;
         let l = &mut self.logs[slot as usize];
         // A record of another `born` is an earlier log's.
-        let own = record_of(block, slot, l.area.copy).filter(|r| r.born == e.born);
+        // A deliberate bug the explorations must find: a record of another
+        // log's taken for a log's own.
+        let any = cfg!(longshore_mutant = "wal_record_of_another_log");
+        let own = record_of(block, slot, l.area.copy).filter(|r| r.born == e.born || any);
         l.area.len = own.map_or(0, |r| r.area_len);
         let len = l.area.len as usize;
         let (from, to) = (RECORD_HEAD as usize, slot as usize * room);
@@ -146,7 +156,12 @@ impl<F: Format> Logs<F> {
             let chunk = self.logs[slot as usize].link(k).chunk;
             match self.chunks.all[chunk as usize] {
                 Chunk::Free => {
-                    self.chunks.take(chunk, slot);
+                    // A deliberate bug the explorations must find: the
+                    // chunks a log is found with not taken for it, so
+                    // that an append goes into a chunk another log owns.
+                    if !cfg!(longshore_mutant = "wal_append_into_others_chunk") {
+                        self.chunks.take(chunk, slot);
+                    }
                     self.logs[slot as usize].owned += 1;
                     continue;
                 }
@@ -159,6 +174,12 @@ impl<F: Format> Logs<F> {
             }
             let l = &mut self.logs[slot as usize];
             l.hold |= HOLD_CHUNK;
+            // A deliberate bug the explorations must find: a held log's
+            // chain not cut before a chunk another log owns, so that it
+            // repairs into that chunk, and frees it.
+            if cfg!(longshore_mutant = "wal_held_takes_others_chunk") {
+                continue;
+            }
             l.links = k;
             return;
         }
@@ -290,13 +311,18 @@ impl<F: Format> Logs<F> {
         }
         if self.opening.step == Open::Sync {
             // Everything read is durable: judge it.
-            for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
-                if self.logs[slot as usize].slot != Slot::Free {
-                    self.judge(slot);
-                }
-            }
-            self.opening.step = Open::Marks;
+            self.judged();
         }
+    }
+
+    /// Judge every log by its prefix; opening's barrier is next.
+    pub(crate) fn judged(&mut self) {
+        for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
+            if self.logs[slot as usize].slot != Slot::Free {
+                self.judge(slot);
+            }
+        }
+        self.opening.step = Open::Marks;
     }
 
     /// Judge the log in `slot` by its prefix: open, or held and why. What
@@ -322,7 +348,9 @@ impl<F: Format> Logs<F> {
             l.last = l.landed;
             l.flushed = l.landed;
             l.hold_prefix = 0;
-        } else if alone && l.hold == HOLD_SHORT && prefix >= l.flushed.op {
+        } else if l.hold == HOLD_SHORT
+            && ((alone && prefix >= l.flushed.op) || missing_opens(prefix, l.flushed.op))
+        {
             // A log without peers, with nothing but an unjudged tail: it
             // ends at its prefix.
             l.hold = 0;
