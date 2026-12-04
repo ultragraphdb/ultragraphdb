@@ -49,9 +49,12 @@ built from them, stay with the user.
     lie in. `append` seals an entry in place; `append_sealed` takes one
     sealed elsewhere and checks its chain. Unsynced bytes, the dead space
     at a chunk's end included, are bounded by the log's window.
+  - A log's identity given at creation, so a replica group's logs share
+    it, or drawn at random.
   - A state record per log in two copies; `truncate` after an op, durable,
     waiting for writes in flight, so a voided entry never returns; `trim`
-    through an op; `read` of entries, verified.
+    through an op; `reset` to continue after an op the log never held, as
+    after a checkpoint; `read` of entries, verified.
   - Opening reports, for each log, its valid prefix, what the flush table
     says it had flushed, every hole (corrupt, or possibly torn), and the
     range a restart cannot judge: the last batch. The log never shortens

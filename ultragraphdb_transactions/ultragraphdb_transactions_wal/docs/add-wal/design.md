@@ -104,7 +104,10 @@ pub trait Format {
 The header's checksum covers the body's checksum, so `sum` is the
 entry's identity and the parent of its successor. `Spans` lets an entry
 lie in one run of memory or in pages of a receive area. A log's identity
-is drawn at random when it is created.
+is given when it is created, or drawn at random if none is given; logs
+that hold copies of one sequence of entries, such as a replica group's,
+are given the same identity, so an entry sealed by one is appended to the
+others as it is.
 
 The default format, `Plain`, has a 64-byte little-endian header:
 
@@ -254,6 +257,12 @@ its checksum is `WalError::Corrupt { op }`, never returned.
 - `trim(log, through)`: a durable record whose beginning is after
   `through`; then every chunk wholly before the beginning goes back to the
   pool.
+- `reset(log, after, parent)`: for a log that continues after an op it
+  never held, as a replica does after installing a checkpoint: writes in
+  flight are waited for, every entry is voided as a truncation voids them,
+  and a durable record names the beginning `after + 1` with `parent` as
+  the parent of its first entry. The log is then empty, and its next
+  append has op `after + 1`.
 
 ### C11 Failures
 - A failed sync, or a failed durable write, poisons every log of the set:

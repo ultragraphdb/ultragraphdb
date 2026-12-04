@@ -39,8 +39,9 @@ through a cryptographic hash.
 - **THEN** a flipped bit in a header or a body fails its checksum
 
 ### Requirement: Appending in a chain
-`append` SHALL seal an entry in place with the next op, its predecessor's
-checksum as its parent and the log's identity. `append_sealed` SHALL
+A log's identity SHALL be given when it is created, or drawn at random
+if none is given. `append` SHALL seal an entry in place with the next op,
+its predecessor's checksum as its parent and the log's identity. `append_sealed` SHALL
 accept an entry sealed elsewhere only if its op is the next, its parent
 is its predecessor's checksum, its identity is the log's and its
 checksums hold, and SHALL refuse it as a chain error otherwise. Ops SHALL
@@ -178,7 +179,9 @@ fails the opening, naming its op.
 void every later entry durably, so that no voided entry returns after a
 restart; a restart that finds a truncation in progress SHALL finish it
 before scanning. `trim` through an op SHALL move the log's beginning
-durably, then free every chunk wholly before it.
+durably, then free every chunk wholly before it. `reset` SHALL void every
+entry the same way and continue the log after a given op with a given
+parent.
 
 #### Scenario: A crash during truncation
 - **WHEN** power is lost while a truncation after op 10 is under way and the set is reopened
@@ -195,6 +198,10 @@ durably, then free every chunk wholly before it.
 #### Scenario: Trimmed
 - **WHEN** a log is trimmed through op 100 and the set is reopened
 - **THEN** its beginning is op 101, and its chunks before it are free
+
+#### Scenario: Reset after a checkpoint
+- **WHEN** a log holding ops 1 to 20 is reset to continue after op 500 with a given parent, an entry is appended, and the set is reopened
+- **THEN** the log holds only that entry, with op 501 and the given parent, and none of ops 1 to 20
 
 ### Requirement: Reads verified
 `read` SHALL read an entry by its op into the caller's memory and verify

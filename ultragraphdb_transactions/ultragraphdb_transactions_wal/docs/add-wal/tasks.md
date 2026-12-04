@@ -4,7 +4,7 @@ change.
 
 ## 0. The contract
 - [ ] 0.1 `design.md`: state tables of a set, a log, a chunk and an operation; the table of every `Files` outcome against what the set does; an answer for every bound that can be reached, completing C1 to C13 and W1 to W9
-- [ ] 0.2 Independent review of the contract, the bounds of C7 above all; corrections made there first, and in `openspec/design/VSR Distribution Protocol.md` (*The write-ahead log*, per *Corrections to the note*)
+- [ ] 0.2 Independent review of the contract, the bounds of C7 above all; corrections made there first, and in `openspec/design/VSR Distribution Protocol.md` (*The write-ahead log*, already brought in line with this proposal) where the review changes the contract
 
 ## 1. The crate, its plan and its format
 - [ ] 1.1 `crates/longshore_wal` (Apache headers, workspace lints, `publish = false`, not in the facade); `openspec/project.md`'s crate list
@@ -28,7 +28,7 @@ change.
 - [ ] 3.2 `repair`, and resolving holes before appends
 - [ ] 3.3 `Policy::Alone`
 - [ ] 3.4 `truncate`: waiting for writes in flight, its record in progress, the voiding, the restart that finishes it
-- [ ] 3.5 `trim`, and chunks back to the pool
+- [ ] 3.5 `trim`, and chunks back to the pool; `reset` after an op the log never held
 - [ ] 3.6 Review of group 3
 
 ## 4. Tests

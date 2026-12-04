@@ -130,33 +130,39 @@ checksum is computed and a body verified. `longshore_vsr`'s format is that forma
 declaration serves both, and an entry is the same bytes on the wire, in memory and on disk. What an application keeps
 in its entries, and its store, stay the application's.
 
-**On disk.** A log is a set of segment files of one size, reserved and written through when the log is built, and
-reused in a ring once trimmed. Writing into extents that already hold data spares the file system an extent conversion
-on every write, and a deep queue of writes in flight, not the number of files, fills a fast drive. Each entry starts at
-a block and is padded to whole blocks, so it is written with direct I/O from the memory it was received or built in,
-with no copy.
+**On disk.** A set of logs, one set a core, keeps them in one pool file of fixed-size chunks, reserved and written
+through when the pool is created. Each log owns a chain of chunks, each naming its owner in its first block, and frees
+whole chunks when it trims. One sync of the pool therefore covers every log of the core, where a file per log would
+cost a device flush per group per batch. Writing into extents that already hold data spares the file system an extent
+conversion on every write, and a deep queue of writes in flight fills a fast drive. Each entry starts at a block and
+fills whole blocks, so it is written with direct I/O from the memory it was received or built in, with no copy.
 
-**Writing.** `append` queues an entry's write at once. The log keeps many writes in flight and syncs in the background,
-one sync covering every write completed before it. `flushed` is the highest op whose write, and every write below it,
-completed before a sync that has completed, since writes on a ring may complete out of order.
+**Writing.** `append` queues an entry's write at once. The set keeps many writes in flight and syncs in the background,
+one sync covering every write completed before it, of every log. `flushed` is the highest op below which every entry is
+durable, since writes may complete out of order. A log's unsynced bytes are bounded by its window. Each batch also
+writes a flush table, every log's `flushed` at the last completed sync, which a restart uses to tell what was promised.
 
-**The state record.** Beside the entries the log keeps a small record of fixed size: its own fields (where the log
-begins, its incarnation, raised when a log is created afresh) and an area its user owns. The record is written in two
-copies in turn, each with a sequence number and a checksum, so a torn write leaves the other whole, and a write of it
-completes only once synced. `longshore_vsr` keeps there the replica's view, the view its log was last made in, its mode
-marker and the op its application last checkpointed.
+**The state record.** Beside the entries each log keeps a small record of fixed size: its own fields (where the log
+begins, a truncation in progress) and an area its user owns. The record is written in two copies in turn, each with a
+sequence number and a checksum, so a torn write leaves the other whole, and a write of it completes only once durable.
+`longshore_vsr` keeps there the replica's view, the view its log was last made in, its mode marker and the op its
+application last checkpointed. A group's replicas give their logs the group's identity, so a backup appends its
+primary's entries as they are.
 
-**Shortening.** `truncate` drops a suffix after an op, as a replica does with a divergent suffix its parent chain
-finds. `trim` drops a prefix through an op, freeing segments; `longshore_vsr` trims only below both `committed` and the
-application's synced checkpoint.
+**Shortening.** `truncate` voids a suffix after an op, durably and after the writes in flight, so it never returns, as a
+replica does with a divergent suffix its parent chain finds. `trim` drops a prefix through an op, freeing chunks;
+`longshore_vsr` trims only below both `committed` and the application's synced checkpoint. `reset` continues a log after
+an op it never held, as a replica does after installing a checkpoint.
 
-**Reading and restarting.** `read` lends a range of entries, for replay or for a lagging replica. On restart the log
-reads its record, then scans from where it begins, checking each checksum and the chain. An entry that fails its
-checksum ends the log if nothing valid follows it, the torn end of an interrupted write. If a valid, chained entry
-follows it, the entry is corrupt, and the log reports it rather than cutting the log short there: a replica repairs it
-from its peers, and a program without peers decides for itself.
+**Reading and restarting.** `read` reads an entry, verified, for replay or for a lagging replica. On restart the log
+reads its record and the flush table, then scans from where it begins, checking each checksum and the chain. It reports
+its valid prefix and every hole after it: corrupt if the flush table shows it flushed or an entry beyond its unsynced
+writes follows it, otherwise possibly torn, since writes not yet synced may land out of order before a power loss. What
+the last sync before a crash reported flushed, it reports as unjudged: a disk loss there looks like a torn write. The log
+never cuts itself short: a replica repairs from its peers, and a program without peers opens with a policy that
+truncates a torn end and fails on corruption. `add-wal` holds the contract.
 
-**Memory.** Buffers for writes in flight, the segment table and the record are allocated when the log is built.
+**Memory.** Buffers for writes in flight, the chunk table, the indexes and the records are allocated when the set is built.
 Entries `longshore_vsr` holds in memory until flushed take registered buffers sized at build from the exposure bound `W`
 and the pipeline depth. A replica out of them refuses `Prepare` rather than allocating, and catches up later as a replica
 out of touch does.
