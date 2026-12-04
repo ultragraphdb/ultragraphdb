@@ -13,17 +13,34 @@
 //! are its user's. The contract it keeps is in
 //! `openspec/changes/add-wal/design.md` ("The contract").
 
-mod config;
-mod format;
-#[expect(
+// Parts of the set are in place before what uses them: the operations of
+// task groups 2 and 3 of add-wal. Removed with the last of them.
+#![expect(
     dead_code,
-    reason = "the pool's layout is used by the set itself, which task group 2 of add-wal adds"
+    reason = "the set's operations, which use these, are added by task groups 2 and 3 of add-wal"
 )]
+
+mod config;
+mod disk;
+mod error;
+mod event;
+mod format;
 mod geometry;
+mod handle;
+mod logs;
+mod make;
+mod phase;
+mod record;
+mod route;
 mod sizes;
+mod table;
 
 pub use config::{ConfigError, WalConfig};
+pub use error::{Refused, WalError};
+pub use event::Event;
 pub use format::{Format, Plain, PlainBody};
+pub use handle::Log;
+pub use logs::Logs;
 pub use sizes::{LogClass, WalSizes, CLASSES_MOST};
 
 pub use longshore_common::io;

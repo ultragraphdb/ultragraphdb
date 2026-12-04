@@ -38,6 +38,7 @@ change.
 - [ ] 4.3 The exploration (`model-checking`, *Log explored*), its part in `scripts/test-explore.sh`, run on macOS and in the Linux container, and its deliberate bugs, each found
 - [ ] 4.4 Under the allocation guard: nothing allocated after build
 - [ ] 4.5 Property tests (Hegel): the default format, the record and table codecs, the plan, chunk headers, a log's chain from random sets of chunk headers against a model of its history of cuts and trims
+- [ ] 4.5b Fuzz targets in `fuzz/` for what opening parses from the disk, which is input the set does not control: the pool's header, a flush table copy, a record, a chunk's header, a log's chain from arbitrary chunk headers, and the walk over arbitrary bytes of a chunk; none may panic, read out of bounds or take an entry that does not verify
 - [ ] 4.6 `tests/README.md`: every row of the contract's tables with its tests, and what no test reaches
 - [ ] 4.7 Review of group 4
 
