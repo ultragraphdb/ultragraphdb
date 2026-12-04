@@ -16,11 +16,17 @@ pub(crate) enum Make {
     Reserve,
     /// The file is being written through with zeros.
     Zero,
-    /// The zeros are being synced, before any header is written.
-    FillSync,
-    /// Header copy 0 or 1, or the first flush table (2), is being written.
+    /// A table block is being written, every entry empty: the copy 0 of
+    /// each block, then the copy 1.
+    Tables(u32),
+    /// A record is being written, empty: both copies of each slot's.
+    Records(u32),
+    /// The zeros, the table and the records are being synced, before any
+    /// header is written.
+    BodySync,
+    /// Header copy 0 or 1 is being written.
     Heads(u32),
-    /// The header and the table are being synced.
+    /// The header is being synced.
     Sync,
     /// The directory is being opened.
     DirOpen,

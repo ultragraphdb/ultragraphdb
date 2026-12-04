@@ -15,18 +15,19 @@ use longshore_file::{FileConfig, FileSizes};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ConfigError {
     /// The pool's block size is not a power of two of at least 512 bytes,
-    /// the block-aligned buffers are not whole blocks, are less than two,
-    /// or do not hold a copy of the flush table, `chunk_bytes` is not whole
-    /// blocks, or the pool has more blocks than a `u32` counts.
+    /// the block-aligned buffers are not whole blocks or are less than
+    /// two, `chunk_bytes` is not whole blocks, or the pool has more blocks
+    /// than a `u32` counts.
     Blocks,
     /// A class's `entry_max` is 0, larger than a block-aligned buffer, or
-    /// does not fit in a chunk beside the chunk's header.
+    /// larger than a chunk.
     EntryMax,
     /// A class's window is not whole blocks, or is less than twice its
-    /// largest entry, rounded to blocks, and a block.
+    /// largest entry, rounded to blocks.
     Window,
-    /// A class's chunk quota is below 2, or the quotas of every log
-    /// together are more than the pool's chunks.
+    /// A class's chunk quota is below 2, or more than a log's entry in the
+    /// table holds in one block, or the quotas of every log together are
+    /// more than the pool's chunks.
     Quota,
     /// No class, more than four, or a class of no logs or no entries.
     Classes,
@@ -74,23 +75,17 @@ impl WalConfig {
         if sizes.durable_writes && cfg!(target_os = "macos") && !cfg!(feature = "sim") {
             return Err(ConfigError::DurableWrites);
         }
-        let table_blocks = Geometry::table_blocks_for(logs, block).ok_or(ConfigError::Tokens)?;
-        // A copy of the flush table is staged, and read back, in one buffer.
-        if u64::from(table_blocks) * u64::from(block) > u64::from(aligned) || aligned < 2 * block {
+        if aligned < 2 * block {
             return Err(ConfigError::Blocks);
         }
-        let geometry = Geometry {
-            block,
-            chunk_blocks,
-            chunks: sizes.chunks,
-            logs,
-            table_blocks,
-        };
+        // A log's entry in the table lies in one block.
+        let geometry = Geometry::new(block, chunk_blocks, &sizes).ok_or(ConfigError::Quota)?;
+        let table_blocks = geometry.table_blocks;
         let area = u64::from(sizes.chunks) * u64::from(chunk_blocks);
         if u32::try_from(area).is_err() {
             return Err(ConfigError::Blocks);
         }
-        let (limits, files) = plan_files(limits, &sizes, logs)?;
+        let (limits, files) = plan_files(limits, &sizes, logs, table_blocks)?;
         let staging_blocks = staging_blocks(table_blocks, logs).ok_or(ConfigError::Tokens)?;
         let per_extent = aligned / block;
         // A buffer of zeros, and one to scan with for each read planned:
@@ -173,12 +168,12 @@ fn check_classes(block: u32, aligned: u32, sizes: &WalSizes) -> Result<u32, Conf
             return Err(ConfigError::Classes);
         }
         let rounded = u64::from(class.entry_max).next_multiple_of(u64::from(block));
-        let fits = sizes.chunk_bytes >= u64::from(block) + rounded;
+        let fits = sizes.chunk_bytes >= rounded;
         if class.entry_max == 0 || rounded > u64::from(aligned) || !fits {
             return Err(ConfigError::EntryMax);
         }
         let window = class.window_bytes;
-        if window % u64::from(block) != 0 || window < 2 * rounded + u64::from(block) {
+        if window % u64::from(block) != 0 || window < 2 * rounded {
             return Err(ConfigError::Window);
         }
         if class.chunks < 2 {
@@ -199,11 +194,12 @@ fn plan_files(
     limits: Limits,
     sizes: &WalSizes,
     logs: u32,
+    table_blocks: u32,
 ) -> Result<(Limits, FileConfig), ConfigError> {
     let add = |a: u32, b: u32| a.checked_add(b).ok_or(ConfigError::Tokens);
-    // Entry writes and reads, a record write and its sync a log, and the
-    // barrier's table write and sync.
-    let meta = add(logs.checked_mul(2).ok_or(ConfigError::Tokens)?, OWN_OPS)?;
+    // Entry writes and reads, a record write a log, and the barrier's
+    // table writes and sync.
+    let meta = add(add(logs, table_blocks)?, OWN_OPS)?;
     let ops = add(add(sizes.writes, sizes.reads)?, meta)?;
     let spans = add(sizes.spans, 1)?;
     let file_sizes = FileSizes::new(2, ops)
@@ -215,8 +211,8 @@ fn plan_files(
     FileConfig::plan(limits, file_sizes).map_err(ConfigError::Files)
 }
 
-/// Blocks the set stages its own writes in: one copy of the flush table, a
-/// record a log, and two chunk headers a log.
+/// Blocks the set stages its own writes in: one copy of the table and a
+/// record a log.
 fn staging_blocks(table_blocks: u32, logs: u32) -> Option<u32> {
-    logs.checked_mul(3)?.checked_add(table_blocks)
+    logs.checked_add(table_blocks)
 }

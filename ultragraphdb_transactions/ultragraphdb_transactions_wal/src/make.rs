@@ -3,16 +3,20 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! Creating a pool (contract C4): the file opened new, reserved, written
-//! through with zeros and synced; only then its header and first flush
-//! table written, and the file synced again; then its directory synced.
-//! So a valid header is never durable before the zeros under it are, and
-//! a crash before the end leaves no valid header.
+//! Creating a pool (contract C4): the file opened new, reserved and
+//! written through with zeros; then both copies of every table block and
+//! of every record written, and the file synced; only then its header's
+//! two copies written, and the file synced again; then its directory
+//! synced. So a header that verifies is never on disk before the zeros,
+//! the table and the records under it are durable, a crash before the end
+//! leaves no valid header, and every copy of a table block or a record
+//! verifies from then on.
 
 use crate::disk::put_pool;
 use crate::logs::{SetState, Tag};
 use crate::phase::Make;
-use crate::table::{seal_table, start_table};
+use crate::record::{put_record, Record};
+use crate::table::{seal_block, start_block, Head};
 use crate::{Event, Format, Logs, Refused, WalError};
 use longshore_common::io::extents::Extents;
 use longshore_common::io::{Io, OpenFlags};
@@ -90,13 +94,17 @@ impl<F: Format> Logs<F> {
                 self.writes_flying -= 1;
                 let done = self.work.cursor == self.config.geometry.blocks();
                 if done && self.work.flying == 0 {
-                    Make::FillSync
+                    Make::Tables(0)
                 } else {
                     Make::Zero
                 }
             }
-            Make::FillSync => Make::Heads(0),
-            Make::Heads(n) if n < 2 => Make::Heads(n + 1),
+            Make::Tables(n) if n + 1 < 2 * self.config.geometry.table_blocks => Make::Tables(n + 1),
+            Make::Tables(_) => Make::Records(0),
+            Make::Records(n) if n + 1 < 2 * self.config.geometry.logs => Make::Records(n + 1),
+            Make::Records(_) => Make::BodySync,
+            Make::BodySync => Make::Heads(0),
+            Make::Heads(0) => Make::Heads(1),
             Make::Heads(_) => Make::Sync,
             Make::Sync => Make::DirOpen,
             Make::DirOpen => {
@@ -129,8 +137,10 @@ impl<F: Format> Logs<F> {
         let sent = match self.work.make {
             Make::Idle | Make::Open | Make::Zero => return,
             Make::Reserve => self.files.reserve(io, pool, (0, bytes), false),
-            Make::FillSync | Make::Sync => self.files.sync(io, pool, false),
+            Make::BodySync | Make::Sync => self.files.sync(io, pool, false),
             Make::Heads(n) => self.head_write(io, x, pool, n),
+            Make::Tables(n) => self.table_write(io, x, pool, n),
+            Make::Records(n) => self.record_write(io, x, pool, n),
             Make::DirOpen => self.dir_open(io),
             Make::DirSync => match self.dir {
                 Some(dir) => self.files.sync(io, dir, false),
@@ -177,8 +187,7 @@ impl<F: Format> Logs<F> {
         }
     }
 
-    /// Write copy `n` of the pool's header (0 or 1), or the first flush
-    /// table (2).
+    /// Write copy `n` of the pool's header (0 or 1).
     fn head_write<IO: Io>(
         &mut self,
         io: &mut IO,
@@ -187,21 +196,64 @@ impl<F: Format> Logs<F> {
         n: u32,
     ) -> Result<Ticket, FileError> {
         let g = self.config.geometry;
-        if n < 2 {
-            // A record's staging block is free while the pool is made.
-            let (extent, at) = self.staged(self.record_stage(0));
-            let out = &mut io.buf(extent.buf())[at as usize..(at + g.block) as usize];
-            put_pool(out, &self.config, F::TAG);
-            let off = g.offset(u64::from(n));
-            return self.files.write_at(io, x, pool, (extent, at, g.block), off);
-        }
+        // Staging block 0 is free while the pool is made.
         let (extent, at) = self.staged(0);
-        let len = g.table_blocks * g.block;
-        let out = &mut io.buf(extent.buf())[at as usize..(at + len) as usize];
-        start_table(out, 1, g.logs);
-        seal_table(out);
-        let off = g.offset(g.table_at(0));
-        self.files.write_at(io, x, pool, (extent, at, len), off)
+        let out = &mut io.buf(extent.buf())[at as usize..(at + g.block) as usize];
+        put_pool(out, &self.config, F::TAG);
+        let off = g.offset(g.header_at(n));
+        self.files.write_at(io, x, pool, (extent, at, g.block), off)
+    }
+
+    /// Write table block `n % table_blocks` of copy `n / table_blocks`,
+    /// every entry empty, as barrier 0 left it.
+    fn table_write<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        x: &mut Extents,
+        pool: File,
+        n: u32,
+    ) -> Result<Ticket, FileError> {
+        let g = self.config.geometry;
+        let (copy, index) = (n / g.table_blocks, n % g.table_blocks);
+        let Some((class, _, count)) = g.seats(index) else {
+            return Err(FileError::NotOpen);
+        };
+        let head = Head {
+            index,
+            copy,
+            class,
+            count,
+        };
+        let (extent, at) = self.staged(0);
+        let out = &mut io.buf(extent.buf())[at as usize..(at + g.block) as usize];
+        start_block(out, 0, &head);
+        seal_block(out);
+        let off = g.offset(g.table_at(copy, index));
+        self.files.write_at(io, x, pool, (extent, at, g.block), off)
+    }
+
+    /// Write copy `n % 2` of log slot `n / 2`'s record, empty and of no
+    /// log.
+    fn record_write<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        x: &mut Extents,
+        pool: File,
+        n: u32,
+    ) -> Result<Ticket, FileError> {
+        let g = self.config.geometry;
+        let record = Record {
+            seq: 0,
+            slot: n / 2,
+            copy: n % 2,
+            born: 0,
+            area_len: 0,
+        };
+        let (extent, at) = self.staged(0);
+        let out = &mut io.buf(extent.buf())[at as usize..(at + g.block) as usize];
+        put_record(out, &record, &[]);
+        let off = g.offset(g.record_at(record.slot, record.copy));
+        self.files.write_at(io, x, pool, (extent, at, g.block), off)
     }
 
     /// Open the directory the pool lies in.

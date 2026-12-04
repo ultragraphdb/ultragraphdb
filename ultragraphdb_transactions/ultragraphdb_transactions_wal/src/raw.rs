@@ -8,20 +8,22 @@
 //! these blocks from a disk it does not control, so each parser is run
 //! against arbitrary bytes, and against its own writer.
 
-use crate::disk::{check_pool, chunk_of, put_chunk, put_pool, ChunkHead, PoolCheck};
-use crate::record::{area_max, area_of, put_record, record_of, At, Record};
-use crate::table::{put_shown, seal_table, shown_of, start_table, table_seq, Shown};
+use crate::disk::{check_pool, put_pool, PoolCheck};
+use crate::entry::{entry_of, link_of, put_entry, put_link, Bounds, End, Entry, Link, Place};
+use crate::geometry::{entry_bytes, TABLE_HEAD, TAIL_SUM};
+use crate::record::{area_max, area_of, put_record, record_of, Record};
+use crate::table::{block_barrier, seal_block, start_block, Head};
 use crate::WalConfig;
 
-/// The fields of a chunk's header: slot, identity, epoch, sequence number,
-/// first op, and the blocks used of the chunk before.
-pub type ChunkFields = [u64; 6];
+/// A log's entry in the table, but for its chain: the identity, `born`,
+/// the beginning's op, parent and block, then `F` and `t`, each an op, a
+/// `sum`, a position in the chain and a block, then the hold mark and the
+/// prefix it was made with.
+pub type EntryFields = [u128; 15];
 
-/// The fields of a record that are the log's own: the copy's number,
-/// slot, class, identity, epoch, the beginning's op and parent, the
-/// beginning's sequence number and offset, the cut's, the floor's table
-/// number and `flushed`, and whether the log was removed (0 or 1).
-pub type RecordFields = [u128; 14];
+/// What an entry must stay within: its class's chunk quota, the pool's
+/// chunks, and the blocks of a chunk.
+pub type EntryBounds = [u32; 3];
 
 /// Write the pool's header for `config` and the format tagged `tag`.
 pub fn pool_put(out: &mut [u8], config: &WalConfig, tag: u64) {
@@ -38,143 +40,159 @@ pub fn pool_check(block: &[u8], config: &WalConfig, tag: u64) -> Option<bool> {
     }
 }
 
-/// Write a chunk's header; whether the fields fit theirs.
-pub fn chunk_put(out: &mut [u8], f: ChunkFields) -> bool {
-    let (Ok(slot), Ok(seq), Ok(prev_end)) = (
-        u32::try_from(f[0]),
-        u32::try_from(f[3]),
-        u32::try_from(f[5]),
-    ) else {
-        return false;
-    };
-    let head = ChunkHead {
-        slot,
-        identity: f[1],
-        epoch: f[2],
-        seq,
-        first_op: f[4],
-        prev_end,
-    };
-    put_chunk(out, &head);
-    true
-}
-
-/// The chunk header in `block`, if it holds one.
-pub fn chunk_get(block: &[u8]) -> Option<ChunkFields> {
-    let h = chunk_of(block)?;
-    Some([
-        u64::from(h.slot),
-        h.identity,
-        h.epoch,
-        u64::from(h.seq),
-        h.first_op,
-        u64::from(h.prev_end),
-    ])
-}
-
 /// Bytes of the user's area in a record of `block` bytes.
 pub fn record_area(block: u32) -> u32 {
     area_max(block)
 }
 
-/// Write a record with the user's `area`; whether the fields fit theirs
-/// and the area fits the block.
-pub fn record_put(out: &mut [u8], f: RecordFields, area: &[u8]) -> bool {
-    let low = |v: u128| u32::try_from(v).ok();
-    let wide = |v: u128| u64::try_from(v).ok();
+/// Write copy `copy` of slot `slot`'s record, numbered `seq`, of the log
+/// born at `born`, with the user's `area`; whether the area fits.
+pub fn record_put(out: &mut [u8], seq: u64, place: (u32, u32), born: u64, area: &[u8]) -> bool {
     let block = u32::try_from(out.len()).unwrap_or(u32::MAX);
-    let fields = (|| {
-        Some(Record {
-            seq: wide(f[0])?,
-            slot: low(f[1])?,
-            class: low(f[2])?,
-            identity: wide(f[3])?,
-            epoch: wide(f[4])?,
-            begin_op: wide(f[5])?,
-            begin_parent: f[6],
-            begin: At {
-                seq: low(f[7])?,
-                off: low(f[8])?,
-            },
-            cut: At {
-                seq: low(f[9])?,
-                off: low(f[10])?,
-            },
-            floor_seq: wide(f[11])?,
-            floor_flushed: wide(f[12])?,
-            removed: match f[13] {
-                0 => false,
-                1 => true,
-                _ => return None,
-            },
-            area_len: u32::try_from(area.len()).ok()?,
-        })
-    })();
-    match fields {
-        Some(record) if record.area_len <= area_max(block) && area_max(block) > 0 => {
-            put_record(out, &record, area);
-            true
-        }
-        Some(_) | None => false,
-    }
-}
-
-/// The record in `block` and its user's area, if the block holds one.
-pub fn record_get(block: &[u8]) -> Option<(RecordFields, &[u8])> {
-    let r = record_of(block)?;
-    let fields = [
-        u128::from(r.seq),
-        u128::from(r.slot),
-        u128::from(r.class),
-        u128::from(r.identity),
-        u128::from(r.epoch),
-        u128::from(r.begin_op),
-        r.begin_parent,
-        u128::from(r.begin.seq),
-        u128::from(r.begin.off),
-        u128::from(r.cut.seq),
-        u128::from(r.cut.off),
-        u128::from(r.floor_seq),
-        u128::from(r.floor_flushed),
-        u128::from(r.removed),
-    ];
-    Some((fields, area_of(block, &r)))
-}
-
-/// Bytes a copy of a flush table of `logs` entries needs before it is
-/// rounded up to blocks.
-pub fn table_bytes(logs: u32) -> usize {
-    use crate::geometry::{TABLE_ENTRY, TABLE_HEAD, TAIL_SUM};
-    (TABLE_HEAD + TAIL_SUM) as usize + logs as usize * TABLE_ENTRY as usize
-}
-
-/// Write a copy of the flush table numbered `seq`, each entry a log's
-/// `flushed` and its target; whether `out` holds it.
-pub fn table_put(out: &mut [u8], seq: u64, entries: &[(u64, u64)]) -> bool {
-    let Ok(logs) = u32::try_from(entries.len()) else {
+    let Ok(area_len) = u32::try_from(area.len()) else {
         return false;
     };
-    if out.len() < table_bytes(logs) {
+    if area_max(block) == 0 || area_len > area_max(block) {
         return false;
     }
-    start_table(out, seq, logs);
-    for (slot, &(flushed, target)) in (0u32..).zip(entries) {
-        put_shown(out, slot, Shown { flushed, target });
-    }
-    seal_table(out);
+    let record = Record {
+        seq,
+        slot: place.0,
+        copy: place.1,
+        born,
+        area_len,
+    };
+    put_record(out, &record, area);
     true
 }
 
-/// The number of the table copy in `copy`, if it is one of `logs` entries.
-pub fn table_get(copy: &[u8], logs: u32) -> Option<u64> {
-    if copy.len() < table_bytes(logs) {
-        return None;
-    }
-    table_seq(copy, logs)
+/// The number, the `born` and the user's area of the record in `block`,
+/// if it holds copy `place.1` of slot `place.0`'s.
+pub fn record_get(block: &[u8], place: (u32, u32)) -> Option<(u64, u64, &[u8])> {
+    let r = record_of(block, place.0, place.1)?;
+    Some((r.seq, r.born, area_of(block, &r)))
 }
 
-/// Log slot `slot`'s `flushed` and target in a copy [`table_get`] took.
-pub fn table_entry(copy: &[u8], slot: u32) -> (u64, u64) {
-    let shown = shown_of(copy, slot);
-    (shown.flushed, shown.target)
+/// Bytes of the entry of a log with a quota of `chunks`.
+pub fn entry_len(chunks: u32) -> Option<usize> {
+    entry_bytes(chunks).map(|n| n as usize)
+}
+
+fn bounds(b: EntryBounds) -> Bounds {
+    Bounds {
+        quota: b[0],
+        chunks: b[1],
+        chunk_blocks: b[2],
+    }
+}
+
+fn end_of(f: &EntryFields, at: usize) -> Option<End> {
+    Some(End {
+        op: u64::try_from(f[at]).ok()?,
+        sum: f[at + 1],
+        at: Place {
+            pos: u32::try_from(f[at + 2]).ok()?,
+            off: u32::try_from(f[at + 3]).ok()?,
+        },
+    })
+}
+
+/// Write a live entry with its chain, each link a chunk and its blocks
+/// used; whether the fields fit theirs and `out` holds the chain.
+pub fn entry_put(out: &mut [u8], f: &EntryFields, chain: &[(u32, u32)]) -> bool {
+    let fields = (|| {
+        Some(Entry {
+            live: true,
+            identity: u64::try_from(f[0]).ok()?,
+            born: u64::try_from(f[1]).ok()?,
+            begin_op: u64::try_from(f[2]).ok()?,
+            begin_parent: f[3],
+            begin_off: u32::try_from(f[4]).ok()?,
+            flushed: end_of(f, 5)?,
+            target: end_of(f, 9)?,
+            links: u32::try_from(chain.len()).ok()?,
+            hold: u32::try_from(f[13]).ok()?,
+            hold_prefix: u64::try_from(f[14]).ok()?,
+        })
+    })();
+    let Some(entry) = fields else {
+        return false;
+    };
+    if entry_len(entry.links).is_none_or(|n| out.len() < n) {
+        return false;
+    }
+    put_entry(out, &entry);
+    for (i, &(chunk, used)) in (0u32..).zip(chain) {
+        put_link(out, i, Link { chunk, used });
+    }
+    true
+}
+
+/// The entry in `bytes`, if they are one that keeps `b`: `None` in the
+/// option when its slot holds no log, else its fields and its chain's
+/// length.
+pub fn entry_get(bytes: &[u8], b: EntryBounds) -> Option<Option<(EntryFields, u32)>> {
+    let e = entry_of(bytes, &bounds(b))?;
+    if !e.live {
+        return Some(None);
+    }
+    let fields = [
+        u128::from(e.identity),
+        u128::from(e.born),
+        u128::from(e.begin_op),
+        e.begin_parent,
+        u128::from(e.begin_off),
+        u128::from(e.flushed.op),
+        e.flushed.sum,
+        u128::from(e.flushed.at.pos),
+        u128::from(e.flushed.at.off),
+        u128::from(e.target.op),
+        e.target.sum,
+        u128::from(e.target.at.pos),
+        u128::from(e.target.at.off),
+        u128::from(e.hold),
+        u128::from(e.hold_prefix),
+    ];
+    Some(Some((fields, e.links)))
+}
+
+/// Chunk `i` of the chain of an entry [`entry_get`] took, and its blocks
+/// used.
+pub fn entry_link(bytes: &[u8], i: u32) -> (u32, u32) {
+    let link = link_of(bytes, i);
+    (link.chunk, link.used)
+}
+
+/// Bytes of a table block before its entries, and of the checksum that
+/// ends it.
+pub const TABLE_EDGES: (usize, usize) = (TABLE_HEAD as usize, TAIL_SUM as usize);
+
+fn head(place: [u32; 4]) -> Head {
+    Head {
+        index: place[0],
+        copy: place[1],
+        class: place[2],
+        count: place[3],
+    }
+}
+
+/// Start a table block of barrier `barrier` in the block `out`: `place` is
+/// its index, its copy, its class and its count of entries, all empty.
+pub fn table_start(out: &mut [u8], barrier: u64, place: [u32; 4]) -> bool {
+    if out.len() < TABLE_EDGES.0 + TABLE_EDGES.1 {
+        return false;
+    }
+    start_block(out, barrier, &head(place));
+    true
+}
+
+/// Finish a table block [`table_start`] started: its checksum.
+pub fn table_seal(out: &mut [u8]) {
+    seal_block(out);
+}
+
+/// The barrier number of the table block in `block`, if it is the one at
+/// `place`.
+pub fn table_get(block: &[u8], place: [u32; 4]) -> Option<u64> {
+    block_barrier(block, &head(place))
 }

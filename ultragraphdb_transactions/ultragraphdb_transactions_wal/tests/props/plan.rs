@@ -35,13 +35,16 @@ fn refusals(
             why.push(ConfigError::Classes);
         }
         let rounded = u64::from(c.entry_max()).next_multiple_of(b);
-        if c.entry_max() == 0 || rounded > u64::from(aligned) || chunk < b + rounded {
+        if c.entry_max() == 0 || rounded > u64::from(aligned) || chunk < rounded {
             why.push(ConfigError::EntryMax);
         }
-        if !c.window_bytes().is_multiple_of(b) || c.window_bytes() < 2 * rounded + b {
+        if !c.window_bytes().is_multiple_of(b) || c.window_bytes() < 2 * rounded {
             why.push(ConfigError::Window);
         }
-        if c.chunks() < 2 {
+        // A log's entry in the table lies in one block, under the
+        // block's head and before its checksum.
+        let entry = raw::entry_len(c.chunks()).map_or(u64::MAX, |n| n as u64);
+        if c.chunks() < 2 || entry > b - 40 {
             why.push(ConfigError::Quota);
         }
         quota += u64::from(c.logs()) * u64::from(c.chunks());
@@ -65,13 +68,14 @@ enum Wrong {
     WindowOffABlock,
     NoLogs,
     QuotaOfOne,
+    QuotaWiderThanABlock,
     NoEntries,
     ChunkABlockShort,
     ChunkOffABlock,
     PoolAChunkShort,
 }
 
-const WRONGS: [Wrong; 14] = [
+const WRONGS: [Wrong; 15] = [
     Wrong::Nothing,
     Wrong::BufferOfOneBlock,
     Wrong::NoClass,
@@ -82,6 +86,7 @@ const WRONGS: [Wrong; 14] = [
     Wrong::WindowOffABlock,
     Wrong::NoLogs,
     Wrong::QuotaOfOne,
+    Wrong::QuotaWiderThanABlock,
     Wrong::NoEntries,
     Wrong::ChunkABlockShort,
     Wrong::ChunkOffABlock,
@@ -126,7 +131,7 @@ fn the_plan_refuses_or_plans_what_c2_says(tc: TestCase) {
         if here && wrong == Wrong::EntryOfNothing {
             entry = 0;
         }
-        let least = (2 * blocks + 1) * b;
+        let least = 2 * blocks * b;
         let window = if here && wrong == Wrong::WindowABlockShort {
             least - b
         } else if here && wrong == Wrong::WindowOffABlock {
@@ -141,6 +146,10 @@ fn the_plan_refuses_or_plans_what_c2_says(tc: TestCase) {
         };
         let chunks = if here && wrong == Wrong::QuotaOfOne {
             1
+        } else if here && wrong == Wrong::QuotaWiderThanABlock {
+            // One chunk more than a block holds beside an entry's 128
+            // bytes, at 8 bytes a chunk.
+            (block - 40 - 128) / 8 + 1
         } else {
             between(&tc, 2, 4)
         };
@@ -155,7 +164,7 @@ fn the_plan_refuses_or_plans_what_c2_says(tc: TestCase) {
         quota += u64::from(logs) * u64::from(chunks);
         classes.push(class);
     }
-    let room = (widest + 1) * b;
+    let room = widest * b;
     let chunk = if wrong == Wrong::ChunkABlockShort {
         room - b
     } else if wrong == Wrong::ChunkOffABlock {
@@ -192,13 +201,20 @@ fn the_plan_refuses_or_plans_what_c2_says(tc: TestCase) {
                 "{wrong:?}: planned, though C2 refuses with {why:?}"
             );
             let logs: u32 = classes.iter().map(LogClass::logs).sum();
-            let table = (raw::table_bytes(logs) as u64).div_ceil(b);
+            // Each class's entries, as many to a table block as fit.
+            let table: u64 = classes
+                .iter()
+                .map(|c| {
+                    let entry = raw::entry_len(c.chunks()).map_or(u64::MAX, |n| n as u64);
+                    u64::from(c.logs()).div_ceil((b - 40) / entry)
+                })
+                .sum();
             let blocks = 2 + 2 * table + 2 * u64::from(logs) + u64::from(chunks) * (chunk / b);
             assert_eq!(config.pool_bytes(), blocks * b);
-            // A table copy, a record a log and two chunk headers a log are
-            // staged; with a buffer of zeros and one to scan with for each
-            // of the four reads planned by default.
-            let staged = table + 3 * u64::from(logs);
+            // A table copy and a record a log are staged; with a buffer of
+            // zeros and one to scan with for each of the four reads
+            // planned by default.
+            let staged = table + u64::from(logs);
             let own = staged.div_ceil(u64::from(per)) + 1 + 4;
             assert_eq!(u64::from(config.own_extents()), own);
             assert_eq!(planned.aligned_buffers(), 3 + config.own_extents());

@@ -4,8 +4,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What the set writes of its own and reads back on opening (contract C4,
-//! C8): each block reads back as it was written, and a block with one bit
-//! flipped is never taken for a good one.
+//! C8): each block reads back as it was written, a block with one bit
+//! flipped is never taken for a good one, and a block is taken only at its
+//! own place.
 
 use super::common::{any32, any64, between, flip};
 use hegel::generators as gs;
@@ -20,72 +21,25 @@ fn block_size(tc: &TestCase) -> usize {
 }
 
 #[hegel::test(derandomize = true, database = None::<String>)]
-fn a_chunk_header_reads_back_and_a_flipped_bit_is_seen(tc: TestCase) {
-    let seq = any32(&tc).max(1);
-    let fields = [
-        u64::from(any32(&tc)),
-        any64(&tc),
-        any64(&tc),
-        u64::from(seq),
-        any64(&tc),
-        u64::from(any32(&tc)),
-    ];
-    let mut block = vec![0xa5u8; block_size(&tc)];
-    assert!(raw::chunk_put(&mut block, fields));
-    assert_eq!(raw::chunk_get(&block), Some(fields));
-    // The header's checksum covers its first 56 bytes.
-    let at = flip(&tc, &mut block, 56);
-    assert_eq!(raw::chunk_get(&block), None, "a flipped bit in byte {at}");
-}
-
-#[hegel::test(derandomize = true, database = None::<String>)]
-fn a_chunk_header_takes_no_sequence_number_zero_and_no_field_too_wide(tc: TestCase) {
-    let mut block = vec![0u8; 512];
-    assert!(raw::chunk_put(&mut block, [1, 2, 3, 0, 5, 6]));
-    assert_eq!(raw::chunk_get(&block), None, "sequence numbers start at 1");
-    let wide = u64::from(u32::MAX) + 1 + u64::from(any32(&tc));
-    for field in [0, 3, 5] {
-        let mut fields = [1u64; 6];
-        fields[field] = wide;
-        assert!(!raw::chunk_put(&mut block, fields));
-    }
-}
-
-fn record_fields(tc: &TestCase) -> raw::RecordFields {
-    let wide = || u128::from(any64(tc));
-    let low = || u128::from(any32(tc));
-    let parent = (wide() << 64) | wide();
-    [
-        wide(),
-        low(),
-        low(),
-        wide(),
-        wide(),
-        wide(),
-        parent,
-        low(),
-        low(),
-        low(),
-        low(),
-        wide(),
-        wide(),
-        u128::from(between(tc, 0, 1)),
-    ]
-}
-
-#[hegel::test(derandomize = true, database = None::<String>)]
 fn a_record_reads_back_with_its_area_and_a_flipped_bit_is_seen(tc: TestCase) {
     let size = block_size(&tc);
     let room = raw::record_area(u32::try_from(size).unwrap_or(0));
     let len = between(&tc, 0, room) as usize;
     let area: Vec<u8> = (0..len).map(|i| (i * 7 + len) as u8).collect();
-    let fields = record_fields(&tc);
+    let (seq, born) = (any64(&tc), any64(&tc));
+    let place = (any32(&tc), between(&tc, 0, 1));
     let mut block = vec![0x5au8; size];
-    assert!(raw::record_put(&mut block, fields, &area));
-    assert_eq!(raw::record_get(&block), Some((fields, area.as_slice())));
+    assert!(raw::record_put(&mut block, seq, place, born, &area));
+    let read = raw::record_get(&block, place);
+    assert_eq!(read, Some((seq, born, area.as_slice())));
+    // A record is taken only as the copy of the slot it was written for.
+    let other = (place.0.wrapping_add(1), place.1);
+    assert_eq!(raw::record_get(&block, other), None);
+    assert_eq!(raw::record_get(&block, (place.0, 1 - place.1)), None);
     // The record's checksum covers the whole block.
     let at = flip(&tc, &mut block, size);
-    assert_eq!(raw::record_get(&block), None, "a flipped bit in byte {at}");
+    let seen = raw::record_get(&block, place);
+    assert_eq!(seen, None, "a flipped bit in byte {at}");
 }
 
 #[hegel::test(derandomize = true, database = None::<String>)]
@@ -94,49 +48,256 @@ fn a_record_takes_no_area_larger_than_its_block_leaves(tc: TestCase) {
     let room = raw::record_area(u32::try_from(size).unwrap_or(0)) as usize;
     let area = vec![1u8; room + 1 + between(&tc, 0, 64) as usize];
     let mut block = vec![0u8; size];
-    assert!(!raw::record_put(&mut block, record_fields(&tc), &area));
-    assert!(raw::record_put(
-        &mut block,
-        record_fields(&tc),
-        &area[..room]
-    ));
+    assert!(!raw::record_put(&mut block, 1, (0, 0), 1, &area));
+    assert!(raw::record_put(&mut block, 1, (0, 0), 1, &area[..room]));
 }
 
 #[hegel::test(derandomize = true, database = None::<String>)]
-fn a_record_takes_no_field_too_wide(tc: TestCase) {
-    let mut block = vec![0u8; 4096];
-    // Slot, class and the places are 32 bits; whether the log was removed
-    // is 0 or 1; the parent alone is 128.
-    for field in [1usize, 2, 7, 8, 9, 10, 13] {
-        let mut fields = record_fields(&tc);
-        fields[field] = u128::from(u32::MAX) + 1 + u128::from(any32(&tc));
-        assert!(!raw::record_put(&mut block, fields, &[]), "field {field}");
+fn a_table_block_reads_back_at_its_place_and_a_flipped_bit_is_seen(tc: TestCase) {
+    let size = block_size(&tc);
+    let barrier = any64(&tc);
+    let place = [
+        any32(&tc),
+        between(&tc, 0, 1),
+        between(&tc, 0, 3),
+        any32(&tc),
+    ];
+    let mut block = vec![0xffu8; size];
+    assert!(raw::table_start(&mut block, barrier, place));
+    // Entries are the block's between its head and its checksum.
+    let (head, tail) = raw::TABLE_EDGES;
+    for (i, byte) in block[head..size - tail].iter_mut().enumerate() {
+        *byte = (i * 13) as u8;
     }
-    let mut fields = record_fields(&tc);
-    fields[13] = 2;
-    assert!(!raw::record_put(&mut block, fields, &[]));
+    raw::table_seal(&mut block);
+    assert_eq!(raw::table_get(&block, place), Some(barrier));
+    // A block is taken only at the place it was written for.
+    for field in 0..4 {
+        let mut other = place;
+        other[field] = other[field].wrapping_add(1);
+        assert_eq!(raw::table_get(&block, other), None, "field {field}");
+    }
+    let at = flip(&tc, &mut block, size);
+    let seen = raw::table_get(&block, place);
+    assert_eq!(seen, None, "a flipped bit in byte {at}");
 }
 
-#[hegel::test(derandomize = true, database = None::<String>)]
-fn a_flush_table_reads_back_and_a_flipped_bit_is_seen(tc: TestCase) {
-    let logs = between(&tc, 0, 300);
-    let entries: Vec<(u64, u64)> = (0..logs).map(|_| (any64(&tc), any64(&tc))).collect();
-    let seq = any64(&tc);
-    let block = block_size(&tc);
-    let len = raw::table_bytes(logs).div_ceil(block) * block;
-    let mut copy = vec![0xffu8; len];
-    assert!(raw::table_put(&mut copy, seq, &entries));
-    assert_eq!(raw::table_get(&copy, logs), Some(seq));
-    for (slot, entry) in (0u32..).zip(&entries) {
-        assert_eq!(raw::table_entry(&copy, slot), *entry);
+/// A log's extent that keeps its bounds: its fields, its chain and the
+/// bounds.
+fn extent(tc: &TestCase) -> (raw::EntryFields, Vec<(u32, u32)>, raw::EntryBounds) {
+    let chunk_blocks = between(tc, 2, 64);
+    let chunks = between(tc, 1, 1000);
+    let quota = between(tc, 1, 12);
+    let links = between(tc, 0, quota);
+    let begin_op = any64(tc).clamp(1, u64::MAX - 4);
+    let sum = || (u128::from(any64(tc)) << 64) | u128::from(any64(tc));
+    let mut f: raw::EntryFields = [0; 15];
+    f[0] = u128::from(any64(tc));
+    f[1] = u128::from(any64(tc));
+    f[2] = u128::from(begin_op);
+    f[3] = sum();
+    let mut chain = Vec::new();
+    if links == 0 {
+        // A log that holds no entry: both ends at the op before its
+        // beginning, and no place.
+        f[5] = u128::from(begin_op - 1);
+        f[6] = sum();
+        f[9] = f[5];
+        f[10] = f[6];
+        mark(tc, &mut f);
+        return (f, chain, [quota, chunks, chunk_blocks]);
     }
-    // A table of another number of logs is not this one.
-    assert_eq!(raw::table_get(&copy, logs + 1), None);
-    let at = flip(&tc, &mut copy, len);
+    for i in 0..links {
+        let used = if i + 1 == links {
+            0
+        } else {
+            between(tc, 1, chunk_blocks)
+        };
+        chain.push((between(tc, 0, chunks - 1), used));
+    }
+    let room = |pos: u32| {
+        if pos + 1 == links {
+            chunk_blocks
+        } else {
+            chain[pos as usize].1
+        }
+    };
+    let last = links - 1;
+    // The beginning in the first chunk; `t` ends after it, in the last.
+    let begin_off = between(tc, 0, room(0) - 1);
+    let t_off = if last == 0 {
+        between(tc, begin_off + 1, chunk_blocks)
+    } else {
+        between(tc, 1, chunk_blocks)
+    };
+    // `F` at the beginning (nothing flushed), at `t`, or between.
+    let flushed = between(tc, 0, 2);
+    let (f_op, f_pos, f_off) = match flushed {
+        0 => (begin_op - 1, 0, begin_off),
+        1 => (begin_op + 1, last, t_off),
+        _ if last > 0 => (begin_op, 0, room(0)),
+        _ => (begin_op + 1, last, t_off),
+    };
+    let t_op = if (f_pos, f_off) == (last, t_off) {
+        f_op
+    } else {
+        f_op + 2
+    };
+    let t_op = t_op.max(begin_op);
+    f[4] = u128::from(begin_off);
+    f[5] = u128::from(f_op);
+    f[6] = sum();
+    f[7] = u128::from(f_pos);
+    f[8] = u128::from(f_off);
+    f[9] = u128::from(t_op);
+    f[10] = if t_op == f_op { f[6] } else { sum() };
+    f[11] = u128::from(last);
+    f[12] = u128::from(t_off);
+    mark(tc, &mut f);
+    (f, chain, [quota, chunks, chunk_blocks])
+}
+
+/// Mark the extent `f` as held, or not: any of the three reasons, with a
+/// prefix from the op before its beginning to its target.
+fn mark(tc: &TestCase, f: &mut raw::EntryFields) {
+    let hold = between(tc, 0, 7);
+    if hold == 0 {
+        return;
+    }
+    let (low, high) = (f[2] - 1, f[9]);
+    let prefix = if between(tc, 0, 1) == 0 { low } else { high };
+    f[13] = u128::from(hold);
+    f[14] = prefix;
+}
+
+#[hegel::test(derandomize = true, database = None::<String>, test_cases = 300)]
+fn a_logs_entry_reads_back_with_its_chain(tc: TestCase) {
+    let (fields, chain, bounds) = extent(&tc);
+    let len = raw::entry_len(bounds[0]).unwrap_or(0);
+    let mut bytes = vec![0x77u8; len];
+    assert!(raw::entry_put(&mut bytes, &fields, &chain));
+    let links = u32::try_from(chain.len()).unwrap_or(0);
+    let read = raw::entry_get(&bytes, bounds);
     assert_eq!(
-        raw::table_get(&copy, logs),
-        None,
-        "a flipped bit in byte {at}"
+        read,
+        Some(Some((fields, links))),
+        "{fields:?} {chain:?} {bounds:?}"
+    );
+    for (i, link) in (0u32..).zip(&chain) {
+        assert_eq!(raw::entry_link(&bytes, i), *link);
+    }
+}
+
+/// The ways an entry's numbers can leave their bounds, one at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Out {
+    ChainOverQuota,
+    ChunkOutsideThePool,
+    FlushedAboveTarget,
+    FlushedBelowTheBeginning,
+    BeginningAtOpZero,
+    TargetBeyondItsChunk,
+    TargetNotInTheLastChunk,
+    PlacesOutOfOrder,
+    AHoldOfNoKind,
+    AHoldsPrefixBeyondTheTarget,
+    APrefixWithoutAHold,
+}
+
+const OUTS: [Out; 11] = [
+    Out::ChainOverQuota,
+    Out::ChunkOutsideThePool,
+    Out::FlushedAboveTarget,
+    Out::FlushedBelowTheBeginning,
+    Out::BeginningAtOpZero,
+    Out::TargetBeyondItsChunk,
+    Out::TargetNotInTheLastChunk,
+    Out::PlacesOutOfOrder,
+    Out::AHoldOfNoKind,
+    Out::AHoldsPrefixBeyondTheTarget,
+    Out::APrefixWithoutAHold,
+];
+
+#[hegel::test(derandomize = true, database = None::<String>, test_cases = 300)]
+fn an_entry_out_of_its_bounds_is_not_taken(tc: TestCase) {
+    let (mut f, mut chain, mut bounds) = extent(&tc);
+    let out = tc.draw(gs::sampled_from(OUTS.to_vec()));
+    let len = raw::entry_len(bounds[0].max(13)).unwrap_or(0);
+    match out {
+        Out::ChainOverQuota => {
+            bounds[0] = u32::try_from(chain.len()).unwrap_or(0).saturating_sub(1)
+        }
+        Out::ChunkOutsideThePool => match chain.first_mut() {
+            Some(link) => link.0 = bounds[1],
+            None => return,
+        },
+        Out::FlushedAboveTarget => f[5] = f[9] + 1,
+        Out::FlushedBelowTheBeginning => {
+            if f[2] < 2 {
+                return;
+            }
+            f[5] = f[2] - 2;
+        }
+        Out::BeginningAtOpZero => f[2] = 0,
+        Out::TargetBeyondItsChunk => f[12] = u128::from(bounds[2]) + 1,
+        Out::TargetNotInTheLastChunk => {
+            if chain.len() < 2 {
+                return;
+            }
+            f[11] -= 1;
+        }
+        Out::PlacesOutOfOrder => {
+            if chain.is_empty() || f[5] == f[9] {
+                return;
+            }
+            // `F`'s place put where `t`'s is, with another op.
+            f[7] = f[11];
+            f[8] = f[12];
+        }
+        Out::AHoldOfNoKind => f[13] = 8,
+        Out::AHoldsPrefixBeyondTheTarget => {
+            f[13] = 1;
+            f[14] = f[9] + 1;
+        }
+        Out::APrefixWithoutAHold => {
+            f[13] = 0;
+            f[14] = 1;
+        }
+    }
+    if out == Out::ChainOverQuota && chain.is_empty() {
+        return;
+    }
+    let mut bytes = vec![0u8; len];
+    assert!(raw::entry_put(&mut bytes, &f, &chain));
+    let read = raw::entry_get(&bytes, bounds);
+    assert_eq!(read, None, "{out:?}: {f:?} {chain:?} {bounds:?}");
+}
+
+/// Found by the fuzzer (`wal_blocks`): ops at the edge of their width must
+/// be compared without arithmetic that overflows.
+#[test]
+fn an_entry_with_ops_at_the_edge_is_parsed_without_a_panic() {
+    let top = u128::from(u64::MAX);
+    for begin in [1, top] {
+        // identity, born, the beginning, then `F` and `t` at the last op,
+        // both ending at block 2 of the one chunk.
+        let fields: raw::EntryFields = [7, 1, begin, 9, 0, top, 5, 0, 2, top, 5, 0, 2, 1, top];
+        let mut bytes = vec![0u8; raw::entry_len(2).unwrap_or(0)];
+        assert!(raw::entry_put(&mut bytes, &fields, &[(3, 0)]));
+        let read = raw::entry_get(&bytes, [2, 8, 8]);
+        assert_eq!(read, Some(Some((fields, 1))), "a log beginning at {begin}");
+    }
+}
+
+#[hegel::test(derandomize = true, database = None::<String>)]
+fn an_empty_slots_entry_holds_no_log(tc: TestCase) {
+    let quota = between(&tc, 0, 12);
+    let bytes = vec![0u8; raw::entry_len(quota).unwrap_or(0)];
+    assert_eq!(raw::entry_get(&bytes, [quota, 8, 8]), Some(None));
+    // Fewer bytes than the quota's entry are no entry.
+    assert_eq!(
+        raw::entry_get(&bytes[..bytes.len() - 1], [quota, 8, 8]),
+        None
     );
 }
 
@@ -183,14 +344,22 @@ fn a_pool_header_is_its_plans_and_its_formats_alone(tc: TestCase) {
 #[hegel::test(derandomize = true, database = None::<String>)]
 fn arbitrary_bytes_are_parsed_without_a_panic(tc: TestCase) {
     let bytes = tc.draw(gs::binary().min_size(0).max_size(9000));
-    let _: Option<raw::ChunkFields> = raw::chunk_get(&bytes);
-    if let Some((_, area)) = raw::record_get(&bytes) {
+    if let Some((_, _, area)) = raw::record_get(&bytes, (any32(&tc), between(&tc, 0, 1))) {
         assert!(area.len() <= bytes.len());
     }
-    let logs = between(&tc, 0, 600);
-    if raw::table_get(&bytes, logs).is_some() {
-        for slot in 0..logs {
-            let _: (u64, u64) = raw::table_entry(&bytes, slot);
+    let place = [
+        any32(&tc),
+        between(&tc, 0, 1),
+        between(&tc, 0, 3),
+        any32(&tc),
+    ];
+    let _: Option<u64> = raw::table_get(&bytes, place);
+    let bounds = [between(&tc, 0, 600), any32(&tc), any32(&tc)];
+    if let Some(Some((_, links))) = raw::entry_get(&bytes, bounds) {
+        assert!(links <= bounds[0]);
+        for i in 0..links {
+            let (chunk, used) = raw::entry_link(&bytes, i);
+            assert!(chunk < bounds[1] && used <= bounds[2]);
         }
     }
     if let Some((ours, _)) = config(&tc) {

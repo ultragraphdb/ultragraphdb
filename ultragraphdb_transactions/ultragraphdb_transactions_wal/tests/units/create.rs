@@ -44,7 +44,7 @@ fn a_pool_is_not_created_over_a_file() {
 }
 
 #[test]
-fn the_zeros_are_synced_before_the_header_is_written() {
+fn the_table_and_the_records_are_synced_before_the_header_is_written() {
     let mut rig = Rig::new(sizes());
     assert_eq!(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), Ok(()));
     assert_eq!(rig.settle(), vec![Event::Ready]);
@@ -60,16 +60,19 @@ fn the_zeros_are_synced_before_the_header_is_written() {
         .iter()
         .position(|&k| k == Kind::Sync)
         .expect("a sync of the fill");
-    // Before the first sync: the open, the reserve, and writes that cover
-    // the whole file once.
+    // Before the first sync: the open, the reserve, writes that cover the
+    // whole file once, and then the set's own blocks but the header.
+    let block = u64::from(BLOCK);
     let mut covered = 0u64;
+    let mut own = Vec::new();
     for (kind, _, off) in of_pool[..first_sync].iter().copied() {
         match kind {
             Kind::Open | Kind::Reserve => {}
-            Kind::Write => {
+            Kind::Write if covered < bytes => {
                 assert_eq!(*off, Some(covered), "the fill is in order, without gaps");
                 covered = (covered + u64::from(super::rig::EXTENT)).min(bytes);
             }
+            Kind::Write => own.push(off.map(|o| o / block)),
             Kind::Close
             | Kind::Read
             | Kind::WriteSpans
@@ -83,22 +86,23 @@ fn the_zeros_are_synced_before_the_header_is_written() {
         }
     }
     assert_eq!(covered, bytes, "the whole pool is written through");
-    // After it: the header's two copies and the first flush table, then a
-    // second sync.
+    // One table block and two logs: copy 0 of each before the chunks, in
+    // blocks 1 to 3; copy 1 after the 64 blocks of chunks, in blocks 69 to
+    // 71. Both copies of the table, then both of each record.
+    let expected = [1, 69, 2, 70, 3, 71].map(Some);
+    assert_eq!(own, expected, "the table and the records, not the header");
+    // After it: the header's two copies, on either side of the chunks,
+    // then a second sync.
     let after: Vec<_> = of_pool[first_sync + 1..]
         .iter()
         .map(|o| (o.0, o.2))
         .collect();
-    let block = u64::from(BLOCK);
-    assert_eq!(
-        after,
-        vec![
-            (Kind::Write, Some(0)),
-            (Kind::Write, Some(block)),
-            (Kind::Write, Some(2 * block)),
-            (Kind::Sync, None),
-        ]
-    );
+    let headers = vec![
+        (Kind::Write, Some(0)),
+        (Kind::Write, Some(68 * block)),
+        (Kind::Sync, None),
+    ];
+    assert_eq!(after, headers);
 }
 
 #[test]

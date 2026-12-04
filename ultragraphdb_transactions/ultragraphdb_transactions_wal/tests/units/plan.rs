@@ -41,17 +41,17 @@ fn refused(sizes: WalSizes) -> Option<ConfigError> {
 #[test]
 fn the_plan_adds_the_sets_own_buffers_and_file() {
     let (limits_after, config) = planned(sizes());
-    // Two logs: one table block, two records, four chunk headers staged,
-    // which fit one extent; a buffer of zeros; one to scan with for each of
-    // the four reads planned by default.
+    // Two logs: one table block and two records staged, which fit one
+    // extent; a buffer of zeros; one to scan with for each of the four
+    // reads planned by default.
     assert_eq!(config.own_extents(), 6);
     assert_eq!(limits_after.aligned_buffers(), 8 + 6);
     let (one_read, one) = planned(sizes().with_reads(1));
     assert_eq!(one.own_extents(), 3);
     assert_eq!(one_read.aligned_buffers(), 8 + 3);
     assert_eq!(limits_after.files_max(), limits().files_max() + 2);
-    // Two header blocks, two table copies of a block, two records a log,
-    // eight chunks of eight blocks.
+    // On either side of the eight chunks of eight blocks: a header block,
+    // a copy of the one table block and a record a log.
     assert_eq!(config.pool_bytes(), u64::from(BLOCK) * (2 + 2 + 4 + 64));
     assert!(config.tokens() > 0);
     assert_eq!(config.token_base(), 0);
@@ -75,15 +75,18 @@ fn an_entry_must_fit_a_buffer_and_a_chunk() {
     let wide = LogClass::new(1, EXTENT + 1, 1 << 30);
     let over_buffer = WalSizes::new(64 * u64::from(BLOCK), 8).with_class(wide);
     assert_eq!(refused(over_buffer), Some(ConfigError::EntryMax));
-    // A chunk of two blocks holds its header and one block of entry.
-    let tight = LogClass::new(1, 2 * BLOCK, 5 * u64::from(BLOCK));
-    let over_chunk = WalSizes::new(2 * u64::from(BLOCK), 8).with_class(tight);
+    // A chunk of two blocks holds an entry of two, and none of three.
+    let tight = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK));
+    let fits = WalSizes::new(2 * u64::from(BLOCK), 8).with_class(tight);
+    assert!(WalConfig::plan(limits(), fits).is_ok());
+    let wider = LogClass::new(1, 3 * BLOCK, 6 * u64::from(BLOCK));
+    let over_chunk = WalSizes::new(2 * u64::from(BLOCK), 8).with_class(wider);
     assert_eq!(refused(over_chunk), Some(ConfigError::EntryMax));
 }
 
 #[test]
-fn a_window_holds_dead_space_a_header_and_an_entry() {
-    let least = 2 * 8192 + u64::from(BLOCK);
+fn a_window_holds_dead_space_and_an_entry() {
+    let least = 2 * 8192;
     let ok = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(LogClass::new(2, 8192, least));
     assert!(WalConfig::plan(limits(), ok).is_ok());
     let short = LogClass::new(2, 8192, least - u64::from(BLOCK));
@@ -102,6 +105,17 @@ fn quotas_fit_the_pool() {
     assert_eq!(refused(over), Some(ConfigError::Quota));
     let exact = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(4));
     assert!(WalConfig::plan(limits(), exact).is_ok());
+}
+
+#[test]
+fn a_logs_entry_in_the_table_fits_one_block() {
+    // An entry is 128 bytes and 8 a chunk of the quota; a block of 4,096
+    // leaves it 4,056.
+    let one = LogClass::new(1, 8192, 5 * u64::from(BLOCK));
+    let most = WalSizes::new(8 * u64::from(BLOCK), 2000).with_class(one.with_chunks(491));
+    assert!(WalConfig::plan(limits(), most).is_ok());
+    let over = WalSizes::new(8 * u64::from(BLOCK), 2000).with_class(one.with_chunks(492));
+    assert_eq!(refused(over), Some(ConfigError::Quota));
 }
 
 #[test]

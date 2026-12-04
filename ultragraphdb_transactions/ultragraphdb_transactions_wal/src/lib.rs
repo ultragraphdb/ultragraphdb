@@ -22,6 +22,7 @@
 
 mod config;
 mod disk;
+mod entry;
 mod error;
 mod event;
 mod format;

@@ -3,11 +3,11 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! What the set itself writes to the pool, as bytes: the pool's header and
-//! a chunk's header (contract C4), and the helpers every such block
-//! shares. Everything is little-endian. A block of the header, the table
-//! or a record ends in a CRC-64/NVME of everything before it, so a write
-//! torn at any sector fails its check.
+//! What the set itself writes to the pool, as bytes: the pool's header
+//! (contract C4), and the helpers every such block shares. Everything is
+//! little-endian. A block of the header, the table or a record ends in a
+//! CRC-64/NVME of everything before it, so a write torn at any sector
+//! fails its check.
 
 use crate::geometry::TAIL_SUM;
 use crate::{LogClass, WalConfig, CLASSES_MOST};
@@ -64,7 +64,7 @@ pub(crate) fn tail_holds(bytes: &[u8]) -> bool {
     u64_at(bytes, at) == crc64_nvme(&bytes[..at])
 }
 
-const POOL_MAGIC: u64 = u64::from_le_bytes(*b"LSWALPL2");
+const POOL_MAGIC: u64 = u64::from_le_bytes(*b"LSWALPL3");
 const POOL_VERSION: u32 = 1;
 /// Bytes of one class in the pool's header.
 const CLASS_BYTES: usize = 24;
@@ -137,63 +137,4 @@ pub(crate) fn check_pool(block: &[u8], config: &WalConfig, tag: u64) -> PoolChec
         }
     }
     PoolCheck::Ours
-}
-
-const CHUNK_MAGIC: u64 = u64::from_le_bytes(*b"LSWALCH2");
-/// Bytes of a chunk's header that carry anything; the rest of its block is
-/// zero.
-const CHUNK_BYTES: usize = 56;
-
-/// A chunk's header: who owns it and where it stands in the owner's chain.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct ChunkHead {
-    /// The owning log's slot.
-    pub(crate) slot: u32,
-    /// The owning log's identity.
-    pub(crate) identity: u64,
-    /// The log's epoch when the chunk was opened.
-    pub(crate) epoch: u64,
-    /// The chunk's sequence number in the owner's chain; not 0.
-    pub(crate) seq: u32,
-    /// The first op the chunk holds.
-    pub(crate) first_op: u64,
-    /// The blocks of the chunk before it that were used when this one was
-    /// opened: where that chunk's entries end.
-    pub(crate) prev_end: u32,
-}
-
-/// Write `head` into the block `out`.
-pub(crate) fn put_chunk(out: &mut [u8], head: &ChunkHead) {
-    out.fill(0);
-    put_u64(out, 0, CHUNK_MAGIC);
-    put_u32(out, 8, head.slot);
-    put_u32(out, 12, head.seq);
-    put_u64(out, 16, head.identity);
-    put_u64(out, 24, head.epoch);
-    put_u64(out, 32, head.first_op);
-    put_u32(out, 40, head.prev_end);
-    let sum = crc64_nvme(&out[..CHUNK_BYTES - 8]);
-    put_u64(out, CHUNK_BYTES - 8, sum);
-}
-
-/// The chunk header in `block`, if it holds one.
-pub(crate) fn chunk_of(block: &[u8]) -> Option<ChunkHead> {
-    if block.len() < CHUNK_BYTES || u64_at(block, 0) != CHUNK_MAGIC {
-        return None;
-    }
-    if u64_at(block, CHUNK_BYTES - 8) != crc64_nvme(&block[..CHUNK_BYTES - 8]) {
-        return None;
-    }
-    let seq = u32_at(block, 12);
-    if seq == 0 {
-        return None;
-    }
-    Some(ChunkHead {
-        slot: u32_at(block, 8),
-        seq,
-        identity: u64_at(block, 16),
-        epoch: u64_at(block, 24),
-        first_op: u64_at(block, 32),
-        prev_end: u32_at(block, 40),
-    })
 }
