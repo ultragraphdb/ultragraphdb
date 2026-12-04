@@ -78,7 +78,11 @@ impl<F: Format> Logs<F> {
             Slot::Held => return Err(Refused::Held),
             Slot::Free | Slot::Adding => return Err(Refused::Busy),
         }
-        if !matches!(l.change, Change::None | Change::Trim | Change::Opening) {
+        let taking = matches!(
+            l.change,
+            Change::None | Change::Trim | Change::Opening | Change::Mark | Change::Unmark
+        );
+        if !taking {
             return Err(Refused::Busy);
         }
         let op = l.last.op.checked_add(1).ok_or(Refused::Full)?;
@@ -101,7 +105,12 @@ impl<F: Format> Logs<F> {
     /// The size the entry's header gives, if the spans are an entry: whole
     /// blocks each, as many as the size fills, the header whole in the
     /// first.
-    fn entry_size<IO: Io>(&self, io: &mut IO, slot: u32, entry: &[Span]) -> Result<u32, Refused> {
+    pub(crate) fn entry_size<IO: Io>(
+        &self,
+        io: &mut IO,
+        slot: u32,
+        entry: &[Span],
+    ) -> Result<u32, Refused> {
         let g = &self.config.geometry;
         let first = entry.first().ok_or(Refused::Unaligned)?;
         if entry.len() > self.config.sizes.spans as usize {
@@ -150,7 +159,7 @@ impl<F: Format> Logs<F> {
 
     /// Seal the entry in place, or check one sealed elsewhere against the
     /// log's chain; its `sum`.
-    fn seal_or_check<IO: Io>(
+    pub(crate) fn seal_or_check<IO: Io>(
         &self,
         io: &mut IO,
         slot: u32,

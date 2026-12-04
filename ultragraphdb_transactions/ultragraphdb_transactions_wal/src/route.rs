@@ -9,7 +9,7 @@
 
 use crate::logs::{SetState, Tag};
 use crate::phase::{Barrier, Job, Opening, Phase, TableBlock, Work};
-use crate::state::{Change, LogState, Slot, Stage};
+use crate::state::{Change, LogState, Repair, Slot, Stage};
 use crate::{Event, Format, Logs, Refused, WalError};
 use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::{Completion, Io};
@@ -58,6 +58,9 @@ impl<F: Format> Logs<F> {
     /// nothing. The set is empty, ready to open its pool again.
     pub fn lost(&mut self, x: &mut Extents) {
         self.files.power_lost(x);
+        for l in &mut *self.logs {
+            Self::release_spans(l.spans.as_mut(), x);
+        }
         self.forget();
     }
 
@@ -81,16 +84,13 @@ impl<F: Format> Logs<F> {
         self.ready_pending = false;
         self.opening = Opening::IDLE;
         self.jobs.fill(Job::Free);
+        self.repairs = 0;
         self.chunks.clear();
         self.blocks.fill(TableBlock::default());
         self.reads.fill(None);
         for l in &mut *self.logs {
             let generation = l.generation.wrapping_add(1);
-            let tables = (
-                core::mem::take(&mut l.chain),
-                core::mem::take(&mut l.index),
-                core::mem::take(&mut l.raw),
-            );
+            let tables = l.tables();
             *l = LogState::recycled(l.class, generation, tables);
         }
     }
@@ -107,10 +107,18 @@ impl<F: Format> Logs<F> {
             let tag = core::mem::replace(&mut self.tags[i], Tag::None);
             self.route(io, x, tag, file, result);
         }
+        if self.poisoned {
+            for l in &mut *self.logs {
+                Self::release_spans(l.spans.as_mut(), x);
+            }
+        }
         match self.state {
             SetState::Making => self.make_step(io, x),
             SetState::Opening => self.open_step(io, x),
-            SetState::Ready => self.barrier_step(io, x),
+            SetState::Ready => {
+                self.repair_step(io, x);
+                self.barrier_step(io, x);
+            }
             SetState::Closing => self.close_step(io, x),
             SetState::Empty | SetState::Poisoned => {}
         }
@@ -147,6 +155,7 @@ impl<F: Format> Logs<F> {
             Tag::Read { n } => self.read_done(io, n, result),
             Tag::Open { n } => self.open_done(io, x, n, result),
             Tag::Settle => self.settle_done(io, result),
+            Tag::Repair { slot } => self.repair_done(slot, result),
         }
     }
 
@@ -190,7 +199,10 @@ impl<F: Format> Logs<F> {
         self.report(Event::Poisoned(error));
         for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
             let l = &mut self.logs[slot as usize];
-            let waiting = l.stage != Stage::Idle || l.area.writing || l.last.op > l.flushed.op;
+            let waiting = l.stage != Stage::Idle
+                || l.area.writing
+                || l.repair != Repair::None
+                || (l.slot == Slot::Open && l.last.op > l.flushed.op);
             if l.slot == Slot::Free || !waiting {
                 continue;
             }
@@ -200,6 +212,7 @@ impl<F: Format> Logs<F> {
             l.area.writing = false;
             l.area.landed = false;
             l.area.riding = None;
+            l.repair = Repair::None;
             l.notes.dropped = true;
             self.eventful(slot);
         }

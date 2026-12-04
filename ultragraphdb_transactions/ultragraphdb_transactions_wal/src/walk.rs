@@ -47,6 +47,8 @@ impl<F: Format> Logs<F> {
                     blocks: 0,
                     again: false,
                     sent: false,
+                    from: 0,
+                    upto: 0,
                 };
                 self.walk_next(io, x, pool, n, walk);
             }
@@ -63,7 +65,7 @@ impl<F: Format> Logs<F> {
     /// many blocks its chunk has for it: `used` bounds every chunk but the
     /// one `t` ends in, which `t`'s place bounds. `None` when the table
     /// names no place there.
-    fn walk_room(&self, slot: u32, at: Place) -> Option<(Place, u32)> {
+    pub(crate) fn walk_room(&self, slot: u32, at: Place) -> Option<(Place, u32)> {
         let l = &self.logs[slot as usize];
         let end = l.landed.at;
         let mut at = at;
@@ -91,7 +93,7 @@ impl<F: Format> Logs<F> {
     }
 
     /// Submit what the walk `walk` in scan buffer `n` does next.
-    fn walk_next<IO: Io>(
+    pub(crate) fn walk_next<IO: Io>(
         &mut self,
         io: &mut IO,
         x: &mut Extents,
@@ -121,8 +123,11 @@ impl<F: Format> Logs<F> {
                 },
                 // Everything taken above what a table shows flushed was
                 // written again: the walk is done.
-                Leg::Again if walk.op > l.last.op => {
+                Leg::Again if walk.op > walk.upto => {
                     self.jobs[n] = Job::Free;
+                    if walk.from != 0 {
+                        self.repair_walked(walk.slot, walk.upto);
+                    }
                     return;
                 }
                 Leg::Again | Leg::Writing => {
@@ -135,8 +140,10 @@ impl<F: Format> Logs<F> {
             walk.sent = true;
             let block = l.block_of(&g, at);
             if !self.scan_read(io, x, pool, n, (block, blocks), Job::Walk(walk)) {
+                // No room now: it waits in its scan buffer, unless the
+                // set gave up meanwhile.
                 walk.sent = false;
-                if self.opening.step == Open::Walks {
+                if self.pool.is_some() && !self.poisoned {
                     self.jobs[n] = Job::Walk(walk);
                 }
             }
@@ -150,7 +157,8 @@ impl<F: Format> Logs<F> {
         let l = &self.logs[walk.slot as usize];
         let prefix = match walk.leg {
             Leg::ToFlushed => walk.op - 1,
-            Leg::ToTarget | Leg::Again | Leg::Writing => l.flushed.op,
+            // After a repair above `F`, the repaired entry stays.
+            Leg::ToTarget | Leg::Again | Leg::Writing => l.flushed.op.max(walk.from),
         };
         self.walk_taken(walk, prefix)
     }
@@ -159,17 +167,24 @@ impl<F: Format> Logs<F> {
     /// entry shows flushed, or above its mark's prefix, is written again.
     fn walk_taken(&mut self, walk: Walk, prefix: u64) -> Walk {
         let l = &mut self.logs[walk.slot as usize];
-        l.last = l.end_of(prefix);
-        let marked = crate::disk::u32_at(&l.raw, 116) != 0;
-        let sure = if marked {
-            l.flushed.op.min(l.hold_prefix)
+        let sure = if walk.from != 0 {
+            // A repair's walk: the prefix moves when a barrier has
+            // covered what it wrote.
+            l.flushed.op.max(walk.from)
         } else {
-            l.flushed.op
+            l.last = l.end_of(prefix);
+            let marked = crate::disk::u32_at(&l.raw, 116) != 0;
+            if marked {
+                l.flushed.op.min(l.hold_prefix)
+            } else {
+                l.flushed.op
+            }
         };
         Walk {
             leg: Leg::Again,
             op: sure.max(l.begin_op - 1) + 1,
             again: false,
+            upto: prefix,
             ..walk
         }
     }
@@ -211,9 +226,9 @@ impl<F: Format> Logs<F> {
                 }
                 self.walk_next(io, x, pool, n, walk);
             }
-            Leg::Again if !whole => self.fail(io, WalError::Short),
+            Leg::Again if !whole => self.broke(io, WalError::Short),
             Leg::Again => self.walk_write(io, x, pool, n, walk),
-            Leg::Writing if !whole => self.fail(io, WalError::Short),
+            Leg::Writing if !whole => self.broke(io, WalError::Short),
             Leg::Writing => {
                 walk.op += 1;
                 walk.leg = Leg::Again;
@@ -249,7 +264,7 @@ impl<F: Format> Logs<F> {
                 self.opening.flying += 1;
                 self.busy += 1;
             }
-            Err(e) => self.fail(io, WalError::File(e)),
+            Err(e) => self.broke(io, WalError::File(e)),
         }
     }
 

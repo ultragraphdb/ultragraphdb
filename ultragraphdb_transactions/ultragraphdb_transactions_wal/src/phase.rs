@@ -196,6 +196,11 @@ pub(crate) struct Walk {
     pub(crate) again: bool,
     /// Whether its read or write is in flight; if not, it waits for room.
     pub(crate) sent: bool,
+    /// The op a repair wrote, from which this walk goes on; 0 for a walk
+    /// of opening.
+    pub(crate) from: u64,
+    /// Where the walk ended: the op through which entries are taken.
+    pub(crate) upto: u64,
 }
 
 /// What a scan buffer is doing for opening.

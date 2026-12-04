@@ -47,6 +47,52 @@ pub(crate) enum Change {
     /// cleared, its `flushed` confirmed, the lone policy's truncation.
     /// It reports nothing of its own.
     Opening,
+    /// The mark `repairing` put on an open log before one of its entries
+    /// is written again in place.
+    Mark,
+    /// A mark cleared after a repair: of an open log's entry, or the last
+    /// of a held log, which is open from then.
+    Unmark,
+}
+
+/// How far a repair is (contract C7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Repair {
+    None,
+    /// An open log's entry is marked for it; the entry is written when the
+    /// mark is durable.
+    Marking {
+        op: u64,
+    },
+    /// The mark is durable: the entry's write waits for room.
+    Marked {
+        op: u64,
+    },
+    /// The entry's write is in flight.
+    Writing {
+        op: u64,
+    },
+    /// A held log's entry was written: the walk goes on from it, when a
+    /// scan buffer is free.
+    Walk {
+        op: u64,
+    },
+    /// The walk is under way.
+    Walking,
+    /// Everything written has completed: the next barrier's sync covers
+    /// it, and the prefix is then `to`.
+    Landed {
+        to: u64,
+    },
+    /// The barrier of this number covers it.
+    Riding {
+        to: u64,
+        barrier: u64,
+    },
+    /// Covered: the mark is being cleared.
+    Unmarking {
+        to: u64,
+    },
 }
 
 /// How far a change is.
@@ -95,6 +141,8 @@ pub(crate) struct Notes {
     pub(crate) flushed: Option<u64>,
     pub(crate) record_set: bool,
     pub(crate) done: Option<Change>,
+    /// A repair is durable: the log's prefix, or the op repaired.
+    pub(crate) repaired: Option<u64>,
     pub(crate) dropped: bool,
     /// Opening found neither copy of the slot's table block.
     pub(crate) unreadable: bool,
@@ -122,9 +170,15 @@ pub(crate) struct Area {
     pub(crate) valid: [bool; 2],
 }
 
-/// The tables of a log slot, made once: its chain, its index, and its
-/// entry as it was read.
-pub(crate) type Tables = (Box<[Link]>, Box<[Note]>, Box<[u8]>);
+/// The tables of a log slot, made once: its chain, its index, its entry as
+/// it was read, and the spans of an entry held for a repair.
+#[derive(Default)]
+pub(crate) struct Tables {
+    pub(crate) chain: Box<[Link]>,
+    pub(crate) index: Box<[Note]>,
+    pub(crate) raw: Box<[u8]>,
+    pub(crate) spans: Box<[Option<longshore_file::Span>]>,
+}
 
 /// A log.
 pub(crate) struct LogState {
@@ -169,22 +223,44 @@ pub(crate) struct LogState {
     pub(crate) raw: Box<[u8]>,
     /// What opening found of the log, until it is reported.
     pub(crate) report: Option<crate::Report>,
+    pub(crate) repair: Repair,
+    /// The spans of the entry an open log's repair writes, held until it
+    /// is submitted.
+    pub(crate) spans: Box<[Option<longshore_file::Span>]>,
 }
 
 impl LogState {
-    /// A free slot of `class`.
-    pub(crate) fn new(class: LogClass) -> LogState {
-        let chain = vec![Link::default(); class.chunks as usize].into_boxed_slice();
-        let index = vec![Note::default(); class.entries as usize].into_boxed_slice();
+    /// A free slot of `class`, whose entries lie in at most `spans` spans.
+    pub(crate) fn new(class: LogClass, spans: u32) -> LogState {
         let raw = crate::geometry::entry_bytes(class.chunks).unwrap_or(0) as usize;
-        let raw = vec![0; raw].into_boxed_slice();
-        LogState::recycled(class, 0, (chain, index, raw))
+        let tables = Tables {
+            chain: vec![Link::default(); class.chunks as usize].into_boxed_slice(),
+            index: vec![Note::default(); class.entries as usize].into_boxed_slice(),
+            raw: vec![0; raw].into_boxed_slice(),
+            spans: vec![None; spans as usize].into_boxed_slice(),
+        };
+        LogState::recycled(class, 0, tables)
+    }
+
+    /// The slot's tables, to keep when the slot is made anew.
+    pub(crate) fn tables(&mut self) -> Tables {
+        Tables {
+            chain: core::mem::take(&mut self.chain),
+            index: core::mem::take(&mut self.index),
+            raw: core::mem::take(&mut self.raw),
+            spans: core::mem::take(&mut self.spans),
+        }
     }
 
     /// A free slot of `class` that keeps the tables of the slot it was, so
     /// that forgetting a set allocates nothing.
     pub(crate) fn recycled(class: LogClass, generation: u32, tables: Tables) -> LogState {
-        let (chain, index, raw) = tables;
+        let Tables {
+            chain,
+            index,
+            raw,
+            spans,
+        } = tables;
         LogState {
             slot: Slot::Free,
             generation,
@@ -214,6 +290,8 @@ impl LogState {
             hold_prefix: 0,
             raw,
             report: None,
+            repair: Repair::None,
+            spans,
         }
     }
 

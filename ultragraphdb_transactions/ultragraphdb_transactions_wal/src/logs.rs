@@ -53,6 +53,8 @@ pub(crate) enum Tag {
     Open { n: u32 },
     /// Opening's writing again of a table block or a record, or its sync.
     Settle,
+    /// The write of a repair of the log in this slot.
+    Repair { slot: u32 },
 }
 
 /// A set of logs sharing one pool file.
@@ -107,8 +109,10 @@ pub struct Logs<F: Format> {
     pub(crate) ready_pending: bool,
     /// Where opening is.
     pub(crate) opening: Opening,
-    /// What each scan buffer is doing for opening.
+    /// What each scan buffer is doing for opening, or for a repair.
     pub(crate) jobs: Box<[Job]>,
+    /// Repairs that wait for room: a marked entry's write, a walk.
+    pub(crate) repairs: u32,
     pub(crate) format: PhantomData<F>,
 }
 
@@ -146,7 +150,7 @@ impl<F: Format> Logs<F> {
         let mut logs = Vec::with_capacity(g.logs as usize);
         for class in config.sizes.classes() {
             for _ in 0..class.logs {
-                logs.push(LogState::new(*class));
+                logs.push(LogState::new(*class, config.sizes.spans));
             }
         }
         let area = crate::geometry::record_area(block) as usize;
@@ -182,6 +186,7 @@ impl<F: Format> Logs<F> {
             ready_pending: false,
             opening: Opening::IDLE,
             jobs: vec![Job::Free; reads].into_boxed_slice(),
+            repairs: 0,
             format: PhantomData,
         })
     }

@@ -13,7 +13,8 @@ use longshore_file::check::Kind;
 use longshore_file::check::{fail, must, Spy};
 use longshore_file::Span;
 use longshore_wal::{
-    Event, Extents, Limits, Log, LogClass, Logs, Plain, Policy, Report, WalConfig, WalSizes,
+    Event, Extents, Format, Limits, Log, LogClass, Logs, Plain, PlainBody, Policy, Report,
+    WalConfig, WalSizes,
 };
 
 /// Bytes of a block.
@@ -158,6 +159,18 @@ impl Rig {
         bytes[64..size as usize].fill(fill);
         bytes[40..44].copy_from_slice(&size.to_le_bytes());
         (extent, [Span::Extent { extent, at: 0, len }])
+    }
+
+    /// An entry as [`Rig::entry`] makes it, sealed with `op`, `parent` and
+    /// the identity 7, as the log of [`Rig::with_log`] seals its own.
+    pub fn sealed(&mut self, size: u32, fill: u8, op: u64, parent: u128) -> (Extent, [Span; 1]) {
+        let (extent, spans) = self.entry(size, fill);
+        let bytes = &mut self.io.buf(extent.buf())[..size as usize];
+        let (header, rest) = bytes.split_at_mut(64);
+        let mut body = PlainBody::default();
+        Plain::body_add(&mut body, rest);
+        Plain::seal(header, &body, op, parent, 7);
+        (extent, spans)
     }
 
     /// Append an entry of `size` bytes filled with `fill`; its op. The

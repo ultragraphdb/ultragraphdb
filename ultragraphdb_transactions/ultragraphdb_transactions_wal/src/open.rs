@@ -67,6 +67,16 @@ impl<F: Format> Logs<F> {
         }
     }
 
+    /// A read or a write of a walk failed: opening fails; a repair of a
+    /// ready set poisons it.
+    pub(crate) fn broke<IO: Io>(&mut self, io: &mut IO, error: WalError) {
+        if self.state == SetState::Opening {
+            self.fail(io, error);
+        } else {
+            self.poison(error);
+        }
+    }
+
     /// Submit what the step opening is at can now submit.
     pub(crate) fn open_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) {
         if self.poisoned {
@@ -114,7 +124,7 @@ impl<F: Format> Logs<F> {
             // No room now: again on the next turn.
             Err(FileError::Full) => false,
             Err(e) => {
-                self.fail(io, WalError::File(e));
+                self.broke(io, WalError::File(e));
                 false
             }
         }

@@ -11,4 +11,5 @@ mod format;
 mod log;
 mod plan;
 mod reopen;
+mod repair;
 mod rig;

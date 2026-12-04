@@ -12,7 +12,7 @@
 use crate::entry::{put_entry, put_link, put_mark, End, Link};
 use crate::logs::{SetState, Tag};
 use crate::phase::Phase;
-use crate::state::{Change, Ride, Slot, Stage};
+use crate::state::{Change, Repair, Ride, Slot, Stage};
 use crate::table::{seal_block, start_block, Head};
 use crate::{Format, Logs, WalError};
 use longshore_common::io::extents::Extents;
@@ -107,7 +107,10 @@ impl<F: Format> Logs<F> {
             let resolving = matches!(l.stage, Stage::Riding(_))
                 && matches!(
                     l.change,
-                    Change::Truncate { .. } | Change::Reset { .. } | Change::Remove
+                    Change::Truncate { .. }
+                        | Change::Reset { .. }
+                        | Change::Remove
+                        | Change::Unmark
                 );
             if l.slot == Slot::Held && !resolving {
                 // A held log's entry is written as it was read, but for
@@ -192,14 +195,20 @@ impl<F: Format> Logs<F> {
         }
     }
 
-    /// The barrier's sync is asked for: it covers every record write that
-    /// has completed.
+    /// The barrier's sync is asked for: it covers every record write and
+    /// every repair that has completed.
     fn cover_records(&mut self) {
         let number = self.barrier.number;
         for l in &mut *self.logs {
             if l.area.landed {
                 l.area.landed = false;
                 l.area.riding = Some(number);
+            }
+            if let Repair::Landed { to } = l.repair {
+                l.repair = Repair::Riding {
+                    to,
+                    barrier: number,
+                };
             }
         }
     }
@@ -275,13 +284,17 @@ impl<F: Format> Logs<F> {
             l.notes.record_set = true;
         }
         let riding = l.stage == Stage::Riding(number);
+        let repaired = matches!(l.repair, Repair::Riding { barrier, .. } if barrier == number);
+        if repaired {
+            self.repair_covered(slot);
+        }
         if recorded {
             self.record_kept(io, slot);
         }
         if riding {
             self.change_done(slot);
         }
-        if eventful || recorded || riding {
+        if eventful || recorded || riding || repaired {
             self.eventful(slot);
         }
     }
@@ -308,6 +321,27 @@ impl<F: Format> Logs<F> {
                 l.hold_prefix = 0;
             }
             Change::Opening => l.notes.done = None,
+            Change::Mark => {
+                l.notes.done = None;
+                if let Repair::Marking { op } = l.repair {
+                    l.repair = Repair::Marked { op };
+                    self.repairs += 1;
+                }
+            }
+            Change::Unmark => {
+                l.notes.done = None;
+                if let Repair::Unmarking { to } = l.repair {
+                    l.notes.repaired = Some(to);
+                }
+                l.repair = Repair::None;
+                if l.slot == Slot::Held {
+                    // The last repair of a held log: it is whole to `t`.
+                    l.slot = Slot::Open;
+                    l.last = l.landed;
+                    l.flushed = l.landed;
+                    self.due = true;
+                }
+            }
             Change::None | Change::Trim => {}
         }
     }

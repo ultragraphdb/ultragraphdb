@@ -81,6 +81,15 @@ pub enum Event {
         /// The log.
         log: Log,
     },
+    /// A repair is durable. Of a held log: its prefix is now `prefix`,
+    /// and when that is its target and nothing else held it, the log is
+    /// open. Of an open log: `prefix` is the op repaired.
+    Repaired {
+        /// The log.
+        log: Log,
+        /// The prefix, or the op.
+        prefix: u64,
+    },
     /// Opening found the log: what it holds, and whether it is held.
     /// Reported for every log before `Ready`.
     Opened {
@@ -137,6 +146,9 @@ impl<F: Format> Logs<F> {
         if core::mem::take(&mut l.notes.record_set) {
             return Some(Event::RecordSet { log });
         }
+        if let Some(prefix) = l.notes.repaired.take() {
+            return Some(Event::Repaired { log, prefix });
+        }
         if core::mem::take(&mut l.notes.dropped) {
             return Some(Event::Dropped { log });
         }
@@ -147,12 +159,14 @@ impl<F: Format> Logs<F> {
             Change::Truncate { .. } => Event::Truncated { log },
             Change::Reset { .. } => Event::Reset { log },
             // The handle went stale when the removal took effect.
-            Change::Remove | Change::None | Change::Opening => Event::Removed {
-                log: Log {
-                    slot,
-                    generation: log.generation.wrapping_sub(1),
-                },
-            },
+            Change::Remove | Change::None | Change::Opening | Change::Mark | Change::Unmark => {
+                Event::Removed {
+                    log: Log {
+                        slot,
+                        generation: log.generation.wrapping_sub(1),
+                    },
+                }
+            }
         })
     }
 

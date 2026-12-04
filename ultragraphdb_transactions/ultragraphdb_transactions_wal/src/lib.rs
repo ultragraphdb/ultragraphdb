@@ -42,6 +42,7 @@ mod phase;
 pub mod raw;
 mod read;
 mod record;
+mod repair;
 mod report;
 mod route;
 mod sizes;

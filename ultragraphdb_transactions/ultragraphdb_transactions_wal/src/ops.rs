@@ -9,7 +9,7 @@
 //! written over or zeroed for any of them.
 
 use crate::entry::Link;
-use crate::state::{Change, Slot, Stage};
+use crate::state::{Change, Repair, Slot, Stage};
 use crate::{Format, Log, Logs, Refused};
 use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
@@ -67,7 +67,12 @@ impl<F: Format> Logs<F> {
         let _pool = self.ready()?;
         let slot = self.live(log)?;
         let l = &self.logs[slot as usize];
-        if l.slot == Slot::Adding || l.change != Change::None || l.notes.done.is_some() {
+        let busy = l.slot == Slot::Adding
+            || l.change != Change::None
+            || l.repair != Repair::None
+            || l.notes.done.is_some()
+            || l.notes.repaired.is_some();
+        if busy {
             return Err(Refused::Busy);
         }
         Ok(slot)
@@ -167,7 +172,12 @@ impl<F: Format> Logs<F> {
         let waits = match l.change {
             Change::Remove => l.flying > 0 || record_flying,
             Change::Truncate { .. } | Change::Reset { .. } => l.flying > 0,
-            Change::None | Change::Add | Change::Trim | Change::Opening => return,
+            Change::None
+            | Change::Add
+            | Change::Trim
+            | Change::Opening
+            | Change::Mark
+            | Change::Unmark => return,
         };
         if l.stage != Stage::Waiting || waits {
             return;
@@ -179,7 +189,12 @@ impl<F: Format> Logs<F> {
                 let last = l.last;
                 self.empty_now(slot, last.op, last.sum);
             }
-            Change::None | Change::Add | Change::Trim | Change::Opening => {}
+            Change::None
+            | Change::Add
+            | Change::Trim
+            | Change::Opening
+            | Change::Mark
+            | Change::Unmark => {}
         }
         let log = &mut self.logs[slot as usize];
         log.changes = log.changes.wrapping_add(1);
