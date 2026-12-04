@@ -10,15 +10,42 @@ thought and the intellectual standards of Paul and Elder's *Miniature
 Guide to Critical Thinking*; *Evaluation* at the end lists the findings
 and where each is met.
 
+## What was read for it
+- *Viewstamped Replication Revisited* (Liskov and Cowling, 2012;
+  `ctx/vr-revisited.pdf`), in full: sections 4 (the protocol), 5 (logs,
+  checkpoints, state transfer, smaller view-change messages), 7
+  (reconfiguration) and 8 (why it is correct), which the contract cites by
+  number.
+- TigerBeetle's `src/vsr.zig`, `src/vsr/replica.zig` (its beginning),
+  `message_header.zig`, `superblock.zig` and `docs/internals/vsr.md`,
+  `vopr.md`: a production implementation. Taken from it: the replica
+  generic over its bus, storage, time and state machine so that a
+  simulator drives the real code from one seed; time counted in ticks;
+  timeouts with backoff and jitter from a seeded generator; headers that
+  chain by a parent checksum; a view change that carries headers; the
+  view and the view of the log kept apart. Its reconfiguration is not
+  implemented (its header keeps an `epoch` that must be 0), so that part
+  rests on the paper.
+- "Implementing Viewstamped Replication protocol" (distributed-computing-
+  musings.com, 2023): a Go implementation of the basic protocol over real
+  processes, without recovery by nonce or a testable core. It confirms
+  the shape of normal operation and adds nothing the paper lacks.
+- "Understand Viewstamped Replication with Rust, Automerge, and TLA+"
+  (Medium) could not be fetched and was not read.
+
 ## Goals / Non-Goals
 - Goals: groups of replicas that agree on one log of opaque entries by
-  Viewstamped Replication; acknowledgement from memory under a bound `W`,
-  with `W = 0` the default; no acknowledged entry lost while the failure
-  model holds (V2), and no loss silent; many groups to a core on one
-  thread; any bus; checked against the theorems within stated bounds, with
-  every transition of the replica's graph reached.
-- Non-Goals: the fast path; membership changes; latest-state reads; a
-  client table; measuring G1 on real nodes (`verify-vsr`); protocol-aware
+  Viewstamped Replication; **the whole protocol one deterministic state
+  machine**, so that it is model-checked and stress tested as it ships;
+  membership that changes while the group serves: replicas joining,
+  leaving and being replaced, and the group growing or shrinking;
+  acknowledgement from memory under a bound `W`, with `W = 0` the default;
+  no acknowledged entry lost while the failure model holds (V2), and no
+  loss silent; many groups to a core on one thread; any bus; checked
+  against the theorems within stated bounds, with every transition of the
+  replica's graph reached.
+- Non-Goals: the fast path; latest-state reads; a client table; flexible
+  quorums; measuring G1 on real nodes (`verify-vsr`); protocol-aware
   recovery beyond what V9 states; multi-node simulation of a database,
   which stays with UltraGraphDB.
 
@@ -32,14 +59,19 @@ and where each is met.
 | Whole logs in `DoViewChange` (VR Revisited) | Unbounded messages; replaced by the last `pipeline` headers (V7). |
 
 ## Decisions
-- **The protocol core is a value.** A replica's protocol state is a plain
-  value: views, positions, mode, the headers it holds, and handles to the
-  entries it holds, never the entries' memory, a backend or a file. It
-  takes messages, timer events and journal completions, and returns
-  messages and journal requests. The driver binds them to a bus, a
-  `longshore_wal` set and `Io` timers. stateright clones and hashes the
-  same value, with an entry store of one-byte bodies and tiny planned
-  sizes (`vsr-checking.md`).
+- **The protocol is one deterministic state machine.** A replica's
+  protocol state is a plain value: epoch, view, positions, mode, the
+  configuration, the headers it holds, and handles to the entries it
+  holds, never the entries' memory, a backend or a file. Everything that
+  happens to it is an input to one function, `step`, and everything it
+  wants done is an output (V16). It reads no clock and draws no random
+  number: time comes in as ticks, a nonce is a counter kept in its
+  record, and the jitter of its timeouts comes from a generator seeded by
+  its settings. So the same inputs give the same outputs, a run is
+  replayed from its seed, and the code that ships is the code that
+  stateright explores and the stress simulator drives
+  (`vsr-checking.md`). The driver alone touches a bus, a `longshore_wal`
+  set and `Io`.
 - **The replica is a statechart.** Its states, transitions and branches are
   one `statechart!` declaration (`add-statechart`), which gives the
   dispatch, the coverage marks and the drawing that is reviewed. If
@@ -77,8 +109,9 @@ in this sense, and, for acknowledgement from memory, while no `f + 1`
 lose their memory before reacting (the note's *The exposure*).
 
 ### V3 The format
-`vsr::Format: wal::Format` adds where the command, cluster, group, view,
-commit number and preparing replica lie. Every message starts with this
+`vsr::Format: wal::Format` adds where the command, cluster, group, epoch
+(the number of the group's configuration, V17), view, commit number and
+preparing replica lie. Every message starts with this
 header, and its checksum is checked before anything in it is used. A
 `Prepare` is an entry, header and body. The log identity of a group's
 entries is the group's, given to every replica's log when it is created
@@ -126,13 +159,21 @@ before the first `PrepareOk` sent from memory, "clean" at a planned stop
 after a flush; each is durable before the replica acts under it.
 
 ### V7 View change
-As VR Revisited 4.2: a backup that hears nothing from the primary within
-the view-change timeout sends `StartViewChange`; on `f + 1` of them a
-replica sends `DoViewChange` to the new primary (the view number modulo
-the group's size) with its log view, op, commit number and the headers of
-its last `pipeline` entries, the only ones that can be uncommitted. The
+As VR Revisited 4.2 and 5.3. A replica that hears nothing from the
+primary within the view-change timeout, or that sees a `StartViewChange`
+or `DoViewChange` of a later view, advances its view, takes status
+`view_change`, and sends `StartViewChange`; from then on it accepts no
+`Prepare` of an earlier view, which is what keeps two primaries from
+both committing (8.1). On `StartViewChange` from `f` other replicas it
+sends `DoViewChange` to the new primary (the view number modulo the
+group's size) with its log view (the last view in which it was normal),
+op, commit number and the headers of its last `pipeline` entries, the
+only ones that can be uncommitted. Both rounds are kept: the first is
+what lets a replica that restarts without its state learn that a view
+change was under way (8.2). The
 new primary takes the log of the highest log view, then the highest op,
-from `f + 1` `DoViewChange`s, its own among them; fetches the bodies it
+and the highest commit number, from `f + 1` `DoViewChange`s, its own
+among them; fetches the bodies it
 lacks; truncates any divergent suffix of its own; and sends `StartView`
 with the same headers. A backup truncates to the new primary's log where
 the parent chain shows it diverges and fetches what it lacks. A replica
@@ -147,16 +188,34 @@ its marker.
   entry it lost in the log's unjudged range counts as a disk failure of
   this replica under V2.
 - **Fast, or a corrupt hole:** it takes status `recovering`, sends
-  `Recovery` with a fresh nonce, and waits for `f + 1` `RecoveryResponse`s
+  `Recovery` with a fresh nonce (a counter in its record, raised and made
+  durable at each start: the paper's second way, since the core reads no
+  clock) and the op of its application's checkpoint (5.1), and waits for `f + 1` `RecoveryResponse`s
   with its nonce from replicas whose status is normal in the latest view,
   the primary among them; it neither votes nor answers until then, and
   then repairs or truncates its log to the primary's.
 - A set poisoned by a failed sync is reopened; each of its replicas then
   restarts as above.
+- A replica that would be the primary of a view being changed to while it
+  recovers answers no `DoViewChange`; that view change fails and the next
+  one passes it by (4.3).
+
+A replica's log is made in one of three ways, and its caller says which;
+a replica that finds no log and was not told refuses to start:
+- **with its group**, on every first replica: empty, normal, epoch 0;
+- **as a replacement** for a lost replica of the same index: `recovering`,
+  since as its predecessor it may have promised entries it does not hold;
+- **joining**, as a replica a reconfiguration adds (V17): it holds
+  nothing, promised nothing, and follows without a vote until its epoch
+  starts.
 
 ### V9 Catching up, repair and state transfer
-A replica behind fetches entries by op from the primary (`RequestPrepare`),
-found where its log leaves the primary's by the parent chain. A corrupt
+A replica behind in its own view fetches the entries after its op
+(`RequestPrepare`). A replica that learns of a later view first drops
+every entry after its commit number, since a view change may have
+replaced them (5.2), and then fetches from a replica that is normal in
+that view; where its log leaves the other's is found by the parent
+chain. A corrupt
 entry is fetched from a peer and written back with `repair`; until it is,
 the replica sends no `DoViewChange` and no `RecoveryResponse` covering it.
 A replica behind the primary's trimmed log asks for state (`GetState`),
@@ -208,12 +267,101 @@ the driver's clock.
 | `StartView` | new primary → all | op, commit, last `pipeline` headers |
 | `Recovery` | recovering → all | nonce |
 | `RecoveryResponse` | normal → recovering | nonce, view; from the primary: op, commit, last `pipeline` headers |
-| `GetState`, `NewState` | lagging → primary, back | checkpoint op; a chunk |
+| `GetState`, `NewState` | lagging or joining → a normal replica, back | checkpoint op; a chunk |
+| `Reconfigure` | an entry, as `Prepare` | the next configuration |
+| `StartEpoch` | old replicas → joining replicas | epoch, the op the old epoch ends at, the old and new configurations |
+| `EpochStarted` | new replicas → replicas leaving | epoch |
+| `NewEpoch` | a replica → the sender of a message of an older epoch | the epoch and its configuration |
 
 ### V15 Events and refusals
 Events: `Acknowledged`, `Apply`, `ViewChanged`, `Mode`, `Stopped`,
-`CheckpointWanted`, `CheckpointChunk`, `LossDeclared`. Refusals at once,
-typed: `NotPrimary`, `Full`, `Busy`, `Stopped`, `Recovering`.
+`CheckpointWanted`, `CheckpointChunk`, `LossDeclared`, `EpochStarted`,
+`Retired`. Refusals at once, typed: `NotPrimary`, `Full`, `Busy`,
+`Stopped`, `Recovering`, `Reconfiguring`, `Configuration`.
+
+### V16 The step
+```rust
+fn step(&mut self, input: Input<'_>, out: &mut Outputs)
+```
+| Input | From |
+|---|---|
+| A message, its header checked | the bus |
+| A tick | the driver's clock, at a fixed period |
+| A journal completion: appended, flushed through an op, a record durable, an entry read, the log opened with its report | `longshore_wal` |
+| A peer reachable or unreachable | the bus |
+| A call: `submit`, `checkpointed`, a checkpoint chunk, `reconfigure`, `declare_loss` | the application |
+
+| Output | To |
+|---|---|
+| A message to a replica, or to all | the bus |
+| A journal request: append, read, set the record, truncate, trim, reset, repair, remove | `longshore_wal` |
+| An event (V15) | the application |
+
+`step` does nothing else: no I/O, no clock, no allocation, no source of
+randomness. Timeouts are counted in ticks inside the replica, as
+TigerBeetle counts them, with backoff and with jitter from a generator
+seeded by the group's settings and the replica's index. Outputs go into a
+buffer of planned size; when it is full the replica drops what the
+protocol resends (V12) and keeps what it does not. Two replicas given
+the same inputs in the same order are in the same state, byte for byte,
+which the stress simulator checks by running each replica twice.
+
+### V17 Membership
+As VR Revisited section 7. A group's **configuration** is its replicas'
+endpoints in order; its **epoch** numbers its configurations from 0. Both
+are in every replica's record, and every message carries the epoch.
+
+- **Asking.** `reconfigure(group, next)` on the primary, where `next` has
+  at least three replicas, or exactly one, and at most the largest
+  configuration planned. The new threshold is the largest `f'` with
+  `2f' + 1` at most its size. The primary seals a `Reconfigure` entry
+  holding `next` and from that moment refuses every other submission with
+  `Reconfiguring`: it is the last entry of its epoch.
+- **Committing.** The entry is prepared and committed as any other. It is
+  not handed to the application as an entry; the application is told with
+  `EpochStarted`. When it commits, each old replica raises its epoch,
+  records both configurations, and takes status `transitioning`; the
+  primary sends `Commit` to the old replicas and `StartEpoch` to those
+  that join.
+- **The new group.** A replica of the next configuration, old or joining,
+  that learns of the epoch records it, sets its view to 0, and takes
+  status `transitioning`. It brings its log up to the epoch's last op by
+  state transfer from old replicas and new ones, then takes status normal
+  in view 0 of the new epoch and sends `EpochStarted` to the replicas
+  that leave. The new epoch starts in view 0 whatever view the old one
+  ended in, or two primaries could arise from `StartEpoch`s of different
+  views (8.3).
+- **Leaving.** A replica that is not in the next configuration answers
+  state transfer until `f' + 1` replicas of the new group have sent
+  `EpochStarted`; then it reports `Retired`, and its log is removed
+  (`add-wal`, `remove`). Until then it resends `StartEpoch` on a timer to
+  the new replicas it has not heard from.
+- **Old epochs.** A replica accepts no message of an earlier epoch and
+  answers its sender with `NewEpoch`. A message of a later epoch makes it
+  learn that epoch first.
+- **With a view change.** A new primary whose last entry is a
+  `Reconfigure` accepts no submission; if the entry is committed it sends
+  `StartEpoch`. A `Reconfigure` that is not the last entry has already
+  taken effect and is ignored. The old group can still change views
+  while the new one serves; it accepts nothing, so it cannot disturb the
+  new one's order.
+- **With recovery.** A replica that recovers while a reconfiguration is
+  under way is told the next epoch; if it is not in it, it retires;
+  otherwise it recovers from the new group.
+- **Warm joining.** A replica can be added as a **learner** first: it is
+  sent the checkpoint and the log and follows `Prepare`s without a vote
+  and without being counted in any quorum. `reconfigure` then names
+  replicas that are already nearly up to date, so the time in which the
+  group accepts nothing is short (7.5). A learner that is never named
+  leaves by `retire`.
+- **Knowing it is done.** `EpochStarted` is reported on a replica of the
+  new group when it is normal in the new epoch. An entry submitted to the
+  new group and acknowledged shows that `f' + 1` of it are up to date,
+  the paper's `CheckEpoch`; only then may the machines that left be shut
+  down.
+- **Memory.** Tables are planned for the largest configuration a group
+  may take (`VsrSizes`); a bus keeps a link a peer of the old and of the
+  new configuration while both are needed.
 
 ## Theorems (checked by stateright)
 - **T1** An acknowledged entry is lost only if `f + 1` replicas lose their
@@ -228,6 +376,15 @@ typed: `NotPrimary`, `Full`, `Busy`, `Stopped`, `Recovering`.
 - **T7** Acknowledged entries form an append-only log: an entry
   acknowledged before another was submitted precedes it in every
   replica's committed log (linearizable against a sequential log).
+- **T8** Every entry committed in an epoch is in the log of the next, in
+  its place, before anything the next epoch commits.
+- **T9** After a `Reconfigure` entry no other entry is prepared in its
+  epoch, and no two replicas are primary in the same epoch and view.
+- **T10** A replica that left reports `Retired` only after `f' + 1`
+  replicas of the new group are normal in the new epoch; a learner's
+  answer is counted in no quorum.
+- **T11** A replica given the same inputs in the same order reaches the
+  same state and gives the same outputs.
 
 ## The driver's contract (checked by the explorer)
 1. In guarded mode a `PrepareOk` leaves only after the sync covering its
@@ -256,11 +413,42 @@ New crate. UltraGraphDB adopts it at its stage 8, in its own repository;
 its Round frame needs the group and commit fields the note lists, a change
 to its PROTOCOL.
 
-## Open Questions
-- Membership changes (VR Revisited section 7).
-- Latest-state reads: a lease or a round of messages.
-- Whether the crate should keep VR's client table.
-- Flexible quorums.
+## Questions settled
+The questions this design left open, answered and folded into the
+contract above. None is open.
+
+1. **Membership changes: in this change** (V17), as VR Revisited section 7
+   gives them, by the user's decision: replicas join, leave and are
+   replaced, and a group grows or shrinks, while it serves. Replacing a
+   lost replica by a new machine of the same index needs no change of
+   membership: it starts `recovering` (V8). Learners keep the time in
+   which a group accepts nothing short.
+2. **Latest-state reads: by a round of messages, never by a lease; and not
+   in this change.** A lease is safe only while clocks on different
+   machines drift within a bound (the paper says so of Harp's leases,
+   6.3.1), and this protocol reads no clock at all: its time is ticks
+   (V16), its timers its own settings (first principle 6), and correctness
+   comes before latency. A round costs one exchange for every read waiting
+   when it starts. UltraGraphDB's reads at a closed epoch need neither,
+   and reads at backups (6.3.2) need only the commit number a replica
+   already has. When a user needs it, it comes as `confirm`; a lease could
+   follow only as a setting of a deployment that can bound its drift,
+   justified by a benchmark (first principle 7).
+3. **A client table in the crate: no.** VR's client table (4.1) makes a
+   retried request take effect once. Here an entry is opaque: only its
+   application can tell a retry from a new request, and its table of
+   sessions belongs in its state machine, where it is replicated because
+   it is built from applied entries, and sized by the application, not by
+   the crate's plan (first principle 2). The crate gives what that needs:
+   every replica applies the same entries in the same order, each once
+   (T6). `docs/vsr.md` says how an application gets exactly-once.
+4. **Flexible quorums: no; majorities.** A smaller replication quorum buys
+   latency only in groups of five or more, at the price of a larger
+   quorum for a view change. In a group of three there is nothing to
+   take, and with acknowledgement from memory it would leave an
+   acknowledged entry in one machine's memory. Majorities keep the
+   paper's argument (8.1) as it is and `f` the one setting of a
+   configuration.
 
 ## Evaluation against the Miniature Guide to Critical Thinking
 

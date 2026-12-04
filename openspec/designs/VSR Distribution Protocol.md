@@ -70,7 +70,8 @@ A group is `2f + 1` replicas, with `f` a setting of the group and `f = 1` the co
 has one primary. A core hosts replicas of many groups and drives them from one thread. Replicas talk core to core: a
 core reaches each peer core that hosts a replica of one of its groups over one link of its bus, and every group between
 those cores shares it. Which groups exist and where their replicas sit is the application's configuration, given at build.
-Membership is fixed in the first version (*Open questions*).
+A group's membership changes while it serves, as VR Revisited's section 7 gives it: replicas join, leave and are
+replaced, and a group grows or shrinks (*Membership*).
 
 A replica fails by crashing or by losing messages; it never lies. A disk may lose or corrupt what it holds, which
 checksums detect. Replicas are assumed failure independent, the condition VR Revisited names, and *The exposure* states
@@ -478,20 +479,50 @@ phases through the binaries* holds the full tables.
   known. Estimated, not measured: a drive flushing its cache at 6.2 ms per sync would make the partition's sync 75 to 90%
   of a one-connection, one-relation commit.
 
+## Membership
+
+A group's configuration is its replicas' endpoints in order, and its epoch numbers its configurations from 0. Both are in
+every replica's record, and every message carries the epoch. The application asks the primary to `reconfigure` to a next
+configuration of at least three replicas, or exactly one. The primary seals a `Reconfigure` entry, the last of its epoch,
+and refuses submissions until the next epoch serves. When the entry commits, the old replicas take status
+`transitioning`; the replicas of the next configuration bring their logs up to the epoch's last entry by state transfer
+and start the new epoch in view 0, whatever view the old one ended in; the replicas that leave answer state transfer
+until `f' + 1` of the new group have started, and then retire and remove their logs. A replica accepts no message of an
+earlier epoch and answers its sender with the new one.
+
+A replica can be added as a learner first: it follows `Prepare`s with no vote and is counted in no quorum, so a
+reconfiguration names replicas that are already nearly up to date and the time in which the group accepts nothing stays
+short. Replacing a lost machine by a new one of the same index is no change of membership: the new one starts
+`recovering`. TigerBeetle reserves an epoch in its header and has not built reconfiguration, so this part rests on the
+paper alone, and on the models that check it (`vsr-checking.md`).
+
+## One state machine
+
+A replica is one deterministic function, `step(input, outputs)`. Its inputs are a checked message, a tick, a completion
+of the journal, a peer becoming reachable or unreachable, and a call of the application; its outputs are messages for the
+bus, requests to the journal and events for the application. It does no I/O, reads no clock, allocates nothing and draws
+no randomness: timeouts are counted in ticks, and their jitter comes from a generator seeded by the group's settings and
+the replica's index. Two replicas given the same inputs in the same order are in the same state, byte for byte. That is
+what lets stateright run the real replicas as its actors, and a stress simulator drive whole groups from one seed through
+crashes, partitions, disk faults and reconfigurations, and replay any failure from its seed.
+
+## Questions settled
+
+- **Membership** is in the first version (*Membership*).
+- **A latest-state read** is confirmed by a round of messages, never by a lease, and not in the first version. A lease is
+  safe only while clocks drift within a bound, and the protocol reads no clock. UltraGraphDB's reads at a closed epoch
+  need neither.
+- **A client table** is not kept by the crate. An entry is opaque, so only its application can tell a retry from a new
+  request; its table of sessions belongs in its state machine, where applied entries replicate it. The crate gives what
+  that needs: every replica applies the same entries in the same order, each once.
+- **Flexible quorums** are not used; quorums are majorities. A smaller replication quorum buys latency only from five
+  replicas up, and with acknowledgement from memory it would leave an acknowledged entry in one machine's memory.
+
 ## Open questions
 
 - What thresholds should G1 and G2 require? A gain that does not repay a recovery protocol and a changed reply should stop
   the fast path, and the numbers should be fixed before the measurements are seen.
 - Should the acknowledgement rule be a setting beyond `W`, such as a named durability mode, or is `W` = 0 enough?
-- Membership: VR Revisited's reconfiguration (section 7) is left out of the first version. UltraGraphDB moving a
-  partition between nodes needs it, and so does admitting a restarted witness.
-- How does a latest-state read avoid a deposed primary: a leader lease, which depends on bounded clock drift, or a round
-  of messages per read, which costs what memory acknowledgement saved? The crate could offer both and let the group
-  choose.
-- Should the crate keep VR's client table, a sender's last request and its reply, for exactly-once? Every application
-  that retries needs one; UltraGraphDB has its own session table.
-- Should flexible quorums join this protocol, as TigerBeetle uses them? A smaller replication quorum held only in memory
-  means fewer copies of an acknowledged entry, so the exposure needs restating first.
 - For UltraGraphDB: a declared loss is not local. Other partitions hold marks and referrer-set memberships from
   registrations the lost group answered, clients hold tokens above the position, and reverse-read completeness rests on
   those sets. What must a declaration do across the cluster to restore P24's rules?

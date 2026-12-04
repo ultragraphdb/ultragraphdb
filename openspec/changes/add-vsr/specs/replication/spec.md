@@ -18,7 +18,7 @@ driven like `Files` and `Net` from the core's one thread. A group SHALL be
 ### Requirement: Entries in the application's format
 A message between replicas SHALL start with a header whose layout the
 application's format declares, extending the log's format with the
-command, cluster, group, view, commit number and preparing replica, and
+command, cluster, group, epoch, view, commit number and preparing replica, and
 every message's checksum SHALL be checked before anything in it is used.
 A prepare SHALL be an entry, the same bytes on the wire, in memory and in
 the journal. A group's replicas SHALL share the log identity of its
@@ -90,7 +90,11 @@ corrupt entry among those headers SHALL send no `DoViewChange`.
 - **THEN** a new primary starts the next view, and every entry acknowledged before the crash is in its log
 
 ### Requirement: Recovery by the marker
-A restarting replica SHALL open its log and read its mode marker. With a
+A replica's log SHALL be made in one of three ways its caller names:
+with its group, normal and empty; as a replacement for a lost replica of
+the same index, `recovering`; or joining, for a reconfiguration to add. A
+replica that finds no log and is not told which SHALL refuse to start. A
+restarting replica SHALL open its log and read its mode marker. With a
 guarded or clean marker and no corrupt entry reported by its log, it SHALL
 rejoin from its disk; with a fast marker or a corrupt entry it SHALL take
 status `recovering`, send `Recovery` with a fresh nonce, and neither vote
@@ -102,6 +106,10 @@ repaired.
 #### Scenario: A fast replica restarts
 - **WHEN** a replica restarts with a fast marker
 - **THEN** it casts no vote until it has recovered from the primary and one other normal replica
+
+#### Scenario: A replacement
+- **WHEN** a new machine takes the place of a lost replica, with its index and an empty disk
+- **THEN** it starts `recovering` and casts no vote until it has recovered
 
 #### Scenario: A corrupt entry found on restart
 - **WHEN** a replica with a guarded marker restarts and its log reports a corrupt entry
@@ -147,3 +155,56 @@ suite.
 #### Scenario: A lossy bus
 - **WHEN** a bus drops, duplicates and reorders a third of the messages
 - **THEN** every submitted entry is still committed, each applied once
+
+### Requirement: One deterministic state machine
+The protocol SHALL be one function of a replica's state and an input,
+giving outputs: a message, a tick, a journal completion, a peer's
+reachability or a call of the application in; messages, journal requests
+and events out. It SHALL do no I/O, read no clock, draw no random number
+and allocate nothing; time SHALL come in as ticks, a nonce SHALL be a
+counter in the replica's record, and the jitter of its timeouts SHALL
+come from a generator seeded by its settings. Two replicas given the same
+inputs in the same order SHALL reach the same state and give the same
+outputs.
+
+#### Scenario: Replayed from its inputs
+- **WHEN** a replica's inputs in a run are given again, in the same order, to a replica built the same way
+- **THEN** its state and its outputs are the same, byte for byte
+
+#### Scenario: Stressed from a seed
+- **WHEN** the stress simulator runs a group from a seed with messages lost, duplicated, reordered and delayed, replicas crashed with and without their memory, disks faulted, and the membership changed
+- **THEN** the theorems hold after every step, and a failing run is run again from its seed and its commit
+
+### Requirement: Membership changes
+A group's replicas SHALL be changed while it serves, as VR Revisited
+section 7 specifies: a `Reconfigure` entry holding the next configuration
+is the last of its epoch, after which the primary refuses submissions;
+when it commits, the replicas of the next configuration bring their logs
+up to it by state transfer, start the next epoch in view 0, and tell the
+replicas that leave, each of which retires only after `f' + 1` replicas
+of the new group have started the epoch. Every message SHALL carry its
+epoch; a replica SHALL accept none of an earlier epoch and tell its
+sender of the later one. A replica SHALL be addable as a learner, which
+follows without a vote and is counted in no quorum. The next
+configuration SHALL have at least three replicas, or one, and no more
+than the group was planned for.
+
+#### Scenario: A replica replaced
+- **WHEN** a group of three is reconfigured to drop one replica and take a new one, with entries submitted before, during and after
+- **THEN** every entry acknowledged before is in the new group's log in its place, submissions during are refused, those after are committed by the new group, and the replica that left reports that it has retired
+
+#### Scenario: A group grown and shrunk
+- **WHEN** a group of three is reconfigured to five and later back to three
+- **THEN** each configuration commits with its own majority, and no entry is lost or reordered
+
+#### Scenario: The primary fails during a reconfiguration
+- **WHEN** the primary crashes after preparing a `Reconfigure` entry
+- **THEN** the old group's new primary accepts no submission, completes or discards the entry as its view change decides, and at no time do two replicas act as primary of one epoch and view
+
+#### Scenario: A message of an old epoch
+- **WHEN** a replica of the new epoch receives a message of the old one
+- **THEN** it does not act on it and tells its sender of the new epoch and its configuration
+
+#### Scenario: A learner
+- **WHEN** a learner follows a group and is then named in a reconfiguration
+- **THEN** its answers before the epoch starts are counted in no quorum, and the time in which the group refuses submissions is that of copying only what the learner still lacked

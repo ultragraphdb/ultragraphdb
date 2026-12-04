@@ -17,8 +17,17 @@ builds the base protocol of that design.
   - **Groups** of `2f + 1` replicas, or of one, many groups to a core,
     driven from the core's one thread over `Io`, planned at build
     (`VsrConfig::plan`) and driven like `Files` and `Net`.
+  - **One deterministic state machine**: the whole protocol is one
+    function from a replica's state and an input (a message, a tick, a
+    journal completion, a call) to outputs (messages, journal requests,
+    events), with no I/O, no clock and no source of randomness, so the
+    code that ships is the code that is model-checked and stress tested
+    from a seed.
   - **Viewstamped Replication** as VR Revisited specifies it: normal
-    operation, view change, recovery with a nonce, and state transfer;
+    operation, view change, recovery with a nonce, state transfer, and
+    **reconfiguration**: replicas joining, leaving and being replaced, and
+    a group growing or shrinking, while it serves, with learners to keep
+    the pause short;
     with prepares pipelined, the commit number carried in every prepare,
     a view change carrying headers rather than whole logs, and a lagging
     replica fetching only what it lacks, found by the parent chain.
@@ -46,7 +55,8 @@ builds the base protocol of that design.
   - **A declared loss**: a group that cannot recover stops, reports what it
     knows, and serves again only when an operator declares the loss on the
     replica chosen as the source.
-- **Checks** (`vsr-checking.md`): stateright's actor model over the real
+- **Checks** (`vsr-checking.md`): a stress simulator that drives the real
+  replicas from a seed; stateright's actor model over the real
   replicas, in small bounded models, with the theorems as properties and
   the replica's statechart as the coverage map; longshore's explorer for
   the driver; deliberate bugs each found; `cargo-mutants` over the crate;
@@ -56,9 +66,10 @@ builds the base protocol of that design.
   host over Unix sockets with injected delay; a first latency figure on a
   DGX Spark pair, deciding nothing; `docs/vsr.md`.
 - **Not in this change:** the fast path after CURP (gate G2, its own change
-  after G1); membership changes; a latest-state read on a primary;
-  measuring G1 on real nodes (`verify-vsr`); a client table for
-  exactly-once, which stays the application's.
+  after G1); a latest-state read on a primary (by a round of messages
+  when a user needs it, never a lease); flexible quorums; measuring G1 on
+  real nodes (`verify-vsr`); a client table for exactly-once, which stays
+  the application's.
 
 ## Impact
 - Affected specs: `replication` (ADDED); `model-checking` (ADDED:
@@ -68,8 +79,8 @@ builds the base protocol of that design.
   continues a log after a checkpoint it never held; and `add-statechart`
   (the `statechart!` declaration of the crate `longshore_statechart`), with
   a fallback if it is not done first.
-- UltraGraphDB, outside this repository: its Round frame needs the group
-  and commit fields the note lists.
+- UltraGraphDB, outside this repository: its Round frame needs the group,
+  commit and epoch fields the note lists.
 - Affected code: new `crates/longshore_vsr`; the workspace `Cargo.toml`;
   `scripts/test-explore.sh`, `scripts/test-linux.sh`,
   `scripts/test-mutants.sh`; `crates/longshore-bench`; `docs/vsr.md`;

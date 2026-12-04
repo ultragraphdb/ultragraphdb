@@ -33,13 +33,15 @@ conformance suite check 1 to 5 against the real code.
 
 The fork longshore uses (`marvin-hansen/stateright`) has an actor model and two consensus examples, `examples/raft.rs`
 and `examples/paxos.rs`, that are the template. Because the protocol does no I/O, its replicas are the actors
-themselves, not a model of them: what is checked is the code that ships.
+themselves, not a model of them: what is checked is the code that ships. A replica is one deterministic function,
+`step(input, outputs)`, with no I/O, clock, allocation or randomness in it, so an actor's handler is one call of it and
+the outputs it leaves are the actor's sends and saves.
 
 | stateright | longshore_vsr |
 |---|---|
 | `Actor::on_start(id, storage)` | A replica built, or restarted from what it synced |
 | `on_msg` | A message the bus delivered |
-| `on_timeout` | A heartbeat, a view-change timeout, a peer missed, and a sync completing |
+| `on_timeout` | A tick, which is all the time a replica has, and a sync completing |
 | `Storage`, `Out::save` | What the log and the state record hold once synced |
 | `Crash`, `Recover`, `max_crashes` | A crash that loses memory and keeps the disk; how many replicas are down at once |
 | `Network::UnorderedNonDuplicating`, `UnorderedDuplicating` | The bus's promise: any order, with or without duplicates |
@@ -59,7 +61,11 @@ stops acting, and the crashes may take all three down, which is the deterministi
 **Theorems, as `Always` properties.** An acknowledged entry is lost only if `f + 1` replicas lose their memory before
 reacting; such a loss is at most `W`; a group with `f + 1` amnesiac replicas serves nothing until a loss is declared;
 a `recovering` replica's vote is never counted; the committed log is a prefix on every replica in every view; a view
-has at most one primary; a backup never applies an uncommitted entry.
+has at most one primary; a backup never applies an uncommitted entry. For membership: a new epoch starts with every entry
+the old one committed, in its place; no entry is prepared in an epoch after its `Reconfigure`, and an epoch and view
+have at most one primary; a replica retires only when `f' + 1` of the new group have started, and a learner is counted
+in no quorum. And a replica given the same inputs in the same order reaches the same state. `add-vsr` numbers them T1
+to T11.
 
 **Scenarios, as `Sometimes` properties.** Each model also states what it must reach: a commit, a completed view change,
 a recovery, guarded mode, a declared loss. A model that cannot reach its own scenario fails, so a bound set too tight
@@ -124,10 +130,26 @@ bounds make its own scenario deep and everything else shallow:
 | `shared_link` | 2 groups of 3, 1 submission each, 1 crash | Messages of two groups on one link kept apart |
 | `five` | 5 replicas, 1 submission, 3 crashes at once | Amnesia and recovery at `f = 2` |
 | `fast_path` | 3 replicas and 2 senders, commuting and conflicting entries, 1 crash | A fast acknowledgement, a fallback, a replay after a view change (after G1) |
+| `replace` | 3 replicas and 1 joining, 1 submission before and 1 after, 1 crash | One replica replaced: `Reconfigure` committed, the new epoch in view 0, the old replica retired |
+| `grow_shrink` | 3 to 5 and 5 to 3, 1 submission in each epoch | A threshold changed; a message of the old epoch answered with `NewEpoch` |
+| `reconfigure_view_change` | 3 and 1 joining, 1 submission, 1 crash of the primary after `Reconfigure` is prepared | A new primary finishing a reconfiguration; one that finds it uncommitted |
+| `learner` | 3 and 1 learner, 2 submissions | A learner following with no vote, then named in a configuration |
 
 Their union, not any one of them, must cover the graph. Seeded random walks (`spawn_simulation`)
 run the same properties at bounds too large to exhaust, to reach long histories the small models
 cannot. Models run side by side as parts of `scripts/test-explore.sh`, on macOS and in the Linux container.
+
+### The stress simulator
+
+Exhaustive models are small by design. What they cannot reach, long histories with many faults at once, a stress
+simulator reaches: whole groups of real replicas, their journals on the simulated disk and their bus on the simulated
+network, driven from one seed, as TigerBeetle's VOPR drives its replicas. The seed chooses the group's size, the
+workload, and when replicas crash, restart with or without their disks, are cut off, lose or corrupt sectors, and join
+or leave. Because `step` is deterministic, a run is its seed: a failure replays as an ordinary test from the seed and the
+commit, and each replica is run twice from the same inputs and must end in the same state, byte for byte. The simulator
+checks the theorems on every step, the linearizability of what was acknowledged, and that a group whose faults stay
+within what the protocol tolerates makes progress once they stop. Its coverage of the graph is reported beside the
+models', so a transition only the simulator reaches, or one nothing reaches, is seen.
 
 ## Coverage from a graph of the state machine
 
@@ -372,6 +394,11 @@ Each level must find its own, under `--cfg longshore_mutant`:
 | A fast `PrepareOk` before its marker is synced | The driver's exploration |
 | A corrupt entry with a valid successor taken for the end | The log's exploration |
 | Messages of two groups crossed on one link | `shared_link` |
+| A submission accepted after `Reconfigure` in its epoch | `replace` |
+| A new epoch started in the old epoch's view | `reconfigure_view_change` |
+| A replica retired before `f' + 1` of the new group started | `replace`, `grow_shrink` |
+| A learner's `PrepareOk` counted | `learner` |
+| A message of an earlier epoch accepted | `grow_shrink` |
 
 `cargo-mutants` then runs over both crates, as it does over the cache (`scripts/test-mutants.sh`): a mutant no check
 catches fails the run unless listed with a reason.
@@ -388,8 +415,9 @@ catches fails the run unless listed with a reason.
 - `macro_rules!` parses nested choices by recursion, but a slip in its syntax gives a terse "no rules expected" error.
   Tests of malformed input keep the grammar honest. If the errors prove too poor, a procedural macro on `std`'s
   `proc_macro` alone, without `syn`, gives better ones, at the cost of a small crate of its own.
-- Whether other machines longshore explores (`Net`'s connections, `Files`, the cache) move to `statechart!`, so
-  coverage comes from their graphs rather than from cases listed by hand, at most sixteen.
+- Settled in `add-statechart`: the other machines longshore explores (`Net`'s connections, `Files`, the cache) move to
+  `statechart!` one a change, the cache's first, and the published crates' only once `longshore_statechart` is
+  published; a machine moves when its coverage has a known gap or it is being changed anyway.
 - What floors should pair and configuration coverage hold to before G1?
 
 ## Sources
