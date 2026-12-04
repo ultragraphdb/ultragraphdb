@@ -101,6 +101,9 @@ pub(crate) struct TableBlock {
     /// one taken.
     pub(crate) valid: [bool; 2],
     pub(crate) number: u64,
+    /// A copy did not verify at opening: the next barrier writes the
+    /// block, over that copy.
+    pub(crate) heal: bool,
 }
 
 /// A read in flight.
@@ -155,8 +158,10 @@ pub(crate) struct Opening {
     pub(crate) flying: u32,
     /// Whether the step's one operation is in flight.
     pub(crate) sent: bool,
-    /// The highest barrier number found.
+    /// The highest barrier number found, in a table block or a record.
     pub(crate) highest: u64,
+    /// Why opening fails, when its barrier did.
+    pub(crate) error: Option<crate::WalError>,
     /// Which copies of the header verified.
     pub(crate) header: [bool; 2],
 }
@@ -169,6 +174,7 @@ impl Opening {
         flying: 0,
         sent: false,
         highest: 0,
+        error: None,
         header: [false; 2],
     };
 }
@@ -180,9 +186,7 @@ pub(crate) enum Leg {
     ToFlushed,
     /// From `F` to `t`: taken together, or not at all.
     ToTarget,
-    /// Reading an entry that was taken, to write it again.
-    Again,
-    /// Writing it again.
+    /// Writing an entry that was taken again where it was read.
     Writing,
 }
 
@@ -200,28 +204,34 @@ pub(crate) struct Walk {
     pub(crate) blocks: u32,
     /// Whether the place was read a second time.
     pub(crate) again: bool,
+    /// The blocks a second read takes: 0 for as many as an entry may
+    /// fill, 1 for the first block alone, then what its header names.
+    pub(crate) width: u32,
+    /// The leg the walk is on, or goes back to after a write.
+    pub(crate) then: Leg,
     /// Whether its read or write is in flight; if not, it waits for room.
     pub(crate) sent: bool,
     /// The op a repair wrote, from which this walk goes on; 0 for a walk
     /// of opening.
     pub(crate) from: u64,
-    /// Where the walk ended: the op through which entries are taken.
-    pub(crate) upto: u64,
 }
 
 /// What a scan buffer is doing for opening.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Job {
     Free,
-    /// Reading copy `copy` of table block `index`.
+    /// Reading copy `copy` of table block `index`, or of the header;
+    /// `again` if it did not verify the first time.
     Table {
         index: u32,
         copy: u32,
+        again: bool,
     },
     /// Reading copy `copy` of the record of the log in `slot`.
     Record {
         slot: u32,
         copy: u32,
+        again: bool,
     },
     /// Walking a log.
     Walk(Walk),

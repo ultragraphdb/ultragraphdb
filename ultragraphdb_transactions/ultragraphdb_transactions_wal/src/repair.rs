@@ -137,9 +137,25 @@ impl<F: Format> Logs<F> {
         if entry.len() > SPANS_HELD {
             return Err(Refused::TooLarge);
         }
-        for span in entry {
-            if let Span::Extent { extent, .. } = *span {
-                x.hold(extent).map_err(|_| Refused::Extent)?;
+        // Every span is held, or none.
+        if entry
+            .iter()
+            .any(|s| matches!(*s, Span::Extent { extent, .. } if x.holds(extent).is_none()))
+        {
+            return Err(Refused::Extent);
+        }
+        for (held, span) in entry.iter().enumerate() {
+            let Span::Extent { extent, .. } = *span else {
+                continue;
+            };
+            if x.hold(extent).is_err() {
+                for earlier in &entry[..held] {
+                    if let Span::Extent { extent: e, .. } = *earlier {
+                        let released = x.release(e).is_ok();
+                        debug_assert!(released, "a span just held");
+                    }
+                }
+                return Err(Refused::Extent);
             }
         }
         let log = &mut self.logs[slot as usize];
@@ -262,9 +278,10 @@ impl<F: Format> Logs<F> {
             parent: end.sum,
             blocks: 0,
             again: false,
+            width: 0,
+            then: Leg::ToFlushed,
             sent: false,
             from: op,
-            upto: op,
         };
         self.walk_next(io, x, pool, n, walk);
     }

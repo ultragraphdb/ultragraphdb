@@ -46,9 +46,10 @@ impl<F: Format> Logs<F> {
                     parent: l.begin_parent,
                     blocks: 0,
                     again: false,
+                    width: 0,
+                    then: Leg::ToFlushed,
                     sent: false,
                     from: 0,
-                    upto: 0,
                 };
                 self.walk_next(io, x, pool, n, walk);
             }
@@ -92,7 +93,8 @@ impl<F: Format> Logs<F> {
         }
     }
 
-    /// Submit what the walk `walk` in scan buffer `n` does next.
+    /// Submit what the walk `walk` in scan buffer `n` does next: the read
+    /// of the entry it looks for, or its end.
     pub(crate) fn walk_next<IO: Io>(
         &mut self,
         io: &mut IO,
@@ -102,90 +104,72 @@ impl<F: Format> Logs<F> {
         mut walk: Walk,
     ) {
         let g = self.config.geometry;
-        loop {
-            let l = &self.logs[walk.slot as usize];
-            let (at, blocks) = match walk.leg {
-                Leg::ToFlushed if walk.op > l.flushed.op => {
-                    walk.leg = Leg::ToTarget;
-                    continue;
-                }
-                // Arrived at `t`: everything up to it is taken.
-                Leg::ToTarget if walk.op > l.landed.op => {
-                    walk = self.walk_taken(walk, l.landed.op);
-                    continue;
-                }
-                Leg::ToFlushed | Leg::ToTarget => match self.walk_room(walk.slot, walk.at) {
-                    Some((at, room)) => (at, room.min(g.blocks_of(l.class.entry_max))),
-                    None => {
-                        walk = self.walk_short(walk);
-                        continue;
-                    }
-                },
-                // Everything taken above what a table shows flushed was
-                // written again: the walk is done.
-                Leg::Again if walk.op > walk.upto => {
-                    self.jobs[n] = Job::Free;
-                    if walk.from != 0 {
-                        self.repair_walked(walk.slot, walk.upto);
-                    }
-                    return;
-                }
-                Leg::Again | Leg::Writing => {
-                    let note = l.note(walk.op);
-                    (note.at, note.blocks)
-                }
-            };
-            walk.at = at;
-            walk.blocks = blocks;
-            walk.sent = true;
-            let block = l.block_of(&g, at);
-            if !self.scan_read(io, x, pool, n, (block, blocks), Job::Walk(walk)) {
-                // No room now: it waits in its scan buffer, unless the
-                // set gave up meanwhile.
-                walk.sent = false;
-                if self.pool.is_some() && !self.poisoned {
-                    self.jobs[n] = Job::Walk(walk);
-                }
+        let l = &self.logs[walk.slot as usize];
+        if walk.leg == Leg::ToFlushed && walk.op > l.flushed.op {
+            walk.leg = Leg::ToTarget;
+        }
+        if walk.leg == Leg::ToTarget && walk.op > l.landed.op {
+            // Arrived at `t`: everything up to it is taken.
+            let target = l.landed.op;
+            return self.walk_end(n, &walk, target);
+        }
+        let Some((at, room)) = self.walk_room(walk.slot, walk.at) else {
+            let prefix = self.walk_short(&walk);
+            return self.walk_end(n, &walk, prefix);
+        };
+        // The largest entry its class takes, or what a first read that did
+        // not verify narrowed it to.
+        let wide = room.min(g.blocks_of(l.class.entry_max));
+        walk.at = at;
+        walk.blocks = if walk.width == 0 {
+            wide
+        } else {
+            walk.width.min(room)
+        };
+        walk.sent = true;
+        let block = l.block_of(&g, at);
+        if !self.scan_read(io, x, pool, n, (block, walk.blocks), Job::Walk(walk)) {
+            // No room now: it waits in its scan buffer, unless the set
+            // gave up meanwhile.
+            walk.sent = false;
+            if self.pool.is_some() && !self.poisoned {
+                self.jobs[n] = Job::Walk(walk);
             }
-            return;
         }
     }
 
-    /// The walk found no entry at its place, twice: the prefix ends before
-    /// it up to `F`, and at `F` beyond it, whatever lies between.
-    fn walk_short(&mut self, walk: Walk) -> Walk {
+    /// Where the prefix ends when the walk finds no entry at its place: at
+    /// the op before it up to `F`; at `F` beyond, whatever lies between,
+    /// or at the entry a repair wrote.
+    fn walk_short(&self, walk: &Walk) -> u64 {
         let l = &self.logs[walk.slot as usize];
-        let prefix = match walk.leg {
+        match walk.then {
             Leg::ToFlushed => walk.op - 1,
-            // After a repair above `F`, the repaired entry stays.
-            Leg::ToTarget | Leg::Again | Leg::Writing => l.flushed.op.max(walk.from),
-        };
-        self.walk_taken(walk, prefix)
+            Leg::ToTarget | Leg::Writing => l.flushed.op.max(walk.from),
+        }
     }
 
-    /// The log's prefix ends at `prefix`. What was taken above what its
-    /// entry shows flushed, or above its mark's prefix, is written again.
-    fn walk_taken(&mut self, walk: Walk, prefix: u64) -> Walk {
-        let l = &mut self.logs[walk.slot as usize];
-        let sure = if walk.from != 0 {
-            // A repair's walk: the prefix moves when a barrier has
-            // covered what it wrote.
-            l.flushed.op.max(walk.from)
+    /// The walk is over: the log's prefix ends at `prefix`. A repair's
+    /// prefix moves only when a barrier has covered what was written.
+    fn walk_end(&mut self, n: usize, walk: &Walk, prefix: u64) {
+        self.jobs[n] = Job::Free;
+        if walk.from != 0 {
+            self.repair_walked(walk.slot, prefix);
         } else {
+            let l = &mut self.logs[walk.slot as usize];
             l.last = l.end_of(prefix);
-            let marked = crate::disk::u32_at(&l.raw, 116) != 0;
-            if marked {
-                l.flushed.op.min(l.hold_prefix)
-            } else {
-                l.flushed.op
-            }
-        };
-        Walk {
-            leg: Leg::Again,
-            op: sure.max(l.begin_op - 1) + 1,
-            again: false,
-            upto: prefix,
-            ..walk
+        }
+    }
+
+    /// The op above which what a walk takes is written again: what the
+    /// log's entry shows flushed, or less, the prefix of its mark.
+    fn walk_sure(&self, walk: &Walk) -> u64 {
+        let l = &self.logs[walk.slot as usize];
+        let marked = walk.from == 0 && crate::disk::u32_at(&l.raw, 116) != 0;
+        if marked {
+            l.flushed.op.min(l.hold_prefix)
+        } else {
+            l.flushed.op
         }
     }
 
@@ -204,40 +188,91 @@ impl<F: Format> Logs<F> {
         let g = self.config.geometry;
         let whole = result.is_ok_and(|got| got == u64::from(walk.blocks) * u64::from(g.block));
         walk.sent = false;
-        match walk.leg {
-            Leg::ToFlushed | Leg::ToTarget => {
-                let taken = if whole {
-                    self.walk_check(io, n, &walk)
-                } else {
-                    None
-                };
-                match taken {
-                    Some(note) => {
-                        *self.logs[walk.slot as usize].note_mut(walk.op) = note;
-                        walk.op += 1;
-                        walk.parent = note.sum;
-                        walk.at.off += note.blocks;
-                        walk.again = false;
-                    }
-                    // A place that does not verify is read once more
-                    // before it is judged.
-                    None if !walk.again => walk.again = true,
-                    None => walk = self.walk_short(walk),
-                }
+        if walk.leg == Leg::Writing {
+            // The entry was written again where it was read: go on.
+            if !whole {
+                return self.broke(io, WalError::Short);
+            }
+            walk.leg = walk.then;
+            return self.walk_next(io, x, pool, n, walk);
+        }
+        walk.then = walk.leg;
+        let taken = if whole {
+            self.walk_check(io, n, &walk)
+        } else {
+            None
+        };
+        let Some(note) = taken else {
+            return self.walk_narrow(io, x, pool, n, walk, whole);
+        };
+        *self.logs[walk.slot as usize].note_mut(walk.op) = note;
+        let again = walk.op > self.walk_sure(&walk);
+        walk.op += 1;
+        walk.parent = note.sum;
+        walk.at.off += note.blocks;
+        walk.again = false;
+        walk.width = 0;
+        if again {
+            // No table shows it flushed: the bytes that verified are
+            // written where they were read, before anything rests on them.
+            walk.at.off -= note.blocks;
+            self.walk_write(io, x, pool, n, walk, note.blocks);
+        } else {
+            self.walk_next(io, x, pool, n, walk);
+        }
+    }
+
+    /// A place did not verify: it is read once more before it is judged,
+    /// its first block alone, and then exactly the blocks its header
+    /// names, so that a block beyond the entry cannot take the entry.
+    fn walk_narrow<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        x: &mut Extents,
+        pool: File,
+        n: usize,
+        mut walk: Walk,
+        whole: bool,
+    ) {
+        if !walk.again {
+            walk.again = true;
+            walk.width = 1;
+            return self.walk_next(io, x, pool, n, walk);
+        }
+        let exact = if whole && walk.width == 1 {
+            self.walk_header(io, n, &walk)
+        } else {
+            None
+        };
+        match exact {
+            Some(blocks) if blocks > 1 => {
+                walk.width = blocks;
                 self.walk_next(io, x, pool, n, walk);
             }
-            Leg::Again if !whole => self.broke(io, WalError::Short),
-            Leg::Again => self.walk_write(io, x, pool, n, walk),
-            Leg::Writing if !whole => self.broke(io, WalError::Short),
-            Leg::Writing => {
-                walk.op += 1;
-                walk.leg = Leg::Again;
-                self.walk_next(io, x, pool, n, walk);
+            Some(_) | None => {
+                let prefix = self.walk_short(&walk);
+                self.walk_end(n, &walk, prefix);
             }
         }
     }
 
-    /// Write the entry in scan buffer `n` again where it was read.
+    /// The blocks of the entry whose first block scan buffer `n` holds, if
+    /// its header is the one the walk expects.
+    fn walk_header<IO: Io>(&self, io: &mut IO, n: usize, walk: &Walk) -> Option<u32> {
+        let g = self.config.geometry;
+        let l = &self.logs[walk.slot as usize];
+        let header = io.buf(self.scan[n].buf()).get(..F::HEADER)?;
+        let chained = F::header_holds(header)
+            && F::op(header) == walk.op
+            && F::parent(header) == walk.parent
+            && F::log(header) == l.identity;
+        let size = F::size(header);
+        let fits = size as usize >= F::HEADER && size <= l.class.entry_max;
+        (chained && fits).then(|| g.blocks_of(size))
+    }
+
+    /// Write the `blocks` blocks of the entry in scan buffer `n` again
+    /// where they were read.
     fn walk_write<IO: Io>(
         &mut self,
         io: &mut IO,
@@ -245,11 +280,14 @@ impl<F: Format> Logs<F> {
         pool: File,
         n: usize,
         mut walk: Walk,
+        blocks: u32,
     ) {
         let g = self.config.geometry;
         let l = &self.logs[walk.slot as usize];
         let off = g.offset(l.block_of(&g, walk.at));
-        let range = (self.scan[n], 0, walk.blocks * g.block);
+        let range = (self.scan[n], 0, blocks * g.block);
+        walk.at.off += blocks;
+        walk.blocks = blocks;
         walk.leg = Leg::Writing;
         walk.sent = true;
         match self.files.write_at(io, x, pool, range, off) {

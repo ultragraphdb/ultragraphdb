@@ -13,4 +13,13 @@ mod log;
 mod plan;
 mod reopen;
 mod repair;
+#[expect(
+    clippy::let_underscore_untyped,
+    clippy::let_underscore_must_use,
+    clippy::shadow_unrelated,
+    clippy::unwrap_used,
+    clippy::too_many_lines,
+    reason = "a review's reproductions of what it found, kept as the reviewer wrote them"
+)]
+mod review;
 mod rig;

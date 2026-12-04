@@ -233,7 +233,12 @@ fn a_hold_for_a_table_block_survives_the_blocks_rewriting() {
         rig.logs.truncate(&mut rig.io, &mut rig.x, held_b, 1),
         Ok(())
     );
-    assert_eq!(rig.settle(), vec![Event::Truncated { log: held_b }]);
+    // Resolved: what it held above its entry's `flushed` is now flushed.
+    let resolved = rig.settle();
+    assert!(
+        resolved.contains(&Event::Truncated { log: held_b }),
+        "{resolved:?}"
+    );
     let (extent, spans) = rig.entry(100, 2);
     let refused = rig.logs.append(&mut rig.io, &mut rig.x, held_a, &spans);
     assert_eq!(refused, Err(Refused::Held));

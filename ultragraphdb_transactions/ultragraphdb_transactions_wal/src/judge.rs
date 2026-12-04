@@ -41,6 +41,8 @@ impl<F: Format> Logs<F> {
     /// The table and the records were read: load every log from its
     /// entry, then settle who owns each chunk.
     pub(crate) fn logs_loaded<IO: Io>(&mut self, io: &mut IO) {
+        // Above the highest number found in any table block or record.
+        self.barrier.next = self.opening.highest + 1;
         for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
             match self.read_entry(io, slot) {
                 Some(entry) if entry.live => self.load(io, slot, &entry),
@@ -57,11 +59,16 @@ impl<F: Format> Logs<F> {
             }
         }
         self.identities_twice();
+        // Whose claim is in doubt is settled before any chunk is given: a
+        // claim that loses a chunk is marked, and is not claimed again.
+        for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
+            self.logs[slot as usize].doubt = self.in_doubt(slot);
+        }
         // First the logs whose claim to their chunks is not in doubt.
         for doubted in [false, true] {
             for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
                 let l = &self.logs[slot as usize];
-                if l.slot != Slot::Free && self.in_doubt(slot) == doubted {
+                if l.slot != Slot::Free && l.doubt == doubted {
                     self.claim_chain(slot);
                 }
             }
@@ -77,8 +84,10 @@ impl<F: Format> Logs<F> {
         let block = &io.buf(extent.buf())[at as usize..(at + g.block) as usize];
         let room = record_area(g.block) as usize;
         let l = &mut self.logs[slot as usize];
-        // A record of another `born` is an earlier log's.
-        let own = record_of(block, slot, l.area.copy).filter(|r| r.born == e.born);
+        // A record of another `born` is an earlier log's; with neither
+        // copy read, the staging block holds nothing of the pool's.
+        let read = l.area.valid != [false, false];
+        let own = record_of(block, slot, l.area.copy).filter(|r| read && r.born == e.born);
         l.area.len = own.map_or(0, |r| r.area_len);
         let len = l.area.len as usize;
         let (from, to) = (RECORD_HEAD as usize, slot as usize * room);
@@ -140,7 +149,7 @@ impl<F: Format> Logs<F> {
     /// Give the log in `slot` the chunks of its chain, up to the first
     /// that is not its own: its chain is cut there.
     fn claim_chain(&mut self, slot: u32) {
-        let doubted = self.in_doubt(slot);
+        let doubted = self.logs[slot as usize].doubt;
         let links = self.logs[slot as usize].links;
         for k in 0..links {
             let chunk = self.logs[slot as usize].link(k).chunk;
@@ -151,11 +160,21 @@ impl<F: Format> Logs<F> {
                     continue;
                 }
                 // Two claims of one standing: the chunk is no one's.
-                Chunk::Owned(other) if self.in_doubt(other) == doubted && other != slot => {
+                Chunk::Owned(other)
+                    if self.logs[other as usize].doubt == doubted && other != slot =>
+                {
                     self.cut_at(other, chunk);
                     self.logs[other as usize].hold |= HOLD_CHUNK;
                 }
                 Chunk::Owned(_) | Chunk::Dropped { .. } | Chunk::Kept => {}
+            }
+            // The chunks from the cut on that no log owns are kept: an
+            // entry on disk names them still.
+            for j in k..links {
+                let named = self.logs[slot as usize].link(j).chunk;
+                if self.chunks.all[named as usize] == Chunk::Free {
+                    self.chunks.keep(named);
+                }
             }
             let l = &mut self.logs[slot as usize];
             l.hold |= HOLD_CHUNK;
@@ -293,6 +312,14 @@ impl<F: Format> Logs<F> {
             for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
                 if self.logs[slot as usize].slot != Slot::Free {
                     self.judge(slot);
+                }
+            }
+            // A table block with a copy that did not verify is written
+            // by opening's barrier, over that copy.
+            for b in &mut *self.blocks {
+                if b.valid != [true, true] {
+                    b.heal = true;
+                    self.due = true;
                 }
             }
             self.opening.step = Open::Marks;

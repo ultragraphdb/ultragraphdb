@@ -231,8 +231,9 @@ written again in place and synced: after a process's exit, or a failed
 sync, bytes can be read that no later sync would save.
 
 A `Report` gives the first op, the prefix, what the table shows as
-`flushed` and target, and from how many copies the table block and the
-record were read. A log is **held** when the table promises more than was
+`flushed` and target, from how many copies the table block and the
+record were read, and for a held log the first op the set cannot vouch
+for (`corrupt()`). A log is **held** when the table promises more than was
 found, or cannot be trusted:
 
 | The report shows | It means | Its user |

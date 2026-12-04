@@ -68,7 +68,9 @@ impl<F: Format> Logs<F> {
             }
         }
         for index in 0..g.table_blocks {
-            if self.blocks[index as usize].staged {
+            let b = &mut self.blocks[index as usize];
+            b.staged |= core::mem::take(&mut b.heal);
+            if b.staged {
                 self.stage_block(io, index, number);
             }
         }
@@ -319,10 +321,14 @@ impl<F: Format> Logs<F> {
                 l.area.len = 0;
             }
             Change::Truncate { .. } | Change::Reset { .. } => {
-                // A held log's user resolved it.
+                // A held log's user resolved it. What it took above the
+                // `flushed` its entry showed is flushed by the next barrier.
                 l.slot = Slot::Open;
                 l.hold = 0;
                 l.hold_prefix = 0;
+                if l.landed.op > l.flushed.op || l.shown < l.flushed.op {
+                    self.due = true;
+                }
             }
             Change::Opening => l.notes.done = None,
             Change::Mark => {

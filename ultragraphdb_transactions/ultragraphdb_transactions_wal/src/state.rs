@@ -224,6 +224,8 @@ pub(crate) struct LogState {
     /// What opening found of the log, until it is reported.
     pub(crate) report: Option<crate::Report>,
     pub(crate) repair: Repair,
+    /// At opening: whether the log's claim to its chunks is in doubt.
+    pub(crate) doubt: bool,
     /// The spans of the entry an open log's repair writes, held until it
     /// is submitted.
     pub(crate) spans: Box<[Option<longshore_file::Span>]>,
@@ -291,6 +293,7 @@ impl LogState {
             raw,
             report: None,
             repair: Repair::None,
+            doubt: false,
             spans,
         }
     }

@@ -323,8 +323,11 @@ poisoned first: a write in flight may still read the page.
 `open(path, policy)` reads the header, then both copies of every table
 block and of every record (C8). A read that fails, at opening, counts as
 bytes that do not verify, and a place that does not verify is read once
-more before it is judged; only a pool with no readable header, or one
-whose header does not match the plan, fails to open. An entry of the
+more before it is judged: a copy of the header, of a table block or of a
+record as a whole; an entry by its first block alone, and then by
+exactly the blocks its header names, so that a block beyond an entry
+cannot take the entry with it. Only a pool with no readable header, or
+one whose header does not match the plan, fails to open. An entry of the
 table whose numbers do not keep the plan's bounds makes its copy of the
 block one that does not verify. From each slot's
 entry in the newer copy of its table block the set has the log's
@@ -471,8 +474,10 @@ failed sync, bytes can be read that no later sync would save. What a
 table entry shows as `flushed` was made durable by a barrier that
 completed (C6); everything else the report rests on is written again
 before the report is made: the blocks of every entry taken above `F`,
-and the copy that was read of every table block and of every record,
-each in place with the bytes that were read, followed by one sync. A
+from the buffer in which they verified, and the copy that was read of
+every table block and of every record, each in place with the bytes
+that were read, followed by one sync. A table block of which a copy did
+not verify is then written by opening's barrier, over that copy. A
 write that puts the same bytes where they are changes nothing if it is
 lost or torn. Then one barrier marks the holds and, under
 `Policy::Alone`, makes its truncations (C13). Only then is each log

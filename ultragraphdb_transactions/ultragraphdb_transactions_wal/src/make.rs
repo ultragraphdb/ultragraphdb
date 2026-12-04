@@ -35,6 +35,10 @@ impl<F: Format> Logs<F> {
         if self.state != SetState::Empty {
             return Err(Refused::NotOpen);
         }
+        // One event of the set itself waits at a time.
+        if !self.set_events.is_empty() {
+            return Err(Refused::Busy);
+        }
         self.keep_path(path)?;
         io.buf(self.zero.buf()).fill(0);
         let flags = self.pool_flags().with_create(true).with_exclusive(true);

@@ -33,6 +33,10 @@ impl<F: Format> Logs<F> {
         if self.state != SetState::Empty {
             return Err(Refused::NotOpen);
         }
+        // One event of the set itself waits at a time.
+        if !self.set_events.is_empty() {
+            return Err(Refused::Busy);
+        }
         self.keep_path(path)?;
         let ticket = self
             .files
@@ -80,7 +84,9 @@ impl<F: Format> Logs<F> {
     /// Submit what the step opening is at can now submit.
     pub(crate) fn open_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) {
         if self.poisoned {
-            return self.fail(io, WalError::Poisoned);
+            // Its barrier failed: opening fails, with why.
+            let error = self.opening.error.take().unwrap_or(WalError::Poisoned);
+            return self.fail(io, error);
         }
         let Some(pool) = self.pool else {
             return;
@@ -135,13 +141,18 @@ impl<F: Format> Logs<F> {
             return;
         }
         let at = self.config.geometry.header_at(copy);
-        let job = Job::Table { index: 0, copy };
+        let job = Job::Table {
+            index: 0,
+            copy,
+            again: self.opening.cursor == 1,
+        };
         self.opening.sent = self.scan_read(io, x, pool, 0, (at, 1), job);
     }
 
     /// A copy of the header was read: this plan's pool, another's, or
     /// none. Both copies are read, so that one that does not verify is
-    /// written again from the other.
+    /// written again from the other; one that does not verify is read
+    /// once more before it is judged.
     fn header_done<IO: Io>(&mut self, io: &mut IO, copy: u32, whole: bool) {
         let block = self.config.geometry.block as usize;
         let bytes = &io.buf(self.scan[0].buf())[..block];
@@ -154,15 +165,20 @@ impl<F: Format> Logs<F> {
         match check {
             PoolCheck::Ours => self.opening.header[copy as usize] = true,
             PoolCheck::Mismatch => return self.fail(io, WalError::Mismatch),
+            PoolCheck::NotAPool if self.opening.cursor == 0 => {
+                // The same copy, once more.
+                self.opening.cursor = 1;
+                return;
+            }
             PoolCheck::NotAPool => {}
         }
+        self.opening.cursor = 0;
         if copy == 0 {
             self.opening.step = Open::Header(1);
         } else if self.opening.header == [false, false] {
             self.fail(io, WalError::NotAPool);
         } else {
             self.opening.step = Open::Tables;
-            self.opening.cursor = 0;
         }
     }
 
@@ -177,10 +193,21 @@ impl<F: Format> Logs<F> {
                 return;
             };
             let (item, copy) = (self.opening.cursor / 2, self.opening.cursor % 2);
+            let again = false;
             let (at, job) = if tables {
-                (g.table_at(copy, item), Job::Table { index: item, copy })
+                let job = Job::Table {
+                    index: item,
+                    copy,
+                    again,
+                };
+                (g.table_at(copy, item), job)
             } else {
-                (g.record_at(item, copy), Job::Record { slot: item, copy })
+                let job = Job::Record {
+                    slot: item,
+                    copy,
+                    again,
+                };
+                (g.record_at(item, copy), job)
             };
             if !self.scan_read(io, x, pool, n, (at, 1), job) {
                 return;
@@ -212,18 +239,36 @@ impl<F: Format> Logs<F> {
         let job = core::mem::replace(&mut self.jobs[n], Job::Free);
         self.opening.flying = self.opening.flying.saturating_sub(1);
         let block = u64::from(self.config.geometry.block);
+        let whole = result.is_ok_and(|got| got == block);
+        let Some(pool) = self.pool else {
+            return;
+        };
+        let g = self.config.geometry;
         match (job, self.opening.step) {
-            (Job::Table { copy, .. }, Open::Header(_)) => {
-                let whole = result.is_ok_and(|got| got == block);
-                self.header_done(io, copy, whole);
+            (Job::Table { copy, .. }, Open::Header(_)) => self.header_done(io, copy, whole),
+            (Job::Table { index, copy, again }, _) => {
+                // A copy that does not verify is read once more before it
+                // is given up.
+                if !self.table_copy(io, n, index, copy, whole) && !again {
+                    let once_more = Job::Table {
+                        index,
+                        copy,
+                        again: true,
+                    };
+                    let at = (g.table_at(copy, index), 1);
+                    let _: bool = self.scan_read(io, x, pool, n, at, once_more);
+                }
             }
-            (Job::Table { index, copy }, _) => {
-                let whole = result.is_ok_and(|got| got == block);
-                self.table_copy(io, n, index, copy, whole);
-            }
-            (Job::Record { slot, copy }, _) => {
-                let whole = result.is_ok_and(|got| got == block);
-                self.record_copy(io, n, slot, copy, whole);
+            (Job::Record { slot, copy, again }, _) => {
+                if !self.record_copy(io, n, slot, copy, whole) && !again {
+                    let once_more = Job::Record {
+                        slot,
+                        copy,
+                        again: true,
+                    };
+                    let at = (g.record_at(slot, copy), 1);
+                    let _: bool = self.scan_read(io, x, pool, n, at, once_more);
+                }
             }
             (Job::Walk(walk), _) => self.walk_done(io, x, n, walk, result),
             (Job::Free, _) => {}
@@ -242,10 +287,17 @@ impl<F: Format> Logs<F> {
 
     /// A copy of a table block was read: if it verifies, with every entry
     /// in it, and is newer than the other copy taken, keep its bytes.
-    fn table_copy<IO: Io>(&mut self, io: &mut IO, n: usize, index: u32, copy: u32, whole: bool) {
+    fn table_copy<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        n: usize,
+        index: u32,
+        copy: u32,
+        whole: bool,
+    ) -> bool {
         let g = self.config.geometry;
         let Some((class, first, count)) = g.seats(index) else {
-            return;
+            return true;
         };
         let head = Head {
             index,
@@ -267,7 +319,7 @@ impl<F: Format> Logs<F> {
             })
         });
         let Some(number) = number.filter(|_| entries_hold) else {
-            return;
+            return false;
         };
         let b = &mut self.blocks[index as usize];
         // Of two with one number, as creating leaves them, copy 0.
@@ -275,7 +327,7 @@ impl<F: Format> Logs<F> {
             !b.valid[1 - copy as usize] || number > b.number || (number == b.number && copy == 0);
         b.valid[copy as usize] = true;
         if !newer {
-            return;
+            return true;
         }
         b.number = number;
         b.newest = copy;
@@ -287,23 +339,33 @@ impl<F: Format> Logs<F> {
             (to.0.buf(), to.1 as usize),
             g.block as usize,
         );
+        true
     }
 
     /// A copy of a record was read: if it verifies and has the higher
     /// number, keep its bytes.
-    fn record_copy<IO: Io>(&mut self, io: &mut IO, n: usize, slot: u32, copy: u32, whole: bool) {
+    fn record_copy<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        n: usize,
+        slot: u32,
+        copy: u32,
+        whole: bool,
+    ) -> bool {
         let g = self.config.geometry;
         let bytes = &io.buf(self.scan[n].buf())[..g.block as usize];
         let Some(record) = whole.then(|| record_of(bytes, slot, copy)).flatten() else {
-            return;
+            return false;
         };
+        // Barrier numbers go on above every `born` found.
+        self.opening.highest = self.opening.highest.max(record.born);
         let area = &mut self.logs[slot as usize].area;
         let newer = !area.valid[1 - copy as usize]
             || record.seq > area.seq
             || (record.seq == area.seq && copy == 0);
         area.valid[copy as usize] = true;
         if !newer {
-            return;
+            return true;
         }
         area.seq = record.seq;
         area.copy = copy;
@@ -314,13 +376,13 @@ impl<F: Format> Logs<F> {
             (to.0.buf(), to.1 as usize),
             g.block as usize,
         );
+        true
     }
 
     /// Every copy of the table was read: each log as its entry gives it,
     /// in the copy taken; the slots of a block with no copy are lost.
     fn tables_read(&mut self) {
         let g = self.config.geometry;
-        self.barrier.next = self.opening.highest + 1;
         for index in 0..g.table_blocks {
             let Some((_, first, count)) = g.seats(index) else {
                 continue;

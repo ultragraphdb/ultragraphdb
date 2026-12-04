@@ -162,8 +162,13 @@ impl<F: Format> Logs<F> {
     /// Closing: when nothing is in flight and no barrier is due, close the
     /// pool.
     fn close_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) {
+        // A repair under way is finished and reported first.
+        self.repair_step(io, x);
         self.barrier_step(io, x);
-        let settled = self.poisoned || (!self.due && self.barrier.phase == Phase::Idle);
+        let repairing = self.logs.iter().any(|l| l.repair != Repair::None);
+        let walking = self.jobs.iter().any(|j| *j != Job::Free);
+        let quiet = !self.due && self.barrier.phase == Phase::Idle && !repairing && !walking;
+        let settled = self.poisoned || quiet;
         // What is to report is reported before the set forgets it.
         let reported =
             self.eventful.is_empty() && self.read_events.is_empty() && self.set_events.is_empty();
@@ -194,6 +199,11 @@ impl<F: Format> Logs<F> {
             return;
         }
         self.poisoned = true;
+        if self.state == SetState::Opening {
+            // Opening's own barrier failed: opening fails, with why.
+            self.opening.error = Some(error);
+            return;
+        }
         if self.state == SetState::Ready {
             self.state = SetState::Poisoned;
         }

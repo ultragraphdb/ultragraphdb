@@ -95,6 +95,17 @@ impl Report {
         Some((from + 1, self.target))
     }
 
+    /// For a held log, the first op the set cannot vouch for: the op after
+    /// its prefix. A log without peers is corrupt from there, for its user
+    /// to truncate knowingly.
+    pub const fn corrupt(&self) -> Option<u64> {
+        if self.held() {
+            Some(self.prefix + 1)
+        } else {
+            None
+        }
+    }
+
     /// Whether the log names a chunk, or has an identity, that another
     /// log has: the drive lost a block of the table.
     pub const fn conflict(&self) -> bool {
