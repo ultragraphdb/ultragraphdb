@@ -5,7 +5,9 @@ change.
 ## 0. The contract
 - [x] 0.1 (C1 to C13 completed against `longshore_file` as built; state tables of the set, a log slot, a chunk and an index entry; the outcome table; the bounds table; ten corrections, listed in the design) `design.md`: state tables of a set, a log, a chunk and an operation; the table of every `Files` outcome against what the set does; an answer for every bound that can be reached, completing C1 to C13 and W1 to W9
 - [x] 0.2 (independent review: not ready; ten faults and eleven gaps, each met in the design's *What tasks 0.1 and 0.2 changed*: cuts by epoch in place of zeroing, a chunk's second entry only after its header is durable, the flush table with targets, the barrier as the only sync, opening that writes back, cuts and runs a barrier before it reports, a held log's table entry kept, the fill synced before the header; the note's *The write-ahead log* brought in line. A second review of the corrected contract is task 0.3) Independent review of the contract, the bounds of C7 above all; corrections made there first, and in `openspec/design/VSR Distribution Protocol.md` (*The write-ahead log*, already brought in line with this proposal) where the review changes the contract
-- [ ] 0.3 (the review is back: not ready; nine faults, four without any disk fault, several brought in by 0.2's corrections: a reused chunk can still chain truncated entries; the table and the floor claim `flushed` before it is durable; the window can refuse every append after a cut; a barrier in flight can raise `flushed` back over a cut; a cut where no chunk exists is undefined; one lost chunk header can put truncated entries in place of flushed ones; the write-back leaves chunk headers and records undurable; an opening erases the evidence of an unjudged tail; a stale record is seen in one case of four. The contract is still to be corrected for them, and reviewed again) Independent review of the contract as corrected in 0.2, since the corrections replaced the truncation and opening protocols; corrections made there first
+- [x] 0.3 (the review came back not ready: nine faults, four without any disk fault, several brought in by 0.2's corrections, and seven gaps. Their common cause was a log's extent put together at a restart from chunk headers, a record and a table written at different moments. The contract was reworked around one rule, the table as the authority on every log's extent: one entry a log, in one block, holding its beginning, its chain and its two ends with their checksums; no chunk headers, epochs or floors; a restart reads only what the table names. Every finding is listed in the design's *What the reviews changed*) Independent review of the contract as corrected in 0.2, since the corrections replaced the truncation and opening protocols; corrections made there first
+- [x] 0.4 (the third review: no fault on the main path without a fault of the disk; three faults at the edges without one (a half-made pool opening, a record lost across `remove` and `add`, a truncation taking effect under a barrier), six with one (a hold lost when its block is rewritten, a held log writing into another's chunk, both copies of a block under one misdirected write, repairs trusted as durable, the lone policy cutting on one flipped read), thirteen gaps. Each is met in the design's *What the reviews changed*; what was built so far follows the reworked layout) Independent review of the contract as reworked in 0.3; corrections made there first, and in `openspec/design/VSR Distribution Protocol.md` (*The write-ahead log*); what is built (the plan, the block codecs, creating a pool, their property tests and fuzz target) brought in line
+- [ ] 0.5 The third review's reviewer checks its corrections, and the parts they changed, once more
 
 ## 1. The crate, its plan and its format
 - [ ] 1.1 `crates/longshore_wal` (Apache headers, workspace lints, `publish = false`, not in the facade); `openspec/project.md`'s crate list
@@ -15,32 +17,32 @@ change.
 - [ ] 1.5 Review of group 1
 
 ## 2. Writing
-- [ ] 2.1 Creating a pool: the file reserved and written through, its header, flush table and record copies, syncs of file and directory; creating a log in a slot
-- [ ] 2.2 Chunks: headers with epoch and `prev_end`, chains, quotas, the free list, `Full`; a chunk's second entry only after its header is durable
+- [ ] 2.1 Creating a pool: the file reserved and written through, its header, both copies of every table block and record, syncs of file and directory; adding a log to a slot
+- [ ] 2.2 Chunks: chains with `used`, quotas, the free list, `Full`; a dropped chunk free only when its barrier has completed
 - [ ] 2.3 `append` and `append_sealed`: sealing, the chain check, block layout, a chunk's end and its dead space
-- [ ] 2.4 Flushing: the barrier as the set's only sync, the flush table with `flushed` and targets, durable writes, `flushed` over out-of-order completions, the window, `Landed`
-- [ ] 2.5 Records: two copies, the copy written, durable by the barrier, the floor, `set_record`
+- [ ] 2.4 Flushing: the barrier as the set's only sync, the table blocks that changed and then the sync, entries with `flushed`, target, checksums and places, durable writes, `flushed` over out-of-order completions, a log changed under a barrier, confirming, the window, `Landed`
+- [ ] 2.5 Records: two copies, the copy written, `born`, durable by the barrier, `set_record`
 - [ ] 2.6 `read` with verification; each log's index
 - [ ] 2.7 Failures: poisoning the set, `WalError`
 - [ ] 2.8 Review of group 2
 
 ## 3. Opening, truncating, trimming
-- [ ] 3.1 `open`: the pool's header, both copies of the flush table, the records, every chunk's header, each log's chain by epoch and sequence number, the walk with entries above the table's `flushed` written back, missing ops and the unjudged range, the cut and the opening barrier before any report
-- [ ] 3.1b The walks side by side, as many as reads are planned, each in its own scan buffer; chunk headers read many in flight
-- [ ] 3.2 `repair`, the walk going on from it, the hold ending with a cut; a held log's table entry kept
+- [ ] 3.1 `open`: the pool's header, both copies of every table block and record, each log's chain from its entry, the walk to `flushed` and from there to the target, missing ops and the unjudged range, a block read from one copy, a chunk named twice, what was read written again and synced before any report
+- [ ] 3.1b The walks side by side, as many as reads are planned, each in its own scan buffer
+- [ ] 3.2 `repair` at the place the table names, refused when it cannot be the lost entry, the walk going on from it, the hold ending at the target; a held log's table entry not written
 - [ ] 3.3 `Policy::Alone`
-- [ ] 3.4 `truncate`: waiting for writes in flight, the cut record with its epoch and floor, the next entry in a new chunk
-- [ ] 3.5 `trim` with the beginning's place, and chunks back to the pool; `reset` after an op the log never held; a stale record reported
-- [ ] 3.5b `remove`: the record's mark, the epoch kept, chunks freed, the slot added to again; an identity refused twice
+- [ ] 3.4 `truncate`: appends refused, writes in flight waited for, the entry's ends lowered, chunks dropped, appends again at the new end once its barrier has completed
+- [ ] 3.5 `trim` with the beginning's place, and chunks back to the pool; `reset` after an op the log never held; a record copy that does not verify reported
+- [ ] 3.5b `remove`: the entry holding no log, chunks freed, the slot added to again with a `born` of its own; an identity refused twice; `close` with work in flight
 - [ ] 3.6 Review of group 3
 
 ## 4. Tests
 - [ ] 4.1 The contract suite, generic over `IO: Io`, on `SimIo`, `PosixIo` (macOS and Linux) and `UringIo` (`wal_uring`, added to `scripts/test-linux.sh`); two sets on one backend among its checks
-- [ ] 4.2 The model test on the simulated disk: several logs in one pool, seeded operations, failed syncs, torn writes, corrupt bits, power losses and process exits, W1 to W9 after every step and every reopening, replay by seed
+- [ ] 4.2 The model test on the simulated disk: several logs in one pool, seeded operations (truncations followed by the same entries appended again among them), failed syncs, torn writes, corrupt bits, power losses and process exits, and a campaign of silent faults (writes lost, torn and misdirected and reported done), W1 to W12 after every step and every reopening, replay by seed
 - [ ] 4.3 The exploration (`model-checking`, *Log explored*), its part in `scripts/test-explore.sh`, run on macOS and in the Linux container, and its deliberate bugs, each found
 - [ ] 4.4 Under the allocation guard: nothing allocated after build
-- [ ] 4.5 (so far, `wal_props`: the pool's header, a chunk's header, a record and the flush table read back as written, and a block with any one bit flipped is not taken; arbitrary bytes parse without a panic; the plan against C2's table with one size put wrong at a time, which catches fourteen of fifteen faults planted in the plan, the fifteenth, a block size that is no power of two, being the unit test's. Still to come: a log's chain) Property tests (Hegel): the default format, the record and table codecs, the plan, chunk headers, a log's chain from random sets of chunk headers against a model of its history of cuts and trims
-- [ ] 4.5b (so far, `wal_blocks`: the four block parsers, through the crate's hidden `raw` surface; 60 s clean on this Mac. Still to come: a log's chain and the walk) Fuzz targets in `fuzz/` for what opening parses from the disk, which is input the set does not control: the pool's header, a flush table copy, a record, a chunk's header, a log's chain from arbitrary chunk headers, and the walk over arbitrary bytes of a chunk; none may panic, read out of bounds or take an entry that does not verify
+- [ ] 4.5 (so far, `wal_props`: the pool's header, a chunk's header, a record and the flush table of the superseded contract read back as written, and a block with any one bit flipped is not taken; arbitrary bytes parse without a panic; the plan against C2's table with one size put wrong at a time, which catches fourteen of fifteen faults planted in the plan, the fifteenth, a block size that is no power of two, being the unit test's. Still to come: a log's chain) Property tests (Hegel): the default format, the record and table block codecs, the plan, and a log's walk over random disks against a model of its history of appends, truncations and trims
+- [ ] 4.5b (so far, `wal_blocks`: the four block parsers, through the crate's hidden `raw` surface; 60 s clean on this Mac. Still to come: a log's chain and the walk) Fuzz targets in `fuzz/` for what opening parses from the disk, which is input the set does not control: the pool's header, a table block, a record, a log's chain from an arbitrary table entry, and the walk over arbitrary bytes of a chunk; none may panic, read out of bounds or take an entry that does not verify
 - [ ] 4.6 `tests/README.md`: every row of the contract's tables with its tests, and what no test reaches
 - [ ] 4.7 Review of group 4
 

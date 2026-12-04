@@ -30,21 +30,23 @@ built from them, stay with the user.
     core is the intended use.
   - The pool is a fixed number of **chunks**, reserved and written through
     when it is created. Each log owns a chain of chunks, appends into its
-    newest and frees whole chunks when it trims. Chunks describe
-    themselves, so no allocation table is written.
+    newest and frees whole chunks when it trims.
   - **One sync for every log** of the set: a data sync of the pool covers
     every write completed before it, whatever log it belongs to. Or
     durable writes (`O_DSYNC`), refused on macOS, where they do not
     flush the drive's cache. The default is chosen by measurement.
-  - A **flush table**, written by each barrier, records every log's
-    `flushed` and the target the barrier takes it to. It costs one block
-    write a barrier and no sync of its own, and lets a restart tell a
-    flushed entry the disk lost from one a power loss cut, for all but
-    what the last barrier alone reported.
-  - **Epochs**: truncating, resetting and ending an opening raise a log's
-    epoch in its record and move it to a new chunk, so cutting a log is
-    one record write, with nothing zeroed, and nothing beyond a cut can be
-    read as the log's again.
+  - **The table is the authority on every log's extent.** Each log has
+    one entry in it: where it begins, the chunks it owns in order, and
+    where it ends, as `flushed` and as the target of the barrier that
+    wrote the entry, each with the checksum of the entry there. An entry
+    lies in one block, kept in two copies and written only by a barrier,
+    so it costs block writes and no sync of its own. A restart reads only
+    what the table names, up to the target, and takes it only if its
+    chain arrives at the checksum the table holds.
+  - So **nothing on disk is ever undone**: truncating, trimming,
+    resetting, adding and removing a log are each one change of its
+    entry. Nothing is zeroed, chunks carry no headers, and what a log no
+    longer names cannot be read as the log's again.
   - A `Format` trait, by which the user declares where an entry's size,
     op number, parent checksum, log identity and checksum lie; a default
     format with CRC-64/NVME from `longshore_crc`.
@@ -55,21 +57,22 @@ built from them, stay with the user.
     flushed, the dead space at a chunk's end included, is bounded by the
     log's window; an append beyond it is refused, never queued.
   - A log's identity given by its user when the log is added, so a
-    replica group's logs share it; a log removed from its slot with one
-    record, and the slot used again.
-  - A state record per log in two copies, durable by the barrier, which
-    is the set's only sync; `truncate` after an op, one durable record,
-    so a voided entry never returns; `trim` through an op; `reset` to
+    replica group's logs share it; a log removed from its slot, and the
+    slot used again.
+  - A record per log, an area its user owns, in two copies, durable by
+    the barrier, which is the set's only sync; `truncate` after an op, so
+    a voided entry never returns; `trim` through an op; `reset` to
     continue after an op the log never held, as after a checkpoint; `read`
     of entries, verified.
-  - Opening walks each log and reports its valid prefix, what the flush
-    table says it had flushed, the ops missing between them (durable and
-    lost by the disk), and the unjudged range: what the last barrier alone
-    can have reported. Before it reports, it writes back what it cannot
-    know to be durable, cuts each log at its prefix, and runs one barrier. The log never shortens itself unasked:
-    its user repairs from a peer or truncates, or opens with the policy
-    for a log without peers.
-  - A failed sync or a failed entry write poisons every log of the set;
+  - Opening walks each log and reports its valid prefix, what its table
+    entry shows flushed, the ops missing between them (durable and lost
+    by the disk), and the unjudged range: what the log's last barrier
+    alone can have reported. A log with either, or with a table block
+    read from one copy, is held until its user resolves it. Before it
+    reports, opening writes again what it cannot know to be durable, and
+    syncs. The log never shortens itself unasked: its user repairs from a
+    peer or truncates, or opens with the policy for a log without peers.
+  - A failed sync or a failed write poisons every log of the set;
     it is closed and opened again to continue. One `WalError`, the same on every backend.
 - Tests: a contract suite on `SimIo`, `PosixIo` and `UringIo`; a model test
   on the simulated disk with failed syncs, torn writes, corrupt bits, power

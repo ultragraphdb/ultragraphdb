@@ -132,40 +132,45 @@ declaration serves both, and an entry is the same bytes on the wire, in memory a
 in its entries, and its store, stay the application's.
 
 **On disk.** A set of logs, one set a core, keeps them in one pool file of fixed-size chunks, reserved and written
-through when the pool is created. Each log owns a chain of chunks, each naming its owner in its first block, and frees
-whole chunks when it trims. One sync of the pool therefore covers every log of the core, where a file per log would
-cost a device flush per group per batch. Writing into extents that already hold data spares the file system an extent
-conversion on every write, and a deep queue of writes in flight fills a fast drive. Each entry starts at a block and
-fills whole blocks, so it is written with direct I/O from the memory it was received or built in, with no copy.
+through when the pool is created. Each log owns a chain of chunks and frees whole chunks when it trims. One sync of the
+pool therefore covers every log of the core, where a file per log would cost a device flush per group per batch. Writing
+into extents that already hold data spares the file system an extent conversion on every write, and a deep queue of
+writes in flight fills a fast drive. Each entry starts at a block and fills whole blocks, so it is written with direct
+I/O from the memory it was received or built in, with no copy.
+
+**The table.** The set keeps one small entry for every log, and that entry is the authority on the log's extent: where
+it begins, the chunks it owns in order, and where it ends, as `flushed` and as the target of the barrier that wrote the
+entry, each with the checksum of the entry there. An entry lies in one block, kept in two copies and replaced whole, so
+everything about a log's extent changes in one step. Nothing else on disk describes a log: chunks carry no headers.
 
 **Writing.** `append` submits an entry's write at once, or refuses it. The set keeps many writes in flight and runs
-barriers in the background: one flush table and one sync covering every write completed before it, of every log, and
-the only sync of the pool. `flushed` is an op at or below which every entry is durable, since writes may complete out of
-order. What a log has appended and not yet flushed is bounded by its window. The flush table holds every log's `flushed`
-and the target its barrier takes it to, which a restart uses to tell what was promised.
+barriers in the background: the table blocks that changed, then one sync covering every write completed before it, of
+every log, and the only sync of the pool. `flushed` is an op at or below which every entry is durable, since writes may
+complete out of order. What a log has appended and not yet flushed is bounded by its window.
 
-**The state record.** Beside the entries each log keeps a small record of fixed size: its own fields (its epoch, where
-the log begins, where its present epoch began) and an area its user owns. The record is written in two copies in turn,
-each with a sequence number and a checksum, so a torn write leaves the other whole, and its operation completes only
-once a barrier has made it durable. `longshore_vsr` keeps there the replica's view, the view its log was last made in,
-its mode marker and the op its application last checkpointed. A group's replicas give their logs the group's identity,
-so a backup appends its primary's entries as they are.
+**The record.** Beside its entries each log has a small record of fixed size, an area its user owns, written in two
+copies in turn, each with a sequence number and a checksum, its operation complete only once a barrier has made it
+durable. `longshore_vsr` keeps there the replica's epoch and configuration, its view, the view its log was last made in,
+its mode marker and the op its application last checkpointed. The record takes no part in where the log begins or ends.
+A group's replicas give their logs the group's identity, so a backup appends its primary's entries as they are.
 
-**Shortening.** `truncate` cuts a log after an op with one durable record: the log's epoch rises and its next entry
-opens a new chunk, so nothing beyond the cut is read as the log's again, as a replica needs for a divergent suffix its
-parent chain finds. `trim` drops a prefix through an op, freeing chunks; `longshore_vsr` trims only below both
-`committed` and the application's synced checkpoint. `reset` continues a log after an op it never held, as a replica
-does after installing a checkpoint.
+**Shortening.** `truncate` ends a log after an op by one change of its table entry: nothing is zeroed or overwritten,
+and nothing beyond is read as the log's again, because a restart reads only what the table names. That is what a
+replica needs for a divergent suffix its parent chain finds. `trim` drops a prefix through an op, freeing chunks;
+`longshore_vsr` trims only below both `committed` and the application's synced checkpoint. `reset` continues a log after
+an op it never held, as a replica does after installing a checkpoint. Adding and removing a log are changes of its entry
+too.
 
 **Reading and restarting.** `read` reads an entry, verified, for replay or for a lagging replica. On restart the set
-reads each log's record and the flush table, then walks the log from where it begins, taking an entry only where it
-expects one, with the op, parent and checksums it expects. It reports the valid prefix; the ops missing, when the prefix
-ends before what the table shows flushed, which only a loss by the disk explains; and the unjudged range, what the last
-barrier before the crash alone can have reported, where a loss by the disk looks like a write the power loss cut.
-Before it reports, it writes back what it cannot know to be durable, cuts each log at its prefix, and runs one barrier.
-The log never cuts itself short of what was promised: a replica repairs a missing entry from its peers, and a program
-without peers opens with a policy that accepts an unjudged tail and holds a log with ops missing. `add-wal` holds the
-contract.
+reads the table and walks each log from its beginning through the places its entry names, taking an entry only where it
+expects one, with the op, parent and checksums it expects: one by one up to `flushed`, then to the target only if the
+chain arrives at the checksum the table holds there, and nothing beyond. It reports the valid prefix; the ops missing,
+when the prefix ends before what the table shows flushed, which only a loss by the disk explains; and the unjudged
+range, what the log's last barrier alone can have reported, where a loss by the disk looks like a write the power loss
+cut. A log with either is held, across barriers and restarts, until its user resolves it. Before it reports, opening
+writes again what it cannot know to be durable, and syncs. The log never cuts itself short of what was promised: a
+replica repairs a missing entry from its peers, and a program without peers opens with a policy that accepts an
+unjudged tail and holds a log with ops missing. `add-wal` holds the contract.
 
 **Memory.** Buffers for writes in flight, the chunk table, the indexes and the records are allocated when the set is built.
 Entries `longshore_vsr` holds in memory until flushed take registered buffers sized at build from the exposure bound `W`
