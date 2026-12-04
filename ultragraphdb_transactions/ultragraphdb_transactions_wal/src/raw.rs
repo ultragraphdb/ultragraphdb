@@ -40,6 +40,16 @@ pub fn pool_check(block: &[u8], config: &WalConfig, tag: u64) -> Option<bool> {
     }
 }
 
+/// End `block` with the checksum of everything before its last eight
+/// bytes, as the header, a table block and a record end: so that a
+/// fuzzer's edit of such a block is one opening has to judge by what the
+/// block says, not by its checksum.
+pub fn reseal(block: &mut [u8]) {
+    if block.len() >= 8 {
+        crate::disk::seal_tail(block);
+    }
+}
+
 /// Bytes of the user's area in a record of `block` bytes.
 pub fn record_area(block: u32) -> u32 {
     area_max(block)
