@@ -30,6 +30,8 @@ mod handle;
 mod logs;
 mod make;
 mod phase;
+#[doc(hidden)]
+pub mod raw;
 mod record;
 mod route;
 mod sizes;

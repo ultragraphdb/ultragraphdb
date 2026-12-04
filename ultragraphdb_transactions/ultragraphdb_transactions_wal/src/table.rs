@@ -9,7 +9,7 @@
 //! copy.
 
 use crate::disk::{put_u32, put_u64, seal_tail, tail_holds, u32_at, u64_at};
-use crate::geometry::{TABLE_ENTRY, TABLE_HEAD};
+use crate::geometry::{TABLE_ENTRY, TABLE_HEAD, TAIL_SUM};
 
 const MAGIC: u64 = u64::from_le_bytes(*b"LSWALFT2");
 
@@ -51,7 +51,8 @@ pub(crate) fn seal_table(out: &mut [u8]) {
 /// The sequence number of the copy in `copy`, if it is a table of `logs`
 /// entries whose checksum holds.
 pub(crate) fn table_seq(copy: &[u8], logs: u32) -> Option<u64> {
-    if copy.len() < TABLE_HEAD as usize || !tail_holds(copy) {
+    let needs = TABLE_HEAD as usize + logs as usize * TABLE_ENTRY as usize + TAIL_SUM as usize;
+    if copy.len() < needs || !tail_holds(copy) {
         return None;
     }
     if u64_at(copy, 0) != MAGIC || u32_at(copy, 16) != logs {

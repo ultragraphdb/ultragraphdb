@@ -33,5 +33,9 @@ hegeltest.workspace = true
 name = "wal_units"
 path = "tests/units/main.rs"
 
+[[test]]
+name = "wal_props"
+path = "tests/props/main.rs"
+
 [lints]
 workspace = true

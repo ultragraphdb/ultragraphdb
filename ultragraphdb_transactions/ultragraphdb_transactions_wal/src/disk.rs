@@ -107,7 +107,8 @@ pub(crate) fn put_pool(out: &mut [u8], config: &WalConfig, tag: u64) {
 /// Check the block `block` as the header of a pool of `config` and the
 /// format tagged `tag`.
 pub(crate) fn check_pool(block: &[u8], config: &WalConfig, tag: u64) -> PoolCheck {
-    if !tail_holds(block) || u64_at(block, 0) != POOL_MAGIC {
+    let short = block.len() < CLASSES_AT + CLASSES_MOST * CLASS_BYTES + TAIL_SUM as usize;
+    if short || !tail_holds(block) || u64_at(block, 0) != POOL_MAGIC {
         return PoolCheck::NotAPool;
     }
     let g = &config.geometry;
