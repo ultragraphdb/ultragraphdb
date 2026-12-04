@@ -238,11 +238,6 @@ impl Geometry {
         block * self.block as u64
     }
 
-    /// Bytes of a chunk.
-    pub(crate) const fn chunk_bytes(&self) -> u64 {
-        self.chunk_blocks as u64 * self.block as u64
-    }
-
     /// Blocks an entry of `size` bytes fills.
     pub(crate) const fn blocks_of(&self, size: u32) -> u32 {
         size.div_ceil(self.block)

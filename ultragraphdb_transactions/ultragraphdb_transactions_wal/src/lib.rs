@@ -13,13 +13,6 @@
 //! are its user's. The contract it keeps is in
 //! `openspec/changes/add-wal/design.md` ("The contract").
 
-// Parts of the set are in place before what uses them: the operations of
-// task groups 2 and 3 of add-wal. Removed with the last of them.
-#![expect(
-    dead_code,
-    reason = "the set's operations, which use these, are added by task groups 2 and 3 of add-wal"
-)]
-
 mod append;
 mod area;
 mod barrier;
