@@ -279,15 +279,17 @@ with the code and needs no field of its own. A row without a target is an intern
 | `State`, the transition identities, `const GRAPH` | Expansion of the macro | Reading the model |
 | Dispatch: a function per state, a `match` on the signal in model order, falling through by a direct call to the parent's function | Static calls the optimizer can inline; entry and exit walk a constant table of parents a few levels deep; the initial chain is followed to a leaf | Code generated for QP |
 | An unknown state, guard or action; a signal handled twice in one state | `rustc`: an unknown variant or method, and a duplicate arm under `deny(unreachable_patterns)`, each at its line in the macro | The checker's name rules |
-| A cycle among parents, an initial target that is not a substate, `[else]` not last | `const` assertions, each naming its state | The rest of the checker |
-| Marks | One in each generated arm, compiled only into checked builds, written to a static table outside the model's state | Marks placed by hand |
+| A cycle among parents, an initial target that is not a substate, a composite without one, a state nothing enters | `const` assertions, each naming its state | The rest of the checker |
+| A choice that does not end in `[else]` | The grammar, at the choice: every outcome of a choice is a row, drawn and counted | Not in the paper, whose choices may omit `else` |
+| Marks | One in each generated arm, and one for each signal no state handled, by the leaf it arrived in; compiled only with the crate's `cover` feature, which users turn on for their tests; written to a static table outside the model's state | Marks placed by hand |
 | `GRAPH.draw(view)`, the drawing as text | Section 2.11 of the paper, ported: rows, indentation, nesting guides, lanes shortest first, junction dots, gaps where lanes cross, stubs, choices, folding, levels | The reference renderer |
 | `GRAPH.to_qmodel()` | Canonical QModel, for the reference implementation's interactive view and its focus | The model file |
 | `GRAPH.to_source()` | Canonical text of the macro; a test fails if the source is not canonical, and rewrites it when asked | The canonical writer; rustfmt leaves macro bodies alone |
 
 All of it is one crate, `longshore_statechart` (`add-statechart`), unpublished like its users, with the counting and the
-renderer behind features its users turn on for their tests,
-so `longshore_vsr`, `longshore_wal` and any other machine longshore explores share it.
+renderer behind features its users turn on for their tests, so `longshore_vsr`, `longshore_wal` and any other machine
+longshore explores share it. The counts are kept per machine type in a process, so models whose coverage is reported
+run one after another in a process, or in separate processes, as the explorations' parts already do.
 
 **The workflow.**
 
@@ -321,6 +323,7 @@ comes first and the checker is measured against it.
 | Inherited transitions | Every transition of a superstate taken from each leaf state below it | Every pull request: the union |
 | Pairs | Every pair of transitions one replica can take in a row | Reported; a floor that only rises. The previous transition is kept outside the hashed state, so a pair seen only on a merged path is not counted: the figure can fall short, never overstate |
 | Group configurations | Every tuple of the replicas' leaf states, up to symmetry, the graph allows | Reported; tuples the protocol forbids, such as two primaries in a view, are `Always` properties |
+| Ignored signals | Each signal a leaf state received and no state handled | Reported: a message a protocol drops in silence shows here, and either is declared as a transition or is shown harmless |
 
 Each model also names the transitions it exists to reach, and fails if it misses one.
 
