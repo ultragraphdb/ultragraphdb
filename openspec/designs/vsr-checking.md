@@ -285,7 +285,8 @@ with the code and needs no field of its own. A row without a target is an intern
 | `GRAPH.to_qmodel()` | Canonical QModel, for the reference implementation's interactive view and its focus | The model file |
 | `GRAPH.to_source()` | Canonical text of the macro; a test fails if the source is not canonical, and rewrites it when asked | The canonical writer; rustfmt leaves macro bodies alone |
 
-All of it is one module, `longshore_common::statechart`, with the renderer and the exports behind the `sim` feature,
+All of it is one crate, `longshore_statechart` (`add-statechart`), unpublished like its users, with the counting and the
+renderer behind features its users turn on for their tests,
 so `longshore_vsr`, `longshore_wal` and any other machine longshore explores share it.
 
 **The workflow.**

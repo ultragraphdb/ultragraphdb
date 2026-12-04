@@ -66,8 +66,8 @@ builds the base protocol of that design.
 - Depends on: `add-wal` (the journal), amended by this change with a log
   identity the user gives, shared by a group's replicas, and `reset`, which
   continues a log after a checkpoint it never held; and `add-statechart`
-  (the `statechart!` declaration in `longshore_common`), not yet proposed,
-  with a fallback if it is not done first.
+  (the `statechart!` declaration of the crate `longshore_statechart`), with
+  a fallback if it is not done first.
 - UltraGraphDB, outside this repository: its Round frame needs the group
   and commit fields the note lists.
 - Affected code: new `crates/longshore_vsr`; the workspace `Cargo.toml`;
