@@ -16,7 +16,7 @@ use longshore_file::{File, Files};
 use std::collections::VecDeque;
 
 /// What the set is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum SetState {
     /// No pool.
     Empty,
@@ -33,7 +33,7 @@ pub(crate) enum SetState {
 }
 
 /// What a record of the file set is doing for the set of logs.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Tag {
     /// Nothing of the set's.
     None,

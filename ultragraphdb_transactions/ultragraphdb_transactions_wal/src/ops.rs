@@ -172,7 +172,12 @@ impl<F: Format> Logs<F> {
         let record_flying = l.area.writing && !l.area.landed && l.area.riding.is_none();
         let waits = match l.change {
             Change::Remove => l.flying > 0 || record_flying,
-            Change::Truncate { .. } | Change::Reset { .. } => l.flying > 0,
+            // A deliberate bug the explorations must find: a truncation
+            // takes effect with a write of the log in flight.
+            Change::Truncate { .. } => {
+                l.flying > 0 && !cfg!(longshore_mutant = "wal_truncate_in_flight")
+            }
+            Change::Reset { .. } => l.flying > 0,
             Change::None
             | Change::Add
             | Change::Trim

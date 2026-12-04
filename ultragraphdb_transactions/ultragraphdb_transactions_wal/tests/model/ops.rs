@@ -1,0 +1,204 @@
+// Copyright 2026 Carver Automation Corporation.
+//
+// Licensed under the Apache License, Version 2.0 (the "License").
+// SPDX-License-Identifier: Apache-2.0
+
+//! The operations of a run, each asked of the set and, when it is taken,
+//! of the model. A refusal changes nothing in the model; an operation the
+//! contract says a log does not take now, and the set took, fails the run.
+
+use super::model::{Doing, Kept, Sealed, Version};
+use super::run::Run;
+use longshore_common::io::extents::Extent;
+use longshore_common::io::Io;
+use longshore_file::check::fail;
+use longshore_file::Span;
+use longshore_wal::{Format, Log, Plain, PlainBody, Refused};
+
+/// Bytes of the header of the entries a run appends.
+pub const HEADER: usize = 64;
+
+impl Run {
+    /// A change of slot `s` was accepted: one is in flight for a log at a
+    /// time (C10).
+    fn change_taken(&self, s: usize, what: &str) {
+        let slot = &self.slots[s];
+        if slot.changing {
+            fail(format_args!(
+                "{}: {what} of slot {s} accepted with {:?} in flight (C10)",
+                self.what, slot.doing
+            ));
+        }
+    }
+
+    /// Add a log to `class` with `identity`; whether the set took it.
+    pub fn add(&mut self, class: u32, identity: u64) -> bool {
+        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
+        let Ok(log) = self.rig.logs.add(io, x, class, identity) else {
+            return false;
+        };
+        let s = log.slot() as usize;
+        let free = !self.slots[s].changing && !self.slots[s].now().exists;
+        if !free || self.class_of(s) != class {
+            fail(format_args!(
+                "{}: a log added to slot {s}, which is not free in class {class}",
+                self.what
+            ));
+        }
+        let added = &mut self.slots[s];
+        added.handle = Some(log);
+        added.identity = identity;
+        added.change(
+            Version {
+                exists: true,
+                ..Version::NONE
+            },
+            Doing::Add,
+        );
+        true
+    }
+
+    /// An entry of `kept` in `extent`, unsealed: its spans.
+    pub fn write_entry(&mut self, extent: Extent, kept: Kept) -> [Span; 1] {
+        let (size, fill) = kept;
+        let len = size.div_ceil(self.rig.block) * self.rig.block;
+        let bytes = &mut self.rig.io.buf(extent.buf())[..len as usize];
+        bytes.fill(0);
+        bytes[HEADER..size as usize].fill(fill);
+        bytes[40..44].copy_from_slice(&size.to_le_bytes());
+        [Span::Extent { extent, at: 0, len }]
+    }
+
+    /// Append the entry of `kept` that `spans` hold in `extent`; whether
+    /// the set took it.
+    pub fn append_spans(
+        &mut self,
+        s: usize,
+        log: Log,
+        now: &Version,
+        kept: Kept,
+        (extent, spans): (Extent, &[Span]),
+    ) -> bool {
+        let taken = self
+            .rig
+            .logs
+            .append(&mut self.rig.io, &mut self.rig.x, log, spans);
+        match taken {
+            Ok(op) => {
+                assert_eq!(op, now.last() + 1, "{}: ops without gaps", self.what);
+                let slot = &self.slots[s];
+                // Appends go on during a trim, and during nothing else
+                // that changes the log (C10); a held log takes none (C7).
+                let refused = slot.held.is_some()
+                    || (slot.changing && slot.doing != Doing::Trim)
+                    || self.poisoned;
+                if refused {
+                    fail(format_args!(
+                        "{}: op {op} appended to slot {s} with {:?} in flight, held {:?} (C7, C10)",
+                        self.what, slot.doing, slot.held
+                    ));
+                }
+                let header = &self.rig.io.buf(extent.buf())[..HEADER];
+                let sealed = Sealed {
+                    op,
+                    kept,
+                    parent: Plain::parent(header),
+                    identity: Plain::log(header),
+                };
+                let appended = &mut self.slots[s];
+                appended.appended(kept);
+                appended.archive.push(sealed);
+                appended.made += 1;
+                true
+            }
+            Err(Refused::Stale) => fail(format_args!("{}: a live handle is stale", self.what)),
+            Err(_) => false,
+        }
+    }
+
+    /// End the log after `after`.
+    pub fn truncate(&mut self, s: usize, log: Log, now: &Version, after: u64) {
+        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
+        if self.rig.logs.truncate(io, x, log, after).is_ok() {
+            self.change_taken(s, "a truncation");
+            let keep = usize::try_from(after + 1 - now.first).unwrap_or(0);
+            let mut next = now.clone();
+            next.entries.truncate(keep);
+            next.flushed = next.flushed.min(after);
+            self.slots[s].cut = Some(after);
+            self.slots[s].change(next, Doing::Truncate);
+        }
+    }
+
+    /// Drop the log's entries through `through`.
+    pub fn trim(&mut self, s: usize, log: Log, now: &Version, through: u64) {
+        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
+        if self.rig.logs.trim(io, x, log, through).is_ok() {
+            self.change_taken(s, "a trim");
+            // A trim leaves the log's later entries, and appends go on:
+            // both histories take them.
+            let gone = usize::try_from(through + 1 - now.first).unwrap_or(0);
+            let mut next = now.clone();
+            next.entries = next.entries.split_off(gone);
+            next.first = through + 1;
+            self.slots[s].change(next, Doing::Trim);
+        }
+    }
+
+    /// Empty the log, to go on after `after`.
+    pub fn reset(&mut self, s: usize, log: Log, now: &Version, after: u64) {
+        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
+        if self.rig.logs.reset(io, x, log, after, 0x55).is_ok() {
+            self.change_taken(s, "a reset");
+            let next = Version {
+                exists: true,
+                first: after + 1,
+                entries: Vec::new(),
+                flushed: after,
+                record: now.record,
+            };
+            self.slots[s].change(next, Doing::Reset);
+        }
+    }
+
+    /// Remove the log.
+    pub fn remove(&mut self, s: usize, log: Log) {
+        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
+        if self.rig.logs.remove(io, x, log).is_ok() {
+            self.change_taken(s, "a removal");
+            self.slots[s].change(Version::NONE, Doing::Remove);
+        }
+    }
+
+    /// Write a record of the log, filled with a byte of its own.
+    pub fn record(&mut self, s: usize, log: Log) {
+        let fill = u8::try_from(self.slots[s].made % 250).unwrap_or(0) + 1;
+        let area = [fill; 4];
+        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
+        if self.rig.logs.set_record(io, x, log, &area).is_ok() {
+            let slot = &mut self.slots[s];
+            // One is in flight for a log at a time (C8); a log being
+            // removed takes nothing but reads (C10).
+            if slot.recording.is_some() || slot.doing == Doing::Remove {
+                fail(format_args!(
+                    "{}: a record of slot {s} taken with {:?} in flight, {:?} being written",
+                    self.what, slot.doing, slot.recording
+                ));
+            }
+            slot.recording = Some(fill);
+            slot.made += 1;
+        }
+    }
+
+    /// The sealed entry `sealed` in `extent`: its spans.
+    pub fn write_sealed(&mut self, extent: Extent, sealed: &Sealed) -> [Span; 1] {
+        let spans = self.write_entry(extent, sealed.kept);
+        let size = sealed.kept.0 as usize;
+        let bytes = &mut self.rig.io.buf(extent.buf())[..size];
+        let (header, rest) = bytes.split_at_mut(HEADER);
+        let mut body = PlainBody::default();
+        Plain::body_add(&mut body, rest);
+        Plain::seal(header, &body, sealed.op, sealed.parent, sealed.identity);
+        spans
+    }
+}

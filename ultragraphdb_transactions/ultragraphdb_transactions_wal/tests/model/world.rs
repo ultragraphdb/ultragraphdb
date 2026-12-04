@@ -1,0 +1,136 @@
+// Copyright 2026 Carver Automation Corporation.
+//
+// Licensed under the Apache License, Version 2.0 (the "License").
+// SPDX-License-Identifier: Apache-2.0
+
+//! The campaigns, and the pool and simulated disk an explored run is on:
+//! three logs in a pool of six chunks, two of them in one block of the
+//! table and one in another, being of two classes, with chunks and
+//! entries as small as the plan takes, so that a few appends fill a
+//! chunk, a few more a log's quota, and a world is copied and digested
+//! for little.
+
+use super::rig::Rig;
+use longshore_common::io::{Completions, Limits};
+use longshore_common::sim::choose::Chooser;
+use longshore_common::sim::{DiskConfig, Faults, SimIo};
+use longshore_file::check::{must, Spy};
+use longshore_wal::{Extents, LogClass, Logs, WalConfig, WalSizes};
+
+/// What a campaign does to the set between its operations.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Campaign {
+    /// Closes and reopens.
+    Clean,
+    /// Power losses.
+    Power,
+    /// Syncs that fail, and power losses.
+    Syncs,
+    /// A bit flipped on the medium of a closed pool, anywhere in it.
+    Bits,
+}
+
+/// Bytes of a block of an explored pool, and of a sector of its disk: a
+/// block is written whole or not at all (C1).
+pub const BLOCK: u32 = 4096;
+/// Blocks of a chunk: two entries fill it.
+pub const CHUNK_BLOCKS: u32 = 2;
+/// Chunks of the pool: every log's quota, and none to spare.
+pub const CHUNKS: u32 = 6;
+/// Log slots: two of the first class, in the table's first block, and one
+/// of the second, in its second.
+pub const SLOTS: usize = 3;
+/// Blocks of one copy of the table.
+pub const TABLE_BLOCKS: u32 = 2;
+/// Bytes of an entry an explored run appends: a header and a body of one
+/// byte.
+pub const ENTRY: u32 = 65;
+/// The buffers an explored run keeps: two a slot to append from, one to
+/// read into and one to repair from.
+pub const BUFFERS: usize = 2 * SLOTS + 2;
+
+/// The slots of each class: its first, and how many.
+pub const CLASSES: [(usize, usize); 2] = [(0, 2), (2, 1)];
+
+/// The pool's sizes: a log owns two chunks, so four entries fill it; it
+/// may have two entries appended and not flushed; four entry writes are
+/// in flight at most, and two logs walked at once.
+pub fn sizes() -> WalSizes {
+    let block = u64::from(BLOCK);
+    let class = |logs: u32| {
+        LogClass::new(logs, BLOCK, 2 * block)
+            .with_chunks(2)
+            .with_entries(8)
+    };
+    WalSizes::new(u64::from(CHUNK_BLOCKS) * block, CHUNKS)
+        .with_class(class(2))
+        .with_class(class(1))
+        .with_writes(4)
+        .with_reads(2)
+        .with_spans(1)
+}
+
+/// The backend's limits before the set's plan: buffers of two blocks.
+fn limits() -> Limits {
+    Limits::BASE
+        .with_buffers(1)
+        .with_buffer_size(2 * BLOCK)
+        .with_small_buffer_size(1024)
+        .with_aligned_buffers(u32::try_from(BUFFERS).unwrap_or(0))
+        .with_aligned_buffer_size(2 * BLOCK)
+        .with_block_size(BLOCK)
+}
+
+/// Blocks of one copy of what the pool keeps beside its chunks: its
+/// header, its table and a record a slot (C4).
+const SIDE: u64 = 1 + TABLE_BLOCKS as u64 + SLOTS as u64;
+
+/// The first byte of copy `copy` of the pool's side blocks.
+const fn side_at(copy: u64) -> u64 {
+    copy * (SIDE + CHUNKS as u64 * CHUNK_BLOCKS as u64) * BLOCK as u64
+}
+
+/// The first byte of copy `copy` of the pool's header.
+pub const fn header_at(copy: u64) -> u64 {
+    side_at(copy)
+}
+
+/// The first byte of copy `copy` of table block `index`.
+pub const fn table_at(copy: u64, index: u64) -> u64 {
+    side_at(copy) + (1 + index) * BLOCK as u64
+}
+
+/// The first byte of copy `copy` of the record of the log in `slot`.
+pub const fn record_at(copy: u64, slot: u64) -> u64 {
+    side_at(copy) + (1 + TABLE_BLOCKS as u64 + slot) * BLOCK as u64
+}
+
+/// A set for an exploration, every decision of its simulator answered by
+/// `chooser`, on a disk with room for the pool and what a short run
+/// writes before a sync.
+pub fn explored_rig(chooser: Chooser) -> Rig {
+    let disk = DiskConfig::BASE
+        .with_max_files(2)
+        .with_max_dirs(2)
+        .with_max_bytes_per_file(96 << 10)
+        .with_max_name_len(16)
+        .with_write_log_entries(64)
+        .with_write_log_bytes(160 << 10)
+        .with_read_error_sectors(4)
+        .with_sector_size(BLOCK);
+    let (limits, config) = must(WalConfig::plan(limits(), sizes()), "the plan");
+    let mut sim = SimIo::with_chooser(limits, 1, Faults::NONE, chooser);
+    sim.setup_disk(disk);
+    let io = Spy::new(sim, 16);
+    let mut x = Extents::new(limits.aligned(0), limits.aligned_buffers());
+    let logs = must(Logs::new(config, &limits, &mut x), "the set");
+    Rig {
+        io,
+        logs,
+        x,
+        config,
+        out: Completions::new(64),
+        events: Vec::with_capacity(16),
+        block: BLOCK,
+    }
+}

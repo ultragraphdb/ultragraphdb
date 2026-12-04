@@ -12,7 +12,7 @@ use crate::disk::{put_u128, put_u32, put_u64, u128_at, u32_at, u64_at};
 use crate::geometry::{ENTRY_HEAD, ENTRY_LINK};
 
 /// A place in a log: a position in its chain and a block in that chunk.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default, Hash)]
 pub(crate) struct Place {
     /// The position in the chain.
     pub(crate) pos: u32,
@@ -22,7 +22,7 @@ pub(crate) struct Place {
 
 /// An end of a log: an op, the `sum` of its entry, and the place where
 /// that entry ends.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub(crate) struct End {
     pub(crate) op: u64,
     pub(crate) sum: u128,
@@ -31,14 +31,14 @@ pub(crate) struct End {
 
 /// One chunk of a chain: its number in the pool, and the blocks used of it
 /// when the log moved on (0 for the chain's last).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub(crate) struct Link {
     pub(crate) chunk: u32,
     pub(crate) used: u32,
 }
 
 /// A log's entry, but for its chain.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub(crate) struct Entry {
     /// Whether the slot holds a log; nothing else counts if it does not.
     pub(crate) live: bool,
