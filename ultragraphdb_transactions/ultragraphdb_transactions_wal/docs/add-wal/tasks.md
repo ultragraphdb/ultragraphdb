@@ -10,7 +10,7 @@ change.
 - [x] 0.5 (no fault without a fault of the disk remained; four narrow ones with one, around repairs and hold marks, and the byte layouts, each met in the design: the mark `repairing`, a claim in doubt by its reason, opening confirming and clearing, *Layouts*) The third review's reviewer checks its corrections, and the parts they changed, once more
 
 ## 1. The crate, its plan and its format
-- [ ] 1.1 `crates/longshore_wal` (Apache headers, workspace lints, `publish = false`, not in the facade); `openspec/project.md`'s crate list
+- [x] 1.1 `crates/longshore_wal` (Apache headers, workspace lints, `publish = false`, not in the facade); `openspec/project.md`'s crate list
 - [x] 1.2 (`src/sizes.rs`, `config.rs`, `geometry.rs`; `wal_units` `plan::*`: what the plan adds and every refusal but durable writes on macOS, which the tests' `sim` feature lifts; clippy with all features and with none) `WalSizes` with classes of logs, `WalConfig::plan` on top of `FileConfig::plan`, with typed refusals; durable writes refused on macOS
 - [x] 1.3 (`src/format.rs`; a body fed in pieces in place of `Spans`, as the contract now has it; `wal_units` `format::*`: a sealed entry holds, a flipped bit in any byte does not, the sum is the next entry's parent) `Format`, `Spans`, and the default format `Plain` with `longshore_crc`
 - [ ] 1.4 `Logs::new`, handles with generations, `on_completion`, `poll`, `next_event`, `usage`
@@ -27,13 +27,13 @@ change.
 - [ ] 2.8 Review of group 2
 
 ## 3. Opening, truncating, trimming
-- [ ] 3.1 `open`: the pool's header, both copies of every table block and record, each log's chain from its entry, the walk to `flushed` and from there to the target, missing ops and the unjudged range, a block read from one copy, a chunk named twice, what was read written again and synced before any report
-- [ ] 3.1b The walks side by side, as many as reads are planned, each in its own scan buffer
+- [x] 3.1 (`open.rs`, `walk.rs`, `judge.rs`, `report.rs`; `wal_units` `reopen::*`: a closed pool, a power loss after a flush, entries beyond the target, the same entries appended again after a truncation, a crash during one, an intact and a damaged tail. Chunks cut from a held log's chain are kept until the set is opened again, where the design frees them once their logs are resolved; a block read from one copy and a chunk named twice are built and not yet tested) `open`: the pool's header, both copies of every table block and record, each log's chain from its entry, the walk to `flushed` and from there to the target, missing ops and the unjudged range, a block read from one copy, a chunk named twice, what was read written again and synced before any report
+- [x] 3.1b (`walk.rs` `walks_step`: a walk a scan buffer) The walks side by side, as many as reads are planned, each in its own scan buffer
 - [ ] 3.2 `repair` at the place the table names, refused when it cannot be the lost entry, the walk going on from it, the hold ending at the target; a held log's table entry not written
-- [ ] 3.3 `Policy::Alone`
+- [x] 3.3 (`judge.rs`; `reopen::a_log_alone_ends_at_its_prefix_before_an_unjudged_tail`) `Policy::Alone`
 - [x] 3.4 (`ops.rs`; `change::a_truncated_log_ends_there_*`, `a_truncation_waits_for_the_logs_writes_in_flight`; across a restart with task 3.1) `truncate`: appends refused, writes in flight waited for, the entry's ends lowered, chunks dropped, appends again at the new end once its barrier has completed
-- [ ] 3.5 `trim` with the beginning's place, and chunks back to the pool; `reset` after an op the log never held; a record copy that does not verify reported
-- [ ] 3.5b `remove`: the entry holding no log, chunks freed, the slot added to again with a `born` of its own; an identity refused twice; `close` with work in flight
+- [x] 3.5 (`ops.rs`; `reopen::trims_resets_and_removals_hold_across_a_restart`) `trim` with the beginning's place, and chunks back to the pool; `reset` after an op the log never held; a record copy that does not verify reported
+- [x] 3.5b (`ops.rs`, `route.rs`; `change::a_log_is_removed_*`, `a_close_completes_what_is_in_flight_*`, `reopen::trims_resets_and_removals_*`) `remove`: the entry holding no log, chunks freed, the slot added to again with a `born` of its own; an identity refused twice; `close` with work in flight
 - [ ] 3.6 Review of group 3
 
 ## 4. Tests

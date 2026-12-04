@@ -10,4 +10,5 @@ mod create;
 mod format;
 mod log;
 mod plan;
+mod reopen;
 mod rig;

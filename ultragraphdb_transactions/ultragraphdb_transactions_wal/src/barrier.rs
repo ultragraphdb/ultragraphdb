@@ -9,7 +9,7 @@
 //! pool. When the sync completes each log's `flushed` becomes the target
 //! its entry was written with, and every change of an entry takes effect.
 
-use crate::entry::{put_entry, put_link, End, Link};
+use crate::entry::{put_entry, put_link, put_mark, End, Link};
 use crate::logs::{SetState, Tag};
 use crate::phase::Phase;
 use crate::state::{Change, Ride, Slot, Stage};
@@ -26,7 +26,11 @@ impl<F: Format> Logs<F> {
         let Some(pool) = self.pool else {
             return;
         };
-        if !matches!(self.state, SetState::Ready | SetState::Closing) || self.poisoned {
+        let taking = matches!(
+            self.state,
+            SetState::Ready | SetState::Closing | SetState::Opening
+        );
+        if !taking || self.poisoned {
             return;
         }
         if self.barrier.phase == Phase::Idle && self.due && self.polling {
@@ -99,12 +103,32 @@ impl<F: Format> Logs<F> {
                     l.born = number;
                 }
             }
+            let bytes = &mut out[seat.at as usize..(seat.at + seat.len) as usize];
+            let resolving = matches!(l.stage, Stage::Riding(_))
+                && matches!(
+                    l.change,
+                    Change::Truncate { .. } | Change::Reset { .. } | Change::Remove
+                );
+            if l.slot == Slot::Held && !resolving {
+                // A held log's entry is written as it was read, but for
+                // its mark, until its user resolves it.
+                bytes.copy_from_slice(&l.raw);
+                put_mark(bytes, l.hold, l.hold_prefix);
+                l.ride = Some(Ride {
+                    barrier: number,
+                    target: l.landed,
+                    changes: l.changes,
+                    shown: l.shown,
+                });
+                continue;
+            }
             let mut entry = l.shown_entry();
             if durable {
                 // Every entry write it covers was durable when it completed.
                 entry.flushed = entry.target;
             }
-            let bytes = &mut out[seat.at as usize..(seat.at + seat.len) as usize];
+            entry.hold = l.hold;
+            entry.hold_prefix = l.hold_prefix;
             put_entry(bytes, &entry);
             for k in 0..entry.links {
                 let link = l.link(l.first_pos.wrapping_add(k));
@@ -228,7 +252,8 @@ impl<F: Format> Logs<F> {
             l.shown = ride.shown;
             // A truncation, a reset or a removal that took effect since
             // changed the log under the barrier: it raises nothing.
-            if ride.changes == l.changes && ride.target.op > l.flushed.op {
+            let raises = l.slot == Slot::Open && ride.changes == l.changes;
+            if raises && ride.target.op > l.flushed.op {
                 // A trim since may have moved the beginning up to it.
                 l.flushed = End {
                     at: l.end_of(ride.target.op).at,
@@ -237,7 +262,7 @@ impl<F: Format> Logs<F> {
                 l.notes.flushed = Some(ride.target.op);
                 eventful = true;
             }
-            if l.shown < l.flushed.op {
+            if l.slot == Slot::Open && l.shown < l.flushed.op {
                 // The entry on disk shows less flushed than was reported:
                 // another barrier confirms it.
                 self.due = true;
@@ -276,7 +301,14 @@ impl<F: Format> Logs<F> {
                 l.identity = 0;
                 l.area.len = 0;
             }
-            Change::None | Change::Trim | Change::Truncate { .. } | Change::Reset { .. } => {}
+            Change::Truncate { .. } | Change::Reset { .. } => {
+                // A held log's user resolved it.
+                l.slot = Slot::Open;
+                l.hold = 0;
+                l.hold_prefix = 0;
+            }
+            Change::Opening => l.notes.done = None,
+            Change::None | Change::Trim => {}
         }
     }
 }

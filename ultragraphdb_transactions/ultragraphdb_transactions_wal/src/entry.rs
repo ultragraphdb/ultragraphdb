@@ -123,6 +123,12 @@ pub(crate) fn put_entry(out: &mut [u8], entry: &Entry) {
     put_u64(out, 120, entry.hold_prefix);
 }
 
+/// Set the mark of an entry: why its log is held, and the prefix found.
+pub(crate) fn put_mark(out: &mut [u8], hold: u32, prefix: u64) {
+    put_u32(out, 116, hold);
+    put_u64(out, 120, if hold == 0 { 0 } else { prefix });
+}
+
 fn link_at(i: u32) -> usize {
     ENTRY_HEAD as usize + i as usize * ENTRY_LINK as usize
 }

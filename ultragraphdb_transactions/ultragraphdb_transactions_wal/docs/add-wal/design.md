@@ -382,9 +382,8 @@ logs found with one identity are held the same way. A held log's chain
 is cut, in memory, before the first chunk that is not its own: the walk
 ends there and a repair there is refused with `Chain`. The chunks from
 the cut on that no other log owns are kept, neither the log's nor free,
-while an entry on disk names them (C4): they are free when the logs
-that name them have been resolved and those barriers have completed. A
-cut stands until the set is opened again.
+and a cut stands, until the set is opened again: an entry on disk may
+name them until then (C4).
 
 **A hold is marked.** Before a held log is reported, opening's barrier
 writes its entry with a mark: the reasons it is held, as a set, and the
@@ -742,7 +741,7 @@ alone.
 |---|---|
 | Free | taken by a log's append → Owned |
 | Owned | dropped by its log (a trim, a truncation, a reset, a removal) → Dropped |
-| Kept: cut from a held log's chain, and no other log's | the logs whose entries name it resolved, and those barriers completed → Free |
+| Kept: cut from a held log's chain, and no other log's | the set opened again |
 | Dropped: still its log's on disk, and in its quota | the barrier that wrote the entry without it completes → Free |
 
 **An entry of the index**

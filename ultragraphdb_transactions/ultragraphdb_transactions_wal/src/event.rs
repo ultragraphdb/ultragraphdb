@@ -8,7 +8,7 @@
 //! memory is planned and not pulling them loses none.
 
 use crate::state::Change;
-use crate::{Format, Log, Logs, WalError};
+use crate::{Format, Log, Logs, Report, WalError};
 
 /// An outcome of the set.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -81,6 +81,20 @@ pub enum Event {
         /// The log.
         log: Log,
     },
+    /// Opening found the log: what it holds, and whether it is held.
+    /// Reported for every log before `Ready`.
+    Opened {
+        /// The log.
+        log: Log,
+        /// What was found.
+        report: Report,
+    },
+    /// Opening found neither copy of the slot's table block: the slot is
+    /// free, and what log it held is gone.
+    Unreadable {
+        /// The slot.
+        slot: u32,
+    },
 }
 
 impl<F: Format> Logs<F> {
@@ -100,13 +114,20 @@ impl<F: Format> Logs<F> {
             debug_assert!(popped == Some(slot), "the queue of logs with events");
             self.logs[slot as usize].notes.queued = false;
         }
-        None
+        // Every log was reported: the set is ready.
+        core::mem::take(&mut self.ready_pending).then_some(Event::Ready)
     }
 
     /// The next thing the log in `slot` has to report.
     fn take_note(&mut self, slot: u32) -> Option<Event> {
         let l = &mut self.logs[slot as usize];
         let log = l.handle(slot);
+        if core::mem::take(&mut l.notes.unreadable) {
+            return Some(Event::Unreadable { slot });
+        }
+        if let Some(report) = l.report.take() {
+            return Some(Event::Opened { log, report });
+        }
         if let Some(op) = l.notes.landed.take() {
             return Some(Event::Landed { log, op });
         }
@@ -126,7 +147,7 @@ impl<F: Format> Logs<F> {
             Change::Truncate { .. } => Event::Truncated { log },
             Change::Reset { .. } => Event::Reset { log },
             // The handle went stale when the removal took effect.
-            Change::Remove | Change::None => Event::Removed {
+            Change::Remove | Change::None | Change::Opening => Event::Removed {
                 log: Log {
                     slot,
                     generation: log.generation.wrapping_sub(1),

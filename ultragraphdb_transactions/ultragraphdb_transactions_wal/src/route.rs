@@ -8,7 +8,7 @@
 //! allows is submitted, so no work waits for a call that does not come.
 
 use crate::logs::{SetState, Tag};
-use crate::phase::{Barrier, Phase, TableBlock, Work};
+use crate::phase::{Barrier, Job, Opening, Phase, TableBlock, Work};
 use crate::state::{Change, LogState, Slot, Stage};
 use crate::{Event, Format, Logs, Refused, WalError};
 use longshore_common::io::extents::{Extent, Extents};
@@ -78,13 +78,20 @@ impl<F: Format> Logs<F> {
         self.poisoned = false;
         self.closing_sent = false;
         self.polling = false;
+        self.ready_pending = false;
+        self.opening = Opening::IDLE;
+        self.jobs.fill(Job::Free);
         self.chunks.clear();
         self.blocks.fill(TableBlock::default());
         self.reads.fill(None);
         for l in &mut *self.logs {
             let generation = l.generation.wrapping_add(1);
-            let (chain, index) = (core::mem::take(&mut l.chain), core::mem::take(&mut l.index));
-            *l = LogState::recycled(l.class, generation, chain, index);
+            let tables = (
+                core::mem::take(&mut l.chain),
+                core::mem::take(&mut l.index),
+                core::mem::take(&mut l.raw),
+            );
+            *l = LogState::recycled(l.class, generation, tables);
         }
     }
 
@@ -98,10 +105,11 @@ impl<F: Format> Logs<F> {
             } = event;
             let i = ticket.index() as usize;
             let tag = core::mem::replace(&mut self.tags[i], Tag::None);
-            self.route(io, tag, file, result);
+            self.route(io, x, tag, file, result);
         }
         match self.state {
             SetState::Making => self.make_step(io, x),
+            SetState::Opening => self.open_step(io, x),
             SetState::Ready => self.barrier_step(io, x),
             SetState::Closing => self.close_step(io, x),
             SetState::Empty | SetState::Poisoned => {}
@@ -112,6 +120,7 @@ impl<F: Format> Logs<F> {
     fn route<IO: Io>(
         &mut self,
         io: &mut IO,
+        x: &mut Extents,
         tag: Tag,
         file: Option<File>,
         result: Result<u64, FileError>,
@@ -136,6 +145,8 @@ impl<F: Format> Logs<F> {
             Tag::Sync => self.sync_done(io, result),
             Tag::Record { slot } => self.record_done(slot, result),
             Tag::Read { n } => self.read_done(io, n, result),
+            Tag::Open { n } => self.open_done(io, x, n, result),
+            Tag::Settle => self.settle_done(io, result),
         }
     }
 
@@ -203,6 +214,7 @@ impl<F: Format> Logs<F> {
     ) {
         match self.state {
             SetState::Making => self.make_done(io, file, result),
+            SetState::Opening => self.opened(io, file, result),
             SetState::Closing => {
                 self.forget();
                 self.report(Event::Closed);

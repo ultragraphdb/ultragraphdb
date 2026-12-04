@@ -12,7 +12,9 @@ use longshore_common::sim::{DiskConfig, Faults, SimIo};
 use longshore_file::check::Kind;
 use longshore_file::check::{fail, must, Spy};
 use longshore_file::Span;
-use longshore_wal::{Event, Extents, Limits, Log, LogClass, Logs, Plain, WalConfig, WalSizes};
+use longshore_wal::{
+    Event, Extents, Limits, Log, LogClass, Logs, Plain, Policy, Report, WalConfig, WalSizes,
+};
 
 /// Bytes of a block.
 pub const BLOCK: u32 = 4096;
@@ -182,5 +184,46 @@ impl Rig {
     /// How many operations the set has submitted.
     pub fn submitted(&self) -> u64 {
         self.io.since(0).count() as u64
+    }
+
+    /// Lose power: what no sync covered is kept, lost or torn as the
+    /// simulated disk decides; the set forgets everything.
+    pub fn power_loss(&mut self) {
+        self.io.inner_mut().power_loss();
+        self.io.lost();
+        self.logs.lost(&mut self.x);
+        self.events.clear();
+    }
+
+    /// Open the pool with `policy`, and give what opening reports.
+    pub fn open(&mut self, policy: Policy) -> Vec<Event> {
+        must(
+            self.logs.open(&mut self.io, &mut self.x, "/pool", policy),
+            "open",
+        );
+        self.settle()
+    }
+
+    /// Close the set and open its pool again.
+    pub fn reopen(&mut self, policy: Policy) -> Vec<Event> {
+        must(self.logs.close(&mut self.io, &mut self.x), "close");
+        let closed = self.settle();
+        assert_eq!(closed.last(), Some(&Event::Closed), "{closed:?}");
+        self.open(policy)
+    }
+}
+
+/// What opening reported of the log in `slot`.
+pub fn opened(events: &[Event], slot: u32) -> (Log, Report) {
+    let found = events.iter().find_map(|e| {
+        if let Event::Opened { log, report } = *e {
+            (log.slot() == slot).then_some((log, report))
+        } else {
+            None
+        }
+    });
+    match found {
+        Some(found) => found,
+        None => fail(format_args!("slot {slot} was not reported in {events:?}")),
     }
 }

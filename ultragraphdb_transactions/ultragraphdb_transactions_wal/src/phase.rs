@@ -97,6 +97,10 @@ pub(crate) struct TableBlock {
     pub(crate) staged: bool,
     /// Its write was submitted by the barrier in flight.
     pub(crate) sent: bool,
+    /// At opening: which copies verified, and the barrier number of the
+    /// one taken.
+    pub(crate) valid: [bool; 2],
+    pub(crate) number: u64,
 }
 
 /// A read in flight.
@@ -110,4 +114,104 @@ pub(crate) struct Reading {
     /// What the index held of the entry when the read was asked for.
     pub(crate) size: u32,
     pub(crate) sum: u128,
+}
+
+/// The step opening a pool is at (contract C7).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Open {
+    /// Not opening.
+    Idle,
+    /// The file is being opened.
+    File,
+    /// A copy of the header is being read.
+    Header(u32),
+    /// Both copies of every table block are being read.
+    Tables,
+    /// Both copies of every record are being read.
+    Records,
+    /// The logs are being walked.
+    Walks,
+    /// What was read is being written again.
+    Settle,
+    /// And synced.
+    Sync,
+    /// The barrier that marks the holds and confirms what is reported.
+    Marks,
+}
+
+/// Opening's progress.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Opening {
+    pub(crate) step: Open,
+    /// The policy for a log without peers.
+    pub(crate) alone: bool,
+    /// The next block copy to read, the next log to walk, or the next
+    /// block to write again.
+    pub(crate) cursor: u32,
+    /// Reads or writes of the step in flight.
+    pub(crate) flying: u32,
+    /// Whether the step's one operation is in flight.
+    pub(crate) sent: bool,
+    /// The highest barrier number found.
+    pub(crate) highest: u64,
+}
+
+impl Opening {
+    pub(crate) const IDLE: Opening = Opening {
+        step: Open::Idle,
+        alone: false,
+        cursor: 0,
+        flying: 0,
+        sent: false,
+        highest: 0,
+    };
+}
+
+/// How far a log's walk is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Leg {
+    /// Entry by entry up to `F`.
+    ToFlushed,
+    /// From `F` to `t`: taken together, or not at all.
+    ToTarget,
+    /// Reading an entry that was taken, to write it again.
+    Again,
+    /// Writing it again.
+    Writing,
+}
+
+/// A log's walk.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Walk {
+    pub(crate) slot: u32,
+    pub(crate) leg: Leg,
+    /// The op looked for, or written again, and where.
+    pub(crate) op: u64,
+    pub(crate) at: crate::entry::Place,
+    /// The `sum` of the op before it.
+    pub(crate) parent: u128,
+    /// Blocks read at the place.
+    pub(crate) blocks: u32,
+    /// Whether the place was read a second time.
+    pub(crate) again: bool,
+    /// Whether its read or write is in flight; if not, it waits for room.
+    pub(crate) sent: bool,
+}
+
+/// What a scan buffer is doing for opening.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Job {
+    Free,
+    /// Reading copy `copy` of table block `index`.
+    Table {
+        index: u32,
+        copy: u32,
+    },
+    /// Reading copy `copy` of the record of the log in `slot`.
+    Record {
+        slot: u32,
+        copy: u32,
+    },
+    /// Walking a log.
+    Walk(Walk),
 }

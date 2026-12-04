@@ -17,6 +17,9 @@ pub(crate) enum Chunk {
     /// Dropped by the log in this slot. The barrier that writes the log's
     /// entry without it is of this number, or 0 while none has started.
     Dropped { slot: u32, barrier: u64 },
+    /// Cut from a held log's chain at opening, and no other log's: not
+    /// free while the set is open.
+    Kept,
 }
 
 /// The chunk table.
@@ -80,6 +83,14 @@ impl Chunks {
         );
         self.all[chunk as usize] = Chunk::Dropped { slot, barrier: 0 };
         self.dropped += 1;
+    }
+
+    /// The chunk `chunk`, which a log had claimed at opening, is no log's.
+    pub(crate) fn keep(&mut self, chunk: u32) {
+        if self.all[chunk as usize] == Chunk::Free {
+            self.free -= 1;
+        }
+        self.all[chunk as usize] = Chunk::Kept;
     }
 
     /// Barrier `barrier` starts: it writes the entries without every chunk

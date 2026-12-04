@@ -6,7 +6,7 @@
 //! The set of logs: its tables, how it is built, and what it reports.
 
 use crate::chunks::Chunks;
-use crate::phase::{Barrier, Reading, TableBlock, Work};
+use crate::phase::{Barrier, Job, Opening, Reading, TableBlock, Work};
 use crate::state::LogState;
 use crate::{ConfigError, Event, Format, Log, Refused, WalConfig};
 use core::marker::PhantomData;
@@ -22,6 +22,8 @@ pub(crate) enum SetState {
     Empty,
     /// A pool is being created.
     Making,
+    /// A pool is being opened.
+    Opening,
     /// A pool: every call is taken.
     Ready,
     /// Poisoned: only `close`.
@@ -47,6 +49,10 @@ pub(crate) enum Tag {
     Record { slot: u32 },
     /// The read in this slot of the reads' table.
     Read { n: u32 },
+    /// A read or a write of opening, in this scan buffer.
+    Open { n: u32 },
+    /// Opening's writing again of a table block or a record, or its sync.
+    Settle,
 }
 
 /// A set of logs sharing one pool file.
@@ -97,6 +103,12 @@ pub struct Logs<F: Format> {
     pub(crate) closing_sent: bool,
     /// Whether the set is being polled: a barrier starts only then.
     pub(crate) polling: bool,
+    /// `Ready` is reported when every log has been.
+    pub(crate) ready_pending: bool,
+    /// Where opening is.
+    pub(crate) opening: Opening,
+    /// What each scan buffer is doing for opening.
+    pub(crate) jobs: Box<[Job]>,
     pub(crate) format: PhantomData<F>,
 }
 
@@ -167,6 +179,9 @@ impl<F: Format> Logs<F> {
             poisoned: false,
             closing_sent: false,
             polling: false,
+            ready_pending: false,
+            opening: Opening::IDLE,
+            jobs: vec![Job::Free; reads].into_boxed_slice(),
             format: PhantomData,
         })
     }
@@ -181,7 +196,9 @@ impl<F: Format> Logs<F> {
         match self.state {
             SetState::Ready => self.pool.ok_or(Refused::NotOpen),
             SetState::Poisoned => Err(Refused::Poisoned),
-            SetState::Empty | SetState::Making | SetState::Closing => Err(Refused::NotOpen),
+            SetState::Empty | SetState::Making | SetState::Opening | SetState::Closing => {
+                Err(Refused::NotOpen)
+            }
         }
     }
 

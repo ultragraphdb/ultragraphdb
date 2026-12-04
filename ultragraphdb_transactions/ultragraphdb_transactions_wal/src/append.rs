@@ -78,7 +78,7 @@ impl<F: Format> Logs<F> {
             Slot::Held => return Err(Refused::Held),
             Slot::Free | Slot::Adding => return Err(Refused::Busy),
         }
-        if !matches!(l.change, Change::None | Change::Trim) {
+        if !matches!(l.change, Change::None | Change::Trim | Change::Opening) {
             return Err(Refused::Busy);
         }
         let op = l.last.op.checked_add(1).ok_or(Refused::Full)?;

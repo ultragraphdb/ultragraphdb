@@ -35,9 +35,18 @@ pub(crate) enum Change {
     None,
     Add,
     Trim,
-    Truncate { after: u64 },
-    Reset { after: u64, parent: u128 },
+    Truncate {
+        after: u64,
+    },
+    Reset {
+        after: u64,
+        parent: u128,
+    },
     Remove,
+    /// What opening writes of a log before it reports it: a mark put or
+    /// cleared, its `flushed` confirmed, the lone policy's truncation.
+    /// It reports nothing of its own.
+    Opening,
 }
 
 /// How far a change is.
@@ -87,6 +96,8 @@ pub(crate) struct Notes {
     pub(crate) record_set: bool,
     pub(crate) done: Option<Change>,
     pub(crate) dropped: bool,
+    /// Opening found neither copy of the slot's table block.
+    pub(crate) unreadable: bool,
     /// Whether the slot is in the queue of logs with something to report.
     pub(crate) queued: bool,
 }
@@ -107,7 +118,13 @@ pub(crate) struct Area {
     pub(crate) landed: bool,
     /// The barrier whose sync covers the write.
     pub(crate) riding: Option<u64>,
+    /// At opening: which copies verified.
+    pub(crate) valid: [bool; 2],
 }
+
+/// The tables of a log slot, made once: its chain, its index, and its
+/// entry as it was read.
+pub(crate) type Tables = (Box<[Link]>, Box<[Note]>, Box<[u8]>);
 
 /// A log.
 pub(crate) struct LogState {
@@ -143,6 +160,15 @@ pub(crate) struct LogState {
     pub(crate) shown: u64,
     pub(crate) area: Area,
     pub(crate) notes: Notes,
+    /// The mark of the log's entry: why it is held, and the prefix found
+    /// when it was marked.
+    pub(crate) hold: u32,
+    pub(crate) hold_prefix: u64,
+    /// A held log's entry as it was read, which is how it is written
+    /// until its user resolves the hold.
+    pub(crate) raw: Box<[u8]>,
+    /// What opening found of the log, until it is reported.
+    pub(crate) report: Option<crate::Report>,
 }
 
 impl LogState {
@@ -150,17 +176,15 @@ impl LogState {
     pub(crate) fn new(class: LogClass) -> LogState {
         let chain = vec![Link::default(); class.chunks as usize].into_boxed_slice();
         let index = vec![Note::default(); class.entries as usize].into_boxed_slice();
-        LogState::recycled(class, 0, chain, index)
+        let raw = crate::geometry::entry_bytes(class.chunks).unwrap_or(0) as usize;
+        let raw = vec![0; raw].into_boxed_slice();
+        LogState::recycled(class, 0, (chain, index, raw))
     }
 
     /// A free slot of `class` that keeps the tables of the slot it was, so
     /// that forgetting a set allocates nothing.
-    pub(crate) fn recycled(
-        class: LogClass,
-        generation: u32,
-        chain: Box<[Link]>,
-        index: Box<[Note]>,
-    ) -> LogState {
+    pub(crate) fn recycled(class: LogClass, generation: u32, tables: Tables) -> LogState {
+        let (chain, index, raw) = tables;
         LogState {
             slot: Slot::Free,
             generation,
@@ -186,6 +210,10 @@ impl LogState {
             shown: 0,
             area: Area::default(),
             notes: Notes::default(),
+            hold: 0,
+            hold_prefix: 0,
+            raw,
+            report: None,
         }
     }
 

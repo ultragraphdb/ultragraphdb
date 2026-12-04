@@ -32,18 +32,22 @@ mod event;
 mod format;
 mod geometry;
 mod handle;
+mod judge;
 mod logs;
 mod make;
+mod open;
 mod ops;
 mod phase;
 #[doc(hidden)]
 pub mod raw;
 mod read;
 mod record;
+mod report;
 mod route;
 mod sizes;
 mod state;
 mod table;
+mod walk;
 
 pub use config::{ConfigError, WalConfig};
 pub use error::{Refused, WalError};
@@ -51,6 +55,7 @@ pub use event::Event;
 pub use format::{Format, Plain, PlainBody};
 pub use handle::Log;
 pub use logs::Logs;
+pub use report::{Copies, Policy, Report};
 pub use sizes::{LogClass, WalSizes, CLASSES_MOST};
 
 pub use longshore_common::io;

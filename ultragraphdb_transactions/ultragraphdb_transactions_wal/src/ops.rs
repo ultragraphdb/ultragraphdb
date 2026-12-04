@@ -103,7 +103,9 @@ impl<F: Format> Logs<F> {
         parent: u128,
     ) -> Result<(), Refused> {
         let slot = self.changeable(log)?;
-        if after < self.logs[slot as usize].last.op || after == u64::MAX {
+        let l = &self.logs[slot as usize];
+        // A held log is given up from its target on.
+        if after < l.last.op.max(l.landed.op) || after == u64::MAX {
             return Err(Refused::Range);
         }
         self.change(io, x, slot, Change::Reset { after, parent });
@@ -165,7 +167,7 @@ impl<F: Format> Logs<F> {
         let waits = match l.change {
             Change::Remove => l.flying > 0 || record_flying,
             Change::Truncate { .. } | Change::Reset { .. } => l.flying > 0,
-            Change::None | Change::Add | Change::Trim => return,
+            Change::None | Change::Add | Change::Trim | Change::Opening => return,
         };
         if l.stage != Stage::Waiting || waits {
             return;
@@ -177,7 +179,7 @@ impl<F: Format> Logs<F> {
                 let last = l.last;
                 self.empty_now(slot, last.op, last.sum);
             }
-            Change::None | Change::Add | Change::Trim => {}
+            Change::None | Change::Add | Change::Trim | Change::Opening => {}
         }
         let log = &mut self.logs[slot as usize];
         log.changes = log.changes.wrapping_add(1);
@@ -188,7 +190,7 @@ impl<F: Format> Logs<F> {
     /// Drop the chunks of the log in `slot` at chain positions from `from`
     /// to before `to`. They stay the log's, in its quota, until the
     /// barrier that writes its entry without them has completed.
-    fn drop_chunks(&mut self, slot: u32, from: u32, to: u32) {
+    pub(crate) fn drop_chunks(&mut self, slot: u32, from: u32, to: u32) {
         let l = &self.logs[slot as usize];
         let mut pos = from;
         while pos != to {
@@ -209,7 +211,7 @@ impl<F: Format> Logs<F> {
     /// The log in `slot` ends after `after`: its end, its target and, if
     /// it was above, its `flushed` are there, and the chunks after the one
     /// `after` ends in are dropped.
-    fn truncate_now(&mut self, slot: u32, after: u64) {
+    pub(crate) fn truncate_now(&mut self, slot: u32, after: u64) {
         let l = &self.logs[slot as usize];
         if after < l.begin_op {
             let parent = l.begin_parent;
