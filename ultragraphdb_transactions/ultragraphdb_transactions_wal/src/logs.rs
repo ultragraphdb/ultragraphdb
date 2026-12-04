@@ -57,6 +57,37 @@ pub(crate) enum Tag {
     Repair { slot: u32 },
 }
 
+/// How much of what its plan gave it a set has in use.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Usage {
+    logs: u32,
+    chunks_free: u32,
+    writes: u32,
+    reads: u32,
+}
+
+impl Usage {
+    /// Log slots that hold a log.
+    pub const fn logs(&self) -> u32 {
+        self.logs
+    }
+
+    /// Chunks of the pool no log owns.
+    pub const fn chunks_free(&self) -> u32 {
+        self.chunks_free
+    }
+
+    /// Writes of entries in flight.
+    pub const fn writes(&self) -> u32 {
+        self.writes
+    }
+
+    /// Reads in flight, or waiting to be reported.
+    pub const fn reads(&self) -> u32 {
+        self.reads
+    }
+}
+
 /// A set of logs sharing one pool file.
 ///
 /// Built once from a [`WalConfig`], then driven from the caller's loop:
@@ -225,6 +256,22 @@ impl<F: Format> Logs<F> {
         let at = slot as usize * area;
         let len = self.logs[slot as usize].area.len as usize;
         Ok(&self.areas[at..at + len])
+    }
+
+    /// What the set has in use.
+    pub fn usage(&self) -> Usage {
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        let held = self
+            .logs
+            .iter()
+            .filter(|l| l.slot != crate::state::Slot::Free);
+        let reading = self.reads.iter().filter(|r| r.is_some()).count();
+        Usage {
+            logs: count(held.count()),
+            chunks_free: self.chunks.free(),
+            writes: self.writes_flying,
+            reads: count(reading + self.read_events.len()),
+        }
     }
 
     /// The log's `flushed`: an op at or below which every entry is

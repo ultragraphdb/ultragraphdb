@@ -48,7 +48,7 @@ pub use error::{Refused, WalError};
 pub use event::Event;
 pub use format::{Format, Plain, PlainBody};
 pub use handle::Log;
-pub use logs::Logs;
+pub use logs::{Logs, Usage};
 pub use report::{Copies, Policy, Report};
 pub use sizes::{LogClass, WalSizes, CLASSES_MOST};
 

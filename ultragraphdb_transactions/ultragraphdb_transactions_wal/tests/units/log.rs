@@ -20,6 +20,9 @@ fn entries_are_appended_in_a_chain_and_flushed_by_one_barrier() {
     assert_eq!(rig.append(log, 4096, 3), 3);
     assert_eq!(rig.logs.last(log), Ok(3));
     assert_eq!(rig.logs.flushed(log), Ok(0));
+    let usage = rig.logs.usage();
+    assert_eq!((usage.logs(), usage.writes(), usage.reads()), (1, 3, 0));
+    assert_eq!(usage.chunks_free(), 7, "one of eight chunks is the log's");
     let events = rig.settle();
     assert!(events.contains(&Event::Landed { log, op: 3 }), "{events:?}");
     assert!(

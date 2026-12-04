@@ -52,6 +52,11 @@ impl Chunks {
         self.free = u32::try_from(self.all.len()).unwrap_or(u32::MAX);
     }
 
+    /// Chunks that are free.
+    pub(crate) fn free(&self) -> u32 {
+        self.free
+    }
+
     /// A free chunk, if there is one; it is not taken yet.
     pub(crate) fn find(&self) -> Option<u32> {
         if self.free == 0 {
