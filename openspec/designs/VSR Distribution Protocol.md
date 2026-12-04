@@ -341,7 +341,8 @@ these.
   the fork longshore uses. A group's message queues drop, duplicate and reorder, a crash loses memory and keeps what was
   synced, and crashes come alone or together.
 - **The log and the driver** with longshore's own explorer on the simulator, with the disk's faults.
-- **Where threads meet**, submissions from other cores and acknowledgements back, with loom.
+- **Where threads meet**: the crate offers no API across threads; an application's queue to a replica's core is
+  `longshore_mailbox`'s, already checked with loom.
 - **What was covered** against a graph of each replica's state machine: every state, transition and branch must be
   reached by some model, so bounds that cut a scenario out show up as unreached transitions. The graph is the
   replica's own Rust, a `statechart!` declaration in `longshore_common::statechart` that expands to its dispatch and

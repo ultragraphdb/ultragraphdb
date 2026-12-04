@@ -3,7 +3,7 @@
 Dec 4, 2026 · @Marvin Hansen
 
 How the replication crate and its log are checked: stateright for the protocol, longshore's own explorer for the log and
-the driver, loom where threads meet, and a graph of each replica's state machine to show what the checks reached and
+the driver, loom only where threads meet, and a graph of each replica's state machine to show what the checks reached and
 what they missed. The design they check is `VSR Distribution Protocol.md`. Nothing here is built.
 
 Lean is not used in longshore. It stays in UltraGraphDB, whose proofs take the theorems below as given.
@@ -14,7 +14,7 @@ Lean is not used in longshore. It stays in UltraGraphDB, whose proofs take the t
 |---|---|---|---|
 | The protocol | Replicas, views, modes, recovery, the exposure bound, witnesses | stateright's actor model, the real replicas as its actors | The driver keeps the contract below |
 | The log and the driver | `longshore_wal` on its own; one replica's driver: what it writes, syncs and sends, in what order | longshore's explorer (`longshore_common/tests/explore`) on `SimIo` with the disk's faults | The bus keeps its promise |
-| Where threads meet | Submissions from other cores, acknowledgements back | loom (`--cfg longshore_model`) | `longshore_mailbox`'s own checks |
+| Where threads meet | Nothing in `longshore_vsr`, which offers no API across threads; an application's queue to a replica's core is `longshore_mailbox`'s | loom (`--cfg longshore_model`), `mailbox_model` | `longshore_mailbox`'s own checks |
 
 The actor model treats a step's writes as atomic, so it cannot see whether a sync completed before a message left. The
 driver's exploration sees exactly that and nothing of the protocol. So each level states what it assumes of the one
@@ -347,11 +347,11 @@ bug for each must be found.
 
 ## Loom where threads meet
 
-A replica's core is one thread, so nothing inside it shares memory. Threads meet in two places: an application on
-another core submitting entries through `longshore_mailbox`, and acknowledgements going back. A loom model,
-`vsr_model`, runs two submitting threads against a replica's core, with a close and a stop racing the submissions, and
-records every call and its result. stateright's linearizability tester judges the history, as for `mailbox_model` and
-`client_model`. If the crate publishes positions to other cores, `durable` or `committed`, those join the model.
+A replica's core is one thread, so nothing inside it shares memory, and `longshore_vsr` offers no API across threads
+(`add-vsr`, V1). An application on another core that submits entries to a replica's core does so through its own
+`longshore_mailbox` queue, which `mailbox_model` already checks with loom, its history judged by stateright's
+linearizability tester. So `add-vsr` adds no loom model. If a later change gives the crate a cross-core API, such as
+publishing `durable` or `committed` to other cores, a loom model `vsr_model` comes with it.
 
 ## Deliberate bugs
 
