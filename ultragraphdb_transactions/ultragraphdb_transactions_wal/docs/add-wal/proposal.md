@@ -36,32 +36,40 @@ built from them, stay with the user.
     every write completed before it, whatever log it belongs to. Or
     durable writes (`O_DSYNC`), refused on macOS, where they do not
     flush the drive's cache. The default is chosen by measurement.
-  - A **flush table**, written with each batch, records how far every
-    log's `flushed` had reached at the last completed sync. It costs one
-    block write a batch and no sync of its own, and lets a restart tell
-    a flushed entry the disk lost from one a power loss cut, for all but
-    the last batch.
+  - A **flush table**, written by each barrier, records every log's
+    `flushed` and the target the barrier takes it to. It costs one block
+    write a barrier and no sync of its own, and lets a restart tell a
+    flushed entry the disk lost from one a power loss cut, for all but
+    what the last barrier alone reported.
+  - **Epochs**: truncating, resetting and ending an opening raise a log's
+    epoch in its record and move it to a new chunk, so cutting a log is
+    one record write, with nothing zeroed, and nothing beyond a cut can be
+    read as the log's again.
   - A `Format` trait, by which the user declares where an entry's size,
     op number, parent checksum, log identity and checksum lie; a default
     format with CRC-64/NVME from `longshore_crc`.
   - Entries start at a block, fill whole blocks, never cross a chunk's
     end, and are written with direct I/O from the registered memory they
     lie in. `append` seals an entry in place; `append_sealed` takes one
-    sealed elsewhere and checks its chain. Unsynced bytes, the dead space
-    at a chunk's end included, are bounded by the log's window.
-  - A log's identity given at creation, so a replica group's logs share
-    it, or drawn at random.
-  - A state record per log in two copies; `truncate` after an op, durable,
-    waiting for writes in flight, so a voided entry never returns; `trim`
-    through an op; `reset` to continue after an op the log never held, as
-    after a checkpoint; `read` of entries, verified.
-  - Opening reports, for each log, its valid prefix, what the flush table
-    says it had flushed, every hole (corrupt, or possibly torn), and the
-    range a restart cannot judge: the last batch. The log never shortens
-    itself unasked: its user truncates or repairs, or opens with the
-    default policy for a log without peers.
-  - A failed sync poisons every log of the set; they are reopened to
-    continue. One `WalError`, the same on every backend.
+    sealed elsewhere and checks its chain. What is appended and not yet
+    flushed, the dead space at a chunk's end included, is bounded by the
+    log's window; an append beyond it is refused, never queued.
+  - A log's identity given by its user when the log is added, so a
+    replica group's logs share it.
+  - A state record per log in two copies, durable by the barrier, which
+    is the set's only sync; `truncate` after an op, one durable record,
+    so a voided entry never returns; `trim` through an op; `reset` to
+    continue after an op the log never held, as after a checkpoint; `read`
+    of entries, verified.
+  - Opening walks each log and reports its valid prefix, what the flush
+    table says it had flushed, the ops missing between them (durable and
+    lost by the disk), and the unjudged range: what the last barrier alone
+    can have reported. Before it reports, it writes back what it cannot
+    know to be durable, cuts each log at its prefix, and runs one barrier. The log never shortens itself unasked:
+    its user repairs from a peer or truncates, or opens with the policy
+    for a log without peers.
+  - A failed sync or a failed entry write poisons every log of the set;
+    it is closed and opened again to continue. One `WalError`, the same on every backend.
 - Tests: a contract suite on `SimIo`, `PosixIo` and `UringIo`; a model test
   on the simulated disk with failed syncs, torn writes, corrupt bits, power
   losses and process exits, checking the invariants after every step; an

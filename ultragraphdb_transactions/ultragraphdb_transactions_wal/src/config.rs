@@ -1,0 +1,219 @@
+// Copyright 2026 Carver Automation Corporation.
+//
+// Licensed under the Apache License, Version 2.0 (the "License").
+// SPDX-License-Identifier: Apache-2.0
+
+//! The plan of a set of logs: what it adds to `Limits`, and what it
+//! refuses (contract C2).
+
+use crate::geometry::Geometry;
+use crate::{WalSizes, CLASSES_MOST};
+use longshore_common::io::Limits;
+use longshore_file::{FileConfig, FileSizes};
+
+/// Why a plan was refused.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ConfigError {
+    /// The pool's block size is not a power of two of at least 512 bytes,
+    /// the block-aligned buffers are not whole blocks, are less than two,
+    /// or do not hold a copy of the flush table, `chunk_bytes` is not whole
+    /// blocks, or the pool has more blocks than a `u32` counts.
+    Blocks,
+    /// A class's `entry_max` is 0, larger than a block-aligned buffer, or
+    /// does not fit in a chunk beside the chunk's header.
+    EntryMax,
+    /// A class's window is not whole blocks, or is less than twice its
+    /// largest entry, rounded to blocks, and a block.
+    Window,
+    /// A class's chunk quota is below 2, or the quotas of every log
+    /// together are more than the pool's chunks.
+    Quota,
+    /// No class, more than four, or a class of no logs or no entries.
+    Classes,
+    /// No writes, reads or spans.
+    Counts,
+    /// Durable writes asked for on macOS, where they do not flush the
+    /// drive's cache.
+    DurableWrites,
+    /// A count or the set's tokens overflow.
+    Tokens,
+    /// The file set under the logs could not be planned.
+    Files(longshore_file::ConfigError),
+    /// The format's header is empty or larger than a block.
+    Format,
+    /// The caller's `Extents` had fewer free buffers than the plan added
+    /// for the set.
+    Extents,
+}
+
+/// A set of logs' share of a backend, made by [`WalConfig::plan`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct WalConfig {
+    pub(crate) sizes: WalSizes,
+    pub(crate) geometry: Geometry,
+    pub(crate) files: FileConfig,
+    pub(crate) aligned_size: u32,
+    pub(crate) staging_blocks: u32,
+    pub(crate) own_extents: u32,
+}
+
+/// Entry writes a creation keeps in flight while it writes the pool
+/// through, and the least the plan gives the set's file.
+const OWN_OPS: u32 = 2;
+
+impl WalConfig {
+    /// `limits` with room for a set of `sizes`, and the set's share.
+    pub fn plan(limits: Limits, sizes: WalSizes) -> Result<(Limits, WalConfig), ConfigError> {
+        let block = limits.block_size();
+        let aligned = limits.aligned_buffer_size();
+        let chunk_blocks = check_blocks(block, aligned, &sizes)?;
+        let logs = check_classes(block, aligned, &sizes)?;
+        if sizes.writes == 0 || sizes.reads == 0 || sizes.spans == 0 {
+            return Err(ConfigError::Counts);
+        }
+        if sizes.durable_writes && cfg!(target_os = "macos") && !cfg!(feature = "sim") {
+            return Err(ConfigError::DurableWrites);
+        }
+        let table_blocks = Geometry::table_blocks_for(logs, block).ok_or(ConfigError::Tokens)?;
+        // A copy of the flush table is staged, and read back, in one buffer.
+        if u64::from(table_blocks) * u64::from(block) > u64::from(aligned) || aligned < 2 * block {
+            return Err(ConfigError::Blocks);
+        }
+        let geometry = Geometry {
+            block,
+            chunk_blocks,
+            chunks: sizes.chunks,
+            logs,
+            table_blocks,
+        };
+        let area = u64::from(sizes.chunks) * u64::from(chunk_blocks);
+        if u32::try_from(area).is_err() {
+            return Err(ConfigError::Blocks);
+        }
+        let (limits, files) = plan_files(limits, &sizes, logs)?;
+        let staging_blocks = staging_blocks(table_blocks, logs).ok_or(ConfigError::Tokens)?;
+        let per_extent = aligned / block;
+        let own_extents = staging_blocks
+            .div_ceil(per_extent)
+            .checked_add(2)
+            .ok_or(ConfigError::Tokens)?;
+        let buffers = limits
+            .aligned_buffers()
+            .checked_add(own_extents)
+            .ok_or(ConfigError::Tokens)?;
+        let config = WalConfig {
+            sizes,
+            geometry,
+            files,
+            aligned_size: aligned,
+            staging_blocks,
+            own_extents,
+        };
+        Ok((limits.with_aligned_buffers(buffers), config))
+    }
+
+    /// The sizes the set was planned with.
+    pub const fn sizes(&self) -> &WalSizes {
+        &self.sizes
+    }
+
+    /// The first backend token of the set.
+    pub const fn token_base(&self) -> u64 {
+        self.files.token_base()
+    }
+
+    /// How many backend tokens the set uses, from
+    /// [`WalConfig::token_base`].
+    pub const fn tokens(&self) -> u64 {
+        self.files.tokens()
+    }
+
+    /// Bytes of the pool file.
+    pub const fn pool_bytes(&self) -> u64 {
+        self.geometry.bytes()
+    }
+
+    /// Block-aligned buffers the set takes for itself from the caller's
+    /// `Extents` when it is built; the plan added them to `Limits`.
+    pub const fn own_extents(&self) -> u32 {
+        self.own_extents
+    }
+
+    /// Bytes of the user's area of a log's record.
+    pub const fn record_area(&self) -> u32 {
+        crate::geometry::record_area(self.geometry.block)
+    }
+}
+
+/// Blocks a chunk takes, once the sizes are whole blocks.
+fn check_blocks(block: u32, aligned: u32, sizes: &WalSizes) -> Result<u32, ConfigError> {
+    if !block.is_power_of_two() || block < 512 || aligned < block || !aligned.is_multiple_of(block)
+    {
+        return Err(ConfigError::Blocks);
+    }
+    if !sizes.chunk_bytes.is_multiple_of(u64::from(block)) {
+        return Err(ConfigError::Blocks);
+    }
+    u32::try_from(sizes.chunk_bytes / u64::from(block)).map_err(|_| ConfigError::Blocks)
+}
+
+/// Every class against the pool; the log slots of them all.
+fn check_classes(block: u32, aligned: u32, sizes: &WalSizes) -> Result<u32, ConfigError> {
+    let count = sizes.class_count as usize;
+    if count == 0 || count > CLASSES_MOST {
+        return Err(ConfigError::Classes);
+    }
+    let mut logs = 0u32;
+    let mut quota = 0u64;
+    for class in sizes.classes() {
+        if class.logs == 0 || class.entries == 0 {
+            return Err(ConfigError::Classes);
+        }
+        let rounded = u64::from(class.entry_max).next_multiple_of(u64::from(block));
+        let fits = sizes.chunk_bytes >= u64::from(block) + rounded;
+        if class.entry_max == 0 || rounded > u64::from(aligned) || !fits {
+            return Err(ConfigError::EntryMax);
+        }
+        let window = class.window_bytes;
+        if window % u64::from(block) != 0 || window < 2 * rounded + u64::from(block) {
+            return Err(ConfigError::Window);
+        }
+        if class.chunks < 2 {
+            return Err(ConfigError::Quota);
+        }
+        quota += u64::from(class.logs) * u64::from(class.chunks);
+        logs = logs.checked_add(class.logs).ok_or(ConfigError::Tokens)?;
+    }
+    if quota > u64::from(sizes.chunks) {
+        return Err(ConfigError::Quota);
+    }
+    Ok(logs)
+}
+
+/// The file set under the logs: the pool and, while it is created, its
+/// directory.
+fn plan_files(
+    limits: Limits,
+    sizes: &WalSizes,
+    logs: u32,
+) -> Result<(Limits, FileConfig), ConfigError> {
+    let add = |a: u32, b: u32| a.checked_add(b).ok_or(ConfigError::Tokens);
+    // Entry writes and reads, a record write and its sync a log, and the
+    // barrier's table write and sync.
+    let meta = add(logs.checked_mul(2).ok_or(ConfigError::Tokens)?, OWN_OPS)?;
+    let ops = add(add(sizes.writes, sizes.reads)?, meta)?;
+    let spans = add(sizes.spans, 1)?;
+    let file_sizes = FileSizes::new(2, ops)
+        .with_shared(ops - 1)
+        .with_paths(1)
+        .with_sequence_max(2)
+        .with_spans_max(spans)
+        .with_token_base(sizes.token_base);
+    FileConfig::plan(limits, file_sizes).map_err(ConfigError::Files)
+}
+
+/// Blocks the set stages its own writes in: one copy of the flush table, a
+/// record a log, and two chunk headers a log.
+fn staging_blocks(table_blocks: u32, logs: u32) -> Option<u32> {
+    logs.checked_mul(3)?.checked_add(table_blocks)
+}

@@ -39,8 +39,8 @@ through a cryptographic hash.
 - **THEN** a flipped bit in a header or a body fails its checksum
 
 ### Requirement: Appending in a chain
-A log's identity SHALL be given when it is created, or drawn at random
-if none is given. `append` SHALL seal an entry in place with the next op,
+A log's identity SHALL be given by its user when the log is added.
+`append` SHALL seal an entry in place with the next op,
 its predecessor's checksum as its parent and the log's identity. `append_sealed` SHALL
 accept an entry sealed elsewhere only if its op is the next, its parent
 is its predecessor's checksum, its identity is the log's and its
@@ -65,8 +65,9 @@ and written through before use. Each log SHALL own a chain of chunks,
 each naming its owner and place in the chain in its first block, so that
 no allocation table is written. An entry SHALL start at a block, fill
 whole blocks, never cross its chunk's end, and be written with direct I/O
-from the registered memory it lies in, in one run or in pages, held until
-its write completes. An append SHALL never write into another log's
+from the registered memory it lies in, in one run or several, of extents
+or of pages of the receive area. A chunk SHALL take its second entry only
+once its header is durable. An append SHALL never write into another log's
 chunk, nor over an entry at or after its own log's beginning. A log at its
 quota, or a pool without a free chunk, SHALL refuse it.
 
@@ -83,13 +84,17 @@ quota, or a pool without a free chunk, SHALL refuse it.
 - **THEN** the append is refused as full, and the other logs append as before
 
 ### Requirement: One sync for every log
-A log's `flushed` SHALL be the highest op below which every entry is
-durable. It SHALL only rise, and every rise SHALL be reported. With group
-syncs, one data sync of the pool SHALL cover every write of every log
-completed before it. With durable writes, a write SHALL be durable when it
-completes; this mode SHALL be refused on macOS, where `O_DSYNC` does not
-flush the drive's cache. A log's bytes above its `flushed`, dead space at
-a chunk's end included, SHALL never exceed its window.
+A log's `flushed` SHALL be an op at or below which every entry is
+durable. It SHALL rise only by a barrier, every rise SHALL be reported,
+and it SHALL fall only by a truncation or reset of its user. One barrier
+SHALL cover every write of the set completed before it, entries and
+records of every log: with group syncs the flush table's write and one
+data sync of the pool, with durable writes the table's write alone; that
+mode SHALL be refused on macOS, where `O_DSYNC` does not flush the drive's
+cache. No two syncs of the pool SHALL be in flight at once. The distance
+along a log from the end of its `flushed` to the end of what is appended,
+chunk headers and dead space included, SHALL never exceed its window: an
+append beyond it SHALL be refused, not queued.
 
 #### Scenario: One sync for many logs
 - **WHEN** a hundred logs of one set each append an entry at once with group syncs
@@ -100,8 +105,8 @@ a chunk's end included, SHALL never exceed its window.
 - **THEN** `flushed` does not pass the earlier entry until its write is durable
 
 #### Scenario: The window
-- **WHEN** appends would put more bytes above a log's `flushed` than its window
-- **THEN** they wait until a sync lowers it
+- **WHEN** an append would put more above a log's `flushed` than its window
+- **THEN** it is refused, and accepted again after a barrier raises `flushed`
 
 #### Scenario: Durable writes on macOS
 - **WHEN** a set asks for durable writes on macOS
@@ -110,12 +115,13 @@ a chunk's end included, SHALL never exceed its window.
 ### Requirement: Records and the flush table
 Each log SHALL keep a record of fixed size in two copies, written to the
 copy that does not hold the current record with a higher sequence number
-and a checksum, completing only once durable, and read back as the
-readable copy with the higher number; it SHALL hold the log's own fields
-and an area its user owns. The set SHALL write, with every batch and
-before the batch's sync, a flush table in two copies naming every log's
-`flushed` as of the last completed sync, and it SHALL never name more
-than a completed sync made durable.
+and a checksum, its operation completing only once a barrier has made it
+durable, and read back as the readable copy with the higher number; it
+SHALL hold the log's own fields and an area its user owns. Every barrier
+SHALL write a flush table, in two copies taken in turn, naming every log's
+`flushed` and the target the barrier takes it to, and it SHALL never name
+as flushed more than a completed barrier made durable. A record older than
+the log's chunks show SHALL be reported, and its log held.
 
 #### Scenario: A torn record write
 - **WHEN** power is lost while a record is written
@@ -126,66 +132,86 @@ than a completed sync made durable.
 - **THEN** the area reads back as written
 
 #### Scenario: The table costs no sync
-- **WHEN** a batch of appends is synced
-- **THEN** the flush table is written in the batch and no sync is submitted for it alone
+- **WHEN** a batch of appends is made durable
+- **THEN** the flush table is written in the same barrier and no sync is submitted for it alone
 
 ### Requirement: Restart reports what it finds and what it cannot judge
-Opening a set SHALL read its records, the flush table and every chunk's
-header, and scan each log from its beginning, checking every checksum and
-the chain. For each log it SHALL report the valid prefix, the op the flush
-table shows flushed, every hole after the prefix, the entries found
-beyond it, and the unjudged range: the ops the last sync before the crash
-may have reported flushed, which the log cannot tell lost by the disk
-from cut by the power loss. A hole at or below the table's op, or before
-an entry found further than two windows beyond it, SHALL be reported
-corrupt; any other hole possibly torn. Every op reported flushed before a
-crash SHALL be found, or reported as a corrupt hole, or lie in the
-unjudged range. Under the reporting policy the log SHALL never shorten
-itself: its user SHALL truncate or repair, and appends SHALL wait until it
-does. A repair SHALL write a sealed copy of the first missing entry at its
-place when its op, parent and size fit.
+Opening a set SHALL read its records, both copies of the flush table and
+every chunk's header, and walk each log from its beginning, taking an
+entry only at the place, with the op, the parent, the identity and the
+checksums the walk expects. For each log it SHALL report the valid prefix
+and what the flush table shows. When the prefix ends before an op the
+table shows flushed, the ops between SHALL be reported missing, and the
+log SHALL be held: appends refused until its user repairs or truncates,
+across every later barrier and restart. Otherwise the report SHALL name
+the unjudged range, the ops after the prefix up to the target of the last
+barrier the table shows, which the log cannot tell lost by the disk from
+cut by the power loss; the tail SHALL be reported clean only when the
+prefix reaches that target and both copies of the table were readable.
+Every op reported flushed before a crash and not truncated since SHALL be
+in the prefix, or in the missing range, or in the unjudged range, or the
+tail SHALL be reported unjudged. Before it reports, opening SHALL make
+durable what it found: every entry above what the table shows flushed
+written back, each log that is not held cut at its prefix, and one barrier
+over all. The log SHALL never shorten itself unasked. A repair SHALL write
+a sealed copy of the first missing entry at its place, and the walk SHALL
+go on from it.
 
 #### Scenario: Power loss after a reported flush
-- **WHEN** power is lost after `flushed` reached op 40 and the set is reopened
-- **THEN** the log's prefix reaches op 40, or each missing op up to 40 is reported corrupt or unjudged
+- **WHEN** power is lost after `flushed` reached op 40 and the set is reopened, the disk having lost nothing it held
+- **THEN** the log's prefix reaches op 40
 
 #### Scenario: A torn end
 - **WHEN** power is lost with writes in flight, and an entry after a missing one landed
-- **THEN** the missing one is reported as a hole possibly torn, and the entry after it is reported, not taken
+- **THEN** the prefix ends before the missing one, and the entry after it is not taken, then or after any later restart
 
-#### Scenario: The last flushed entry lost by the disk
-- **WHEN** the disk corrupts a log's entries up to its end, below what the flush table shows flushed, and the set is reopened
-- **THEN** those entries are reported as corrupt holes, though nothing follows them
+#### Scenario: A flushed entry lost by the disk
+- **WHEN** the disk corrupts entries of a log below what the flush table shows flushed, and the set is reopened
+- **THEN** the ops from the first corrupt one to the table's op are reported missing, and the log is held
+
+#### Scenario: A hold survives
+- **WHEN** a log is held, other logs of the set append and flush, and the set is reopened
+- **THEN** the log is held again, with the same ops missing
+
+#### Scenario: Found after a process's exit
+- **WHEN** a process exits with entries written and not yet synced, and the set is reopened and then loses power
+- **THEN** every entry the reopening reported in a prefix is in the prefix of the next
 
 #### Scenario: Repaired from a peer
-- **WHEN** a corrupt hole is repaired with the same entry from another copy
-- **THEN** the prefix extends over it and over the entries after it
+- **WHEN** a missing entry is repaired with the same entry from another copy
+- **THEN** the prefix extends over it and over the intact entries after it
 
 ### Requirement: A policy for a log alone
-Opening SHALL offer a policy for a log without peers: holes possibly torn
-and the unjudged range are truncated at the first hole, and a corrupt hole
-fails the opening, naming its op.
+Opening SHALL offer a policy for a log without peers: an unjudged tail is
+accepted as the log's end, and a log with ops missing is reported as
+corrupt, naming the first missing op, and held for its user to truncate.
 
 #### Scenario: A torn end, alone
 - **WHEN** a log is opened alone after a power loss cut its last writes
-- **THEN** it is truncated at the first missing entry and accepts appends
+- **THEN** it ends at its prefix and accepts appends
 
 #### Scenario: Corruption, alone
 - **WHEN** a log is opened alone and an entry the flush table shows flushed is corrupt
-- **THEN** opening fails as corrupt, naming the op
+- **THEN** its opening reports corrupt, naming the op, and the log accepts no append until it is truncated
 
 ### Requirement: Truncation and trimming hold across crashes
-`truncate` after an op SHALL wait for writes in flight after it, then
-void every later entry durably, so that no voided entry returns after a
-restart; a restart that finds a truncation in progress SHALL finish it
-before scanning. `trim` through an op SHALL move the log's beginning
-durably, then free every chunk wholly before it. `reset` SHALL void every
-entry the same way and continue the log after a given op with a given
-parent.
+`truncate` after an op SHALL wait for the log's writes in flight, then cut
+the log there with one durable record that raises the log's epoch, after
+which the log's next entry opens a new chunk, so that no entry beyond a
+cut is taken for the log's after any restart, whatever is appended since.
+A crash before the record is durable SHALL leave the log as it was.
+`trim` through an op SHALL move the log's beginning with one durable
+record, which frees every chunk before it. `reset` SHALL cut the log at
+its end the same way and continue it after a given op, not below its
+last, with a given parent.
 
 #### Scenario: A crash during truncation
 - **WHEN** power is lost while a truncation after op 10 is under way and the set is reopened
-- **THEN** the log ends at op 10 and no entry after it is found
+- **THEN** the log is as it was before the truncation, or ends at op 10; never between
+
+#### Scenario: The same entries appended again
+- **WHEN** a log holding ops 1 to 20 is truncated after op 10, ops 11 to 13 are appended again with the same bytes, and the set is reopened
+- **THEN** the log ends at op 13
 
 #### Scenario: Writes in flight at truncation
 - **WHEN** a log is truncated after op 10 while the writes of ops 11 and 12 are in flight, and the set is reopened
@@ -197,7 +223,7 @@ parent.
 
 #### Scenario: Trimmed
 - **WHEN** a log is trimmed through op 100 and the set is reopened
-- **THEN** its beginning is op 101, and its chunks before it are free
+- **THEN** its beginning is op 101, and the chunks before its beginning's are free
 
 #### Scenario: Reset after a checkpoint
 - **WHEN** a log holding ops 1 to 20 is reset to continue after op 500 with a given parent, an entry is appended, and the set is reopened
@@ -205,14 +231,15 @@ parent.
 
 ### Requirement: Reads verified
 `read` SHALL read an entry by its op into the caller's memory and verify
-it, and SHALL report a corrupt entry as an error, never return it.
+it, and SHALL report a corrupt entry as an error, never return it, and an
+entry its log dropped while the read was in flight as gone.
 
 #### Scenario: A corrupt read
 - **WHEN** a bit of a flushed entry is flipped on disk and the entry is read
 - **THEN** the read fails as corrupt, naming the op
 
 ### Requirement: A failed sync poisons the set
-A failed sync or failed durable write SHALL poison every log of the set:
+A failed sync, a failed durable write or a failed write of an entry SHALL poison every log of the set:
 nothing more SHALL be reported flushed, every waiting operation SHALL fail
 as poisoned, and the set SHALL be reopened to continue. Errors SHALL be
 one type, the same on every backend.
