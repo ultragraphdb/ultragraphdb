@@ -98,8 +98,10 @@ pub enum Event {
         /// What was found.
         report: Report,
     },
-    /// Opening found neither copy of the slot's table block: the slot is
-    /// free, and what log it held is gone.
+    /// Opening cannot vouch for the slot: neither copy of its table block
+    /// verified, or one did and shows no log there, where the other may
+    /// have held one added since. The slot is free; a log it held is
+    /// gone.
     Unreadable {
         /// The slot.
         slot: u32,
@@ -107,30 +109,55 @@ pub enum Event {
 }
 
 impl<F: Format> Logs<F> {
-    /// The next outcome, if any.
+    /// The next outcome, if any. What a log had to report before the set
+    /// was poisoned comes before `Poisoned`, and what was dropped after.
     pub fn next_event(&mut self) -> Option<Event> {
-        if let Some(event) = self.set_events.pop_front() {
-            return Some(event);
+        let poisoned = matches!(self.set_events.front(), Some(Event::Poisoned(_)));
+        if !poisoned {
+            if let Some(event) = self.set_events.pop_front() {
+                return Some(event);
+            }
         }
         if let Some(event) = self.read_events.pop_front() {
             return Some(event);
         }
-        while let Some(&slot) = self.eventful.front() {
-            if let Some(event) = self.take_note(slot) {
-                return Some(event);
+        if poisoned {
+            for i in 0..self.eventful.len() {
+                let slot = self.eventful[i];
+                if let Some(event) = self.take_note(slot, false) {
+                    return Some(event);
+                }
             }
-            let popped = self.eventful.pop_front();
-            debug_assert!(popped == Some(slot), "the queue of logs with events");
-            self.logs[slot as usize].notes.queued = false;
+            return self.set_events.pop_front();
+        }
+        while let Some(&slot) = self.eventful.front() {
+            let event = self.take_note(slot, true);
+            // A slot with nothing left to report leaves the queue at once:
+            // a free one takes `add` again.
+            if event.is_none() || !self.logs[slot as usize].has_notes() {
+                let popped = self.eventful.pop_front();
+                debug_assert!(popped == Some(slot), "the queue of logs with events");
+                self.logs[slot as usize].notes.queued = false;
+            }
+            if event.is_some() {
+                return event;
+            }
         }
         // Every log was reported: the set is ready.
         core::mem::take(&mut self.ready_pending).then_some(Event::Ready)
     }
 
-    /// The next thing the log in `slot` has to report.
-    fn take_note(&mut self, slot: u32) -> Option<Event> {
+    /// The next thing the log in `slot` has to report; what was dropped
+    /// under it only if `dropped`.
+    fn take_note(&mut self, slot: u32, dropped: bool) -> Option<Event> {
         let l = &mut self.logs[slot as usize];
-        let log = l.handle(slot);
+        // A removed log's events are its own: its handle went stale when
+        // the removal took effect.
+        let removed = l.notes.done == Some(Change::Remove);
+        let log = Log {
+            slot,
+            generation: l.generation.wrapping_sub(u32::from(removed)),
+        };
         if core::mem::take(&mut l.notes.unreadable) {
             return Some(Event::Unreadable { slot });
         }
@@ -149,23 +176,19 @@ impl<F: Format> Logs<F> {
         if let Some(prefix) = l.notes.repaired.take() {
             return Some(Event::Repaired { log, prefix });
         }
-        if core::mem::take(&mut l.notes.dropped) {
+        if dropped && core::mem::take(&mut l.notes.dropped) {
             return Some(Event::Dropped { log });
         }
-        let done = l.notes.done.take()?;
-        Some(match done {
+        if l.notes.dropped {
+            return None;
+        }
+        Some(match l.notes.done.take()? {
             Change::Add => Event::Added { log },
             Change::Trim => Event::Trimmed { log },
             Change::Truncate { .. } => Event::Truncated { log },
             Change::Reset { .. } => Event::Reset { log },
-            // The handle went stale when the removal took effect.
             Change::Remove | Change::None | Change::Opening | Change::Mark | Change::Unmark => {
-                Event::Removed {
-                    log: Log {
-                        slot,
-                        generation: log.generation.wrapping_sub(1),
-                    },
-                }
+                Event::Removed { log }
             }
         })
     }

@@ -313,6 +313,26 @@ impl LogState {
         self.flushed = nil;
     }
 
+    /// What is not yet reported of ops above `after` is not reported:
+    /// the log no longer holds them.
+    pub(crate) fn cap_notes(&mut self, after: u64) {
+        self.notes.landed = self.notes.landed.map(|op| op.min(after));
+        self.notes.flushed = self.notes.flushed.map(|op| op.min(after));
+    }
+
+    /// Whether the log has something to report.
+    pub(crate) fn has_notes(&self) -> bool {
+        let n = &self.notes;
+        n.landed.is_some()
+            || n.flushed.is_some()
+            || n.record_set
+            || n.done.is_some()
+            || n.repaired.is_some()
+            || n.dropped
+            || n.unreadable
+            || self.report.is_some()
+    }
+
     /// The handle of the log in slot `slot`.
     pub(crate) fn handle(&self, slot: u32) -> Log {
         Log {

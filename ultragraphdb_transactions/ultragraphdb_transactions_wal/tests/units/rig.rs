@@ -129,6 +129,35 @@ impl Rig {
         }
     }
 
+    /// Turn until nothing is in flight, taking no event: what the set has
+    /// to report waits in it.
+    pub fn drive(&mut self) {
+        for _ in 0..10_000 {
+            let wait = self.io.outstanding() > 0;
+            must(self.io.tick(wait, &mut self.out), "tick");
+            while let Some(c) = self.out.pop() {
+                let _: bool = self.logs.on_completion(&mut self.io, &mut self.x, c);
+            }
+            self.logs.poll(&mut self.io, &mut self.x);
+            if self.io.outstanding() == 0 {
+                self.logs.poll(&mut self.io, &mut self.x);
+                if self.io.outstanding() == 0 {
+                    return;
+                }
+            }
+        }
+        fail(format_args!("the set did not come to rest"))
+    }
+
+    /// Every event the set has to report now, without turning it.
+    pub fn drain(&mut self) -> Vec<Event> {
+        let mut events = std::mem::take(&mut self.events);
+        while let Some(e) = self.logs.next_event() {
+            events.push(e);
+        }
+        events
+    }
+
     /// Turn until nothing is in flight, and give the events since the last
     /// call.
     pub fn settle(&mut self) -> Vec<Event> {
@@ -252,5 +281,28 @@ pub fn opened(events: &[Event], slot: u32) -> (Log, Report) {
     match found {
         Some(found) => found,
         None => fail(format_args!("slot {slot} was not reported in {events:?}")),
+    }
+}
+
+/// The log an event is of.
+pub fn log_of(event: &Event) -> Option<Log> {
+    match *event {
+        Event::Added { log }
+        | Event::Removed { log }
+        | Event::Landed { log, .. }
+        | Event::Flushed { log, .. }
+        | Event::Truncated { log }
+        | Event::Trimmed { log }
+        | Event::Reset { log }
+        | Event::RecordSet { log }
+        | Event::Read { log, .. }
+        | Event::Dropped { log }
+        | Event::Repaired { log, .. }
+        | Event::Opened { log, .. } => Some(log),
+        Event::Ready
+        | Event::Failed(_)
+        | Event::Closed
+        | Event::Poisoned(_)
+        | Event::Unreadable { .. } => None,
     }
 }

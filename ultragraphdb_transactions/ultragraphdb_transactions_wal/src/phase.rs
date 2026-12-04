@@ -133,6 +133,9 @@ pub(crate) enum Open {
     Walks,
     /// What was read is being written again.
     Settle,
+    /// A copy of the header or of a record that did not verify is being
+    /// written from the one that did.
+    Heal,
     /// And synced.
     Sync,
     /// The barrier that marks the holds and confirms what is reported.
@@ -154,6 +157,8 @@ pub(crate) struct Opening {
     pub(crate) sent: bool,
     /// The highest barrier number found.
     pub(crate) highest: u64,
+    /// Which copies of the header verified.
+    pub(crate) header: [bool; 2],
 }
 
 impl Opening {
@@ -164,6 +169,7 @@ impl Opening {
         flying: 0,
         sent: false,
         highest: 0,
+        header: [false; 2],
     };
 }
 

@@ -48,6 +48,12 @@ impl<F: Format> Logs<F> {
         if into.2 < len {
             return Err(Refused::TooLarge);
         }
+        // A read's event has its room planned: with as many waiting to be
+        // taken as reads are planned, another is refused.
+        let flying = self.reads.iter().filter(|r| r.is_some()).count();
+        if flying + self.read_events.len() >= self.reads.len() {
+            return Err(Refused::Busy);
+        }
         let n = self
             .reads
             .iter()

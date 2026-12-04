@@ -21,6 +21,14 @@ use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
 use longshore_file::{File, FileError};
 
+/// Which copies verified of the table block of `slot`.
+fn table_copies<F: Format>(logs: &Logs<F>, slot: u32) -> [bool; 2] {
+    let seat = logs.config.geometry.seat(slot);
+    seat.map_or([false, false], |seat| {
+        logs.blocks[seat.block as usize].valid
+    })
+}
+
 fn copies(valid: [bool; 2]) -> Copies {
     match valid {
         [true, true] => Copies::Two,
@@ -36,7 +44,16 @@ impl<F: Format> Logs<F> {
         for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
             match self.read_entry(io, slot) {
                 Some(entry) if entry.live => self.load(io, slot, &entry),
-                Some(_) | None => self.logs[slot as usize].area.len = 0,
+                Some(_) => {
+                    self.logs[slot as usize].area.len = 0;
+                    // An empty slot of a block read from one copy: the
+                    // copy lost may have held a log added since.
+                    if table_copies(self, slot) != [true, true] {
+                        self.logs[slot as usize].notes.unreadable = true;
+                        self.eventful(slot);
+                    }
+                }
+                None => self.logs[slot as usize].area.len = 0,
             }
         }
         self.identities_twice();
@@ -55,9 +72,7 @@ impl<F: Format> Logs<F> {
     /// what its walk will find.
     fn load<IO: Io>(&mut self, io: &mut IO, slot: u32, e: &Entry) {
         let g = self.config.geometry;
-        let table = g.seat(slot).map_or([false, false], |seat| {
-            self.blocks[seat.block as usize].valid
-        });
+        let table = table_copies(self, slot);
         let (extent, at) = self.staged(self.record_stage(slot));
         let block = &io.buf(extent.buf())[at as usize..(at + g.block) as usize];
         let room = record_area(g.block) as usize;
@@ -197,7 +212,14 @@ impl<F: Format> Logs<F> {
             }
             self.opening.cursor += 1;
         }
-        if self.opening.flying > 0 || self.opening.step != Open::Settle {
+        if self.opening.step == Open::Settle && self.opening.flying == 0 {
+            self.opening.step = Open::Heal;
+            self.opening.cursor = 0;
+        }
+        if self.opening.step == Open::Heal {
+            self.heal_step(io, x, pool);
+        }
+        if self.opening.flying > 0 || self.opening.step != Open::Heal {
             return;
         }
         match self.files.sync(io, pool, true) {
@@ -209,6 +231,54 @@ impl<F: Format> Logs<F> {
             }
             Err(FileError::Full) => {}
             Err(e) => self.fail(io, WalError::File(e)),
+        }
+    }
+
+    /// Write the copy of the header, or of a record, that did not verify
+    /// from the one that did, one at a time: redundancy lost to one fault
+    /// is back before a second can take the other copy.
+    fn heal_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents, pool: File) {
+        let g = self.config.geometry;
+        while self.opening.flying == 0 && self.opening.cursor <= g.logs {
+            let k = self.opening.cursor;
+            self.opening.cursor += 1;
+            let out = self.scan[0];
+            let at = if k == 0 {
+                let Some(bad) = self.opening.header.iter().position(|v| !v) else {
+                    continue;
+                };
+                let bytes = &mut io.buf(out.buf())[..g.block as usize];
+                crate::disk::put_pool(bytes, &self.config, F::TAG);
+                g.header_at(u32::try_from(bad).unwrap_or(0))
+            } else {
+                let slot = k - 1;
+                let area = self.logs[slot as usize].area;
+                if area.valid[0] == area.valid[1] {
+                    continue;
+                }
+                // The same record, as the other copy.
+                let other = 1 - area.copy;
+                let (from, off) = self.staged(self.record_stage(slot));
+                let len = g.block as usize;
+                crate::open::copy_block(io, (from.buf(), off as usize), (out.buf(), 0), len);
+                let bytes = &mut io.buf(out.buf())[..len];
+                crate::disk::put_u32(bytes, 20, other);
+                crate::disk::seal_tail(bytes);
+                g.record_at(slot, other)
+            };
+            match self
+                .files
+                .write_at(io, x, pool, (out, 0, g.block), g.offset(at))
+            {
+                Ok(ticket) => {
+                    self.tag(ticket, Tag::Settle);
+                    self.opening.flying += 1;
+                    self.busy += 1;
+                }
+                Err(FileError::Full) => self.opening.cursor -= 1,
+                Err(e) => return self.fail(io, WalError::File(e)),
+            }
+            return;
         }
     }
 

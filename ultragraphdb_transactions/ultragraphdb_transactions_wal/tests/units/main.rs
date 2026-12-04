@@ -7,6 +7,7 @@
 
 mod change;
 mod create;
+mod events;
 mod format;
 mod log;
 mod plan;

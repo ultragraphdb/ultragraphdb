@@ -128,26 +128,3 @@ impl Slot {
         }
     }
 }
-
-/// The log an event is of.
-pub fn log_of(event: &Event) -> Option<Log> {
-    match *event {
-        Event::Added { log }
-        | Event::Removed { log }
-        | Event::Landed { log, .. }
-        | Event::Flushed { log, .. }
-        | Event::Truncated { log }
-        | Event::Trimmed { log }
-        | Event::Reset { log }
-        | Event::RecordSet { log }
-        | Event::Read { log, .. }
-        | Event::Dropped { log }
-        | Event::Repaired { log, .. }
-        | Event::Opened { log, .. } => Some(log),
-        Event::Ready
-        | Event::Failed(_)
-        | Event::Closed
-        | Event::Poisoned(_)
-        | Event::Unreadable { .. } => None,
-    }
-}

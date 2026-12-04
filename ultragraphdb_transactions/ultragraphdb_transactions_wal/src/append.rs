@@ -85,11 +85,23 @@ impl<F: Format> Logs<F> {
         if !taking {
             return Err(Refused::Busy);
         }
-        let op = l.last.op.checked_add(1).ok_or(Refused::Full)?;
+        // The last op is never `u64::MAX`: the op after it is the next.
+        if l.last.op >= u64::MAX - 1 {
+            return Err(Refused::Full);
+        }
+        let op = l.last.op + 1;
         let size = self.entry_size(io, slot, entry)?;
         let placing = self.place_entry(slot, size)?;
         if self.writes_flying >= self.config.sizes.writes {
             return Err(Refused::Busy);
+        }
+        // Nothing of the caller's is touched for an entry `Files` would
+        // refuse: an extent that is stale is not sealed into.
+        let stale = entry
+            .iter()
+            .any(|s| matches!(*s, Span::Extent { extent, .. } if x.holds(extent).is_none()));
+        if stale {
+            return Err(Refused::Extent);
         }
         let sum = self.seal_or_check(io, slot, entry, size, op, sealed)?;
         let off = self.config.geometry.offset(placing.block);

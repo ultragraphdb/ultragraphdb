@@ -90,7 +90,7 @@ impl<F: Format> Logs<F> {
             Open::Header(copy) => self.header_read(io, x, pool, copy),
             Open::Tables | Open::Records => self.copies_read(io, x, pool),
             Open::Walks => self.walks_step(io, x, pool),
-            Open::Settle | Open::Sync => self.settle_step(io, x, pool),
+            Open::Settle | Open::Heal | Open::Sync => self.settle_step(io, x, pool),
             Open::Marks => self.marks_step(io, x),
         }
     }
@@ -140,7 +140,8 @@ impl<F: Format> Logs<F> {
     }
 
     /// A copy of the header was read: this plan's pool, another's, or
-    /// none.
+    /// none. Both copies are read, so that one that does not verify is
+    /// written again from the other.
     fn header_done<IO: Io>(&mut self, io: &mut IO, copy: u32, whole: bool) {
         let block = self.config.geometry.block as usize;
         let bytes = &io.buf(self.scan[0].buf())[..block];
@@ -150,14 +151,18 @@ impl<F: Format> Logs<F> {
             PoolCheck::NotAPool
         };
         self.opening.sent = false;
-        match (check, copy) {
-            (PoolCheck::Ours, _) => {
-                self.opening.step = Open::Tables;
-                self.opening.cursor = 0;
-            }
-            (PoolCheck::Mismatch, _) => self.fail(io, WalError::Mismatch),
-            (PoolCheck::NotAPool, 0) => self.opening.step = Open::Header(1),
-            (PoolCheck::NotAPool, _) => self.fail(io, WalError::NotAPool),
+        match check {
+            PoolCheck::Ours => self.opening.header[copy as usize] = true,
+            PoolCheck::Mismatch => return self.fail(io, WalError::Mismatch),
+            PoolCheck::NotAPool => {}
+        }
+        if copy == 0 {
+            self.opening.step = Open::Header(1);
+        } else if self.opening.header == [false, false] {
+            self.fail(io, WalError::NotAPool);
+        } else {
+            self.opening.step = Open::Tables;
+            self.opening.cursor = 0;
         }
     }
 

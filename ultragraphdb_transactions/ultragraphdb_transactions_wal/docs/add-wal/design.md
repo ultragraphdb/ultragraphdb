@@ -369,7 +369,8 @@ Then, for each log:
   than it shows.
 - **Neither copy verified: the slot is reported `Unreadable { slot }`**
   and is free: it holds no log, takes `add`, and the chunks its log
-  owned are free.
+  owned are free. So is a slot that the one copy that verified shows
+  empty: the copy lost may have held a log added since.
 
 **A chunk named twice.** A log's claim to its chunks is in doubt when its
 table block was read from one copy, or its entry is marked as held for
@@ -522,7 +523,10 @@ whichever durability mode wrote it.
 - **A record copy that does not verify** is reported with the log
   (`record: OneCopy`, or `record: None` with the area empty): the copy
   read may be older than the last its user was told was durable. It does
-  not hold the log; what it means is its user's to say.
+  not hold the log; what it means is its user's to say. Opening writes
+  the copy that did not verify again from the one that did, as it does
+  for the pool's header, so that one fault does not leave the next to
+  take the last copy.
 - The record takes no part in where a log begins or ends, so no order
   between a record and the table has to be kept.
 

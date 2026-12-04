@@ -130,8 +130,12 @@ impl<F: Format> Logs<F> {
                 // Every entry write it covers was durable when it completed.
                 entry.flushed = entry.target;
             }
-            entry.hold = l.hold;
-            entry.hold_prefix = l.hold_prefix;
+            // A change that resolves a hold writes the entry without its
+            // mark.
+            if !resolving {
+                entry.hold = l.hold;
+                entry.hold_prefix = l.hold_prefix;
+            }
             put_entry(bytes, &entry);
             for k in 0..entry.links {
                 let link = l.link(l.first_pos.wrapping_add(k));
@@ -271,7 +275,7 @@ impl<F: Format> Logs<F> {
                 l.notes.flushed = Some(ride.target.op);
                 eventful = true;
             }
-            if l.slot == Slot::Open && l.shown < l.flushed.op {
+            if l.slot == Slot::Open && l.change != Change::Remove && l.shown < l.flushed.op {
                 // The entry on disk shows less flushed than was reported:
                 // another barrier confirms it.
                 self.due = true;

@@ -164,7 +164,10 @@ impl<F: Format> Logs<F> {
     fn close_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) {
         self.barrier_step(io, x);
         let settled = self.poisoned || (!self.due && self.barrier.phase == Phase::Idle);
-        if self.busy > 0 || !settled || self.closing_sent {
+        // What is to report is reported before the set forgets it.
+        let reported =
+            self.eventful.is_empty() && self.read_events.is_empty() && self.set_events.is_empty();
+        if self.busy > 0 || !settled || !reported || self.closing_sent {
             return;
         }
         let Some(pool) = self.pool else {

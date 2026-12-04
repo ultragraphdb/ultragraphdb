@@ -90,7 +90,7 @@ impl<F: Format> Logs<F> {
     ) -> Result<(), Refused> {
         let slot = self.changeable(log)?;
         let l = &self.logs[slot as usize];
-        if after + 1 < l.begin_op || after > l.last.op {
+        if after < l.begin_op - 1 || after > l.last.op {
             return Err(Refused::Range);
         }
         self.change(io, x, slot, Change::Truncate { after });
@@ -110,7 +110,8 @@ impl<F: Format> Logs<F> {
         let slot = self.changeable(log)?;
         let l = &self.logs[slot as usize];
         // A held log is given up from its target on.
-        if after < l.last.op.max(l.landed.op) || after == u64::MAX {
+        // The last op is never `u64::MAX`: the op after it is the next.
+        if after < l.last.op.max(l.landed.op) || after >= u64::MAX - 1 {
             return Err(Refused::Range);
         }
         self.change(io, x, slot, Change::Reset { after, parent });
@@ -186,8 +187,9 @@ impl<F: Format> Logs<F> {
             Change::Truncate { after } => self.truncate_now(slot, after),
             Change::Reset { after, parent } => self.empty_now(slot, after, parent),
             Change::Remove => {
-                let last = l.last;
-                self.empty_now(slot, last.op, last.sum);
+                // At its own `flushed`: a removal raises nothing.
+                let flushed = l.flushed;
+                self.empty_now(slot, flushed.op, flushed.sum);
             }
             Change::None
             | Change::Add
@@ -220,7 +222,9 @@ impl<F: Format> Logs<F> {
         let l = &self.logs[slot as usize];
         let (from, to) = (l.first_pos, l.next_pos());
         self.drop_chunks(slot, from, to);
-        self.logs[slot as usize].empty_after(after, parent);
+        let emptied = &mut self.logs[slot as usize];
+        emptied.empty_after(after, parent);
+        emptied.cap_notes(after);
     }
 
     /// The log in `slot` ends after `after`: its end, its target and, if
@@ -249,6 +253,8 @@ impl<F: Format> Logs<F> {
         if log.flushed.op > after {
             log.flushed = end;
         }
+        // An op truncated away is not reported landed or flushed.
+        log.cap_notes(after);
     }
 
     /// The log in `slot` begins after `through`: every chunk before the

@@ -276,7 +276,10 @@ impl<F: Format> Logs<F> {
             let closing = self.files.close(io, file).is_ok();
             debug_assert!(closing, "a file of the set's was not open");
         }
+        // What the set had reported and its user not yet taken stays.
+        let mut kept = core::mem::take(&mut self.set_events);
         self.forget();
+        core::mem::swap(&mut self.set_events, &mut kept);
         self.report(Event::Failed(error));
     }
 }

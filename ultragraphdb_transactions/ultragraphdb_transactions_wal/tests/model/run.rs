@@ -6,12 +6,12 @@
 //! The campaigns: operations drawn from a seed, the set and the model
 //! taken through them together, and every reopening checked.
 
-use super::model::{log_of, Slot, Version};
-use super::rig::{opened, Rig, BLOCK};
+use super::model::{Slot, Version};
+use super::rig::{log_of, opened, Rig, BLOCK};
 use longshore_common::io::Io;
 use longshore_common::sim::DiskFaults;
 use longshore_file::check::{fail, must};
-use longshore_wal::{Copies, Event, Log, LogClass, Policy, Refused, WalSizes};
+use longshore_wal::{Copies, Event, Log, LogClass, Policy, Refused, Report, WalSizes};
 
 /// Two logs of two chunks each in a pool of four: a log is often at its
 /// quota, and a chunk it trims away is the next it takes.
@@ -46,6 +46,8 @@ enum Campaign {
     Power,
     /// Syncs that fail, and power losses.
     Syncs,
+    /// A bit flipped on the medium of a closed pool, anywhere in it.
+    Bits,
 }
 
 struct Run {
@@ -228,6 +230,24 @@ impl Run {
         same
     }
 
+    /// The history among `candidates` that the log opened as: its
+    /// beginning, a prefix that holds what it reported flushed and no
+    /// more than was appended, and every entry as it was appended.
+    fn history(&mut self, log: Log, report: &Report, candidates: &[Version]) -> Option<Version> {
+        let prefix = report.prefix();
+        for v in candidates {
+            let fits = v.exists
+                && v.first == report.first()
+                && prefix >= v.flushed
+                && prefix + 1 >= v.first
+                && prefix <= v.last();
+            if fits && self.reads_as(log, v, prefix) {
+                return Some(v.clone());
+            }
+        }
+        None
+    }
+
     /// Open the pool and hold every log to the model: it is one of the
     /// histories a crash could leave, holds what it reported flushed, and
     /// reads back as it was appended.
@@ -276,20 +296,13 @@ impl Run {
                     "truncate a held log",
                 );
                 let resolved = self.rig.settle();
-                assert_eq!(resolved, vec![Event::Truncated { log }], "{}", self.what);
+                assert!(
+                    resolved.contains(&Event::Truncated { log }),
+                    "{}: {resolved:?}",
+                    self.what
+                );
             }
-            let mut found = None;
-            for v in &candidates {
-                let fits = v.exists
-                    && v.first == report.first()
-                    && prefix >= v.flushed
-                    && prefix + 1 >= v.first
-                    && prefix <= v.last();
-                if fits && self.reads_as(log, v, prefix) {
-                    found = Some(v.clone());
-                    break;
-                }
-            }
+            let found = self.history(log, &report, &candidates);
             let Some(mut version) = found else {
                 fail(format_args!(
                     "{}: slot {s} opened as {report:?}, which is none of {candidates:?}",
@@ -321,6 +334,145 @@ impl Run {
         }
     }
 
+    /// Close the pool, flip one bit of it on the medium, and open it: a
+    /// log is whole as the model has it, or held; a held log's prefix
+    /// reads without error, and the log opens when its user truncates it
+    /// there (W3, W4, W11, W12).
+    fn flip(&mut self) {
+        self.settle();
+        must(
+            self.rig.logs.close(&mut self.rig.io, &mut self.rig.x),
+            "close",
+        );
+        self.settle();
+        let bytes = self.rig.config.pool_bytes();
+        let at = self.draw.below(bytes);
+        let bit = u8::try_from(self.draw.below(8)).unwrap_or(0);
+        must(
+            self.rig.io.inner_mut().corrupt_medium_bit("/pool", at, bit),
+            "a bit",
+        );
+        let flipped = format!("{}, bit {bit} of byte {at} flipped", self.what);
+        let events = self.rig.open(Policy::Report);
+        assert_eq!(events.last(), Some(&Event::Ready), "{flipped}: {events:?}");
+        if std::env::var("WAL_MODEL_TRACE").is_ok() {
+            eprintln!("{flipped}: {events:?}");
+        }
+        for s in 0..self.slots.len() {
+            self.flipped_slot(s, &events, &flipped);
+        }
+        // Resolved, the pool is whole again.
+        self.restart();
+    }
+
+    /// What a flip left of slot `s`, against the model.
+    fn flipped_slot(&mut self, s: usize, events: &[Event], flipped: &str) {
+        let slot = u32::try_from(s).unwrap_or(u32::MAX);
+        let there = events
+            .iter()
+            .any(|e| matches!(e, Event::Opened { log, .. } if log.slot() == slot));
+        let now = self.slots[s].now().clone();
+        if !there {
+            // No log: as the model has it, or lost with the newer
+            // copy of its table block, and reported.
+            let lost = events.contains(&Event::Unreadable { slot });
+            assert!(!now.exists || lost, "{flipped}: slot {s}: {events:?}");
+            self.slots[s] = Slot::new();
+            return;
+        }
+        let (log, report) = opened(events, slot);
+        let prefix = report.prefix();
+        if !now.exists {
+            // A log the newer copy of the table had removed: held, and
+            // removed again.
+            let stale = report.held() && report.table() == Copies::One;
+            assert!(stale, "{flipped}: {report:?}");
+            let (io, x) = (&mut self.rig.io, &mut self.rig.x);
+            must(self.rig.logs.remove(io, x, log), "remove a held log");
+            let removed = self.rig.settle();
+            assert!(
+                removed.contains(&Event::Removed { log }),
+                "{flipped}: {removed:?}"
+            );
+            self.slots[s] = Slot::new();
+            return;
+        }
+        if report.held() {
+            // What is found reads back, whatever version of the table
+            // it was found through.
+            let found = self.adopt(log, report.first(), prefix, flipped);
+            let (io, x) = (&mut self.rig.io, &mut self.rig.x);
+            must(
+                self.rig.logs.truncate(io, x, log, prefix),
+                "truncate a held log",
+            );
+            // What the walk took above the entry's `flushed` is
+            // reported flushed once the log is open again.
+            let resolved = self.rig.settle();
+            assert!(
+                resolved.contains(&Event::Truncated { log }),
+                "{flipped}: {resolved:?}"
+            );
+            self.slots[s].versions = vec![found];
+        } else {
+            // Not held: the log is as it was closed.
+            let whole = prefix == now.last() && report.first() == now.first;
+            assert!(
+                whole,
+                "{flipped}: slot {s} opened as {report:?}, not {now:?}"
+            );
+            assert!(
+                self.reads_as(log, &now, prefix),
+                "{flipped}: slot {s} reads otherwise"
+            );
+        }
+        self.slots[s].handle = Some(log);
+    }
+
+    /// The entries of `log` from `first` through `prefix`, as they read
+    /// back: each verified by the set.
+    fn adopt(&mut self, log: Log, first: u64, prefix: u64, what: &str) -> Version {
+        let Some(extent) = self.rig.x.take() else {
+            fail(format_args!("no extent left to read into"));
+        };
+        let mut entries = Vec::new();
+        for op in first..=prefix {
+            let into = (extent, 0, 2 * BLOCK);
+            must(
+                self.rig
+                    .logs
+                    .read(&mut self.rig.io, &mut self.rig.x, log, op, into),
+                "read",
+            );
+            let events = self.rig.settle();
+            let size = events.iter().find_map(|e| {
+                if let Event::Read {
+                    op: o,
+                    result: Ok(size),
+                    ..
+                } = *e
+                {
+                    (o == op).then_some(size)
+                } else {
+                    None
+                }
+            });
+            let Some(size) = size else {
+                fail(format_args!(
+                    "{what}: op {op} of a held log's prefix: {events:?}"
+                ));
+            };
+            entries.push((size, self.rig.io.buf(extent.buf())[64]));
+        }
+        let _: bool = must(self.rig.x.release(extent), "release");
+        Version {
+            exists: true,
+            first,
+            entries,
+            flushed: prefix,
+        }
+    }
+
     /// Close, and open again.
     fn restart(&mut self) {
         must(
@@ -348,6 +500,7 @@ impl Run {
                     self.settle();
                     self.restart();
                 }
+                (Campaign::Bits, 0) => self.flip(),
                 (Campaign::Power | Campaign::Syncs, 0) => self.crash(),
                 (Campaign::Syncs, 1) => {
                     let faults = DiskFaults::NONE.with_sync_fail(300_000);
@@ -404,4 +557,9 @@ fn power_losses() {
 #[test]
 fn failed_syncs() {
     campaign(Campaign::Syncs);
+}
+
+#[test]
+fn flipped_bits() {
+    campaign(Campaign::Bits);
 }
