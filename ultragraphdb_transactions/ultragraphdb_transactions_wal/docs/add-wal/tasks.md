@@ -48,5 +48,5 @@ change.
 
 ## 5. Measurement and documentation
 - [ ] 5.1 A bench in `longshore-bench`, on this Mac and on a DGX Spark's NVMe: appends a second and latency (median, p99) by entry size, writes in flight, number of logs and chunk size; group syncs against durable writes; the cost of one sync against the number of logs it covers, and against a sync per log; opening time by pool size; results in `bench/results/`; defaults set from them
-- [ ] 5.2 `docs/wal.md`: the API, sizing and classes, the format, the pool and its chunks, durability, what opening reports and what a user does with it, the policy for a log alone, what the log does not do
+- [x] 5.2 (`docs/wal.md`; the defaults it names are the plan's until the bench of task 5.1 sets them) `docs/wal.md`: the API, sizing and classes, the format, the pool and its chunks, durability, what opening reports and what a user does with it, the policy for a log alone, what the log does not do
 - [ ] 5.3 Review of group 5
