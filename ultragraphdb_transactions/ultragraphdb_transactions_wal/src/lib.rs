@@ -16,6 +16,7 @@
 mod append;
 mod area;
 mod barrier;
+pub mod check;
 mod chunks;
 mod config;
 mod disk;

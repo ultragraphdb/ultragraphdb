@@ -45,5 +45,9 @@ path = "tests/model/main.rs"
 name = "wal_alloc"
 path = "tests/alloc/main.rs"
 
+[[test]]
+name = "wal_contract"
+path = "tests/contract/main.rs"
+
 [lints]
 workspace = true
