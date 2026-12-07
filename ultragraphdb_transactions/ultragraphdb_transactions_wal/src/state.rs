@@ -9,9 +9,10 @@
 //! was added, so trimming moves no entry of the index; an entry of the
 //! table counts them from the chain's first.
 
-use crate::entry::{End, Entry, Link, Place};
-use crate::geometry::Geometry;
-use crate::{Log, LogClass};
+use crate::entry::{End, Link, Place};
+use crate::LogClass;
+
+mod chain;
 
 /// No chunk.
 pub(crate) const NONE: u32 = u32::MAX;
@@ -338,133 +339,5 @@ impl LogState {
             || n.dropped
             || n.unreadable
             || self.report.is_some()
-    }
-
-    /// The handle of the log in slot `slot`.
-    pub(crate) fn handle(&self, slot: u32) -> Log {
-        Log {
-            slot,
-            generation: self.generation,
-        }
-    }
-
-    fn ring(&self, pos: u32) -> usize {
-        pos as usize % self.chain.len().max(1)
-    }
-
-    /// The chunk at position `pos` of the chain.
-    pub(crate) fn link(&self, pos: u32) -> Link {
-        self.chain[self.ring(pos)]
-    }
-
-    /// Set the chunk at position `pos` of the chain.
-    pub(crate) fn set_link(&mut self, pos: u32, link: Link) {
-        let i = self.ring(pos);
-        self.chain[i] = link;
-    }
-
-    /// The position after the chain's last chunk.
-    pub(crate) fn next_pos(&self) -> u32 {
-        self.first_pos.wrapping_add(self.links)
-    }
-
-    /// The index's note of op `op`, which the log holds.
-    pub(crate) fn note(&self, op: u64) -> &Note {
-        &self.index[(op % self.index.len().max(1) as u64) as usize]
-    }
-
-    /// The index's note of op `op`, to change.
-    pub(crate) fn note_mut(&mut self, op: u64) -> &mut Note {
-        let i = (op % self.index.len().max(1) as u64) as usize;
-        &mut self.index[i]
-    }
-
-    /// Entries from the beginning to the last appended.
-    pub(crate) fn entries(&self) -> u64 {
-        self.last.op + 1 - self.begin_op
-    }
-
-    /// Whether the log holds op `op`.
-    pub(crate) fn holds(&self, op: u64) -> bool {
-        op >= self.begin_op && op <= self.last.op
-    }
-
-    /// Op `op` as an end: its `sum` and the place where it ends. The op
-    /// before the beginning ends where the beginning lies.
-    pub(crate) fn end_of(&self, op: u64) -> End {
-        if op < self.begin_op {
-            return End {
-                op,
-                sum: self.begin_parent,
-                at: self.begin,
-            };
-        }
-        let note = self.note(op);
-        End {
-            op,
-            sum: note.sum,
-            at: Place {
-                pos: note.at.pos,
-                off: note.at.off + note.blocks,
-            },
-        }
-    }
-
-    /// The first block in the pool of the place `at` of this log.
-    pub(crate) fn block_of(&self, g: &Geometry, at: Place) -> u64 {
-        g.chunk_at(self.link(at.pos).chunk) + u64::from(at.off)
-    }
-
-    /// Blocks along the log from `from` to `to`, dead space counted.
-    pub(crate) fn distance(&self, g: &Geometry, from: Place, to: Place) -> u64 {
-        let chunks = u64::from(to.pos.wrapping_sub(from.pos));
-        (chunks * u64::from(g.chunk_blocks) + u64::from(to.off)).saturating_sub(u64::from(from.off))
-    }
-
-    /// The log's entry in the table as it now stands, and its chain's
-    /// first position: an entry counts positions from there, and names the
-    /// chain up to the chunk its target ends in.
-    pub(crate) fn shown_entry(&self) -> Entry {
-        let live = matches!(self.slot(), Slot::Adding | Slot::Open | Slot::Held);
-        if !live || (self.change == Change::Remove && self.stage != Stage::Waiting) {
-            return Entry::default();
-        }
-        let rel = |end: End| End {
-            at: Place {
-                pos: end.at.pos.wrapping_sub(self.first_pos),
-                off: end.at.off,
-            },
-            ..end
-        };
-        let none = self.landed.op < self.begin_op;
-        let nil = |end: End| End {
-            at: Place::default(),
-            ..end
-        };
-        Entry {
-            live: true,
-            identity: self.identity,
-            born: self.born,
-            begin_op: self.begin_op,
-            begin_parent: self.begin_parent,
-            begin_off: if none { 0 } else { self.begin.off },
-            flushed: if none {
-                nil(self.flushed)
-            } else {
-                rel(self.flushed)
-            },
-            target: if none {
-                nil(self.landed)
-            } else {
-                rel(self.landed)
-            },
-            links: if none {
-                0
-            } else {
-                self.landed.at.pos.wrapping_sub(self.first_pos) + 1
-            },
-            hold: 0,
-            hold_prefix: 0,
-        }
     }
 }
