@@ -123,6 +123,32 @@ in flight waits for the next one, and a sync asked while writes are in
 flight takes the drive longer (above). The most appends a second seen
 are 727,120, of sixteen logs.
 
+## Entries the size of a database's rounds
+
+UltraGraphDB logs one frame a round, 256 bytes to 1 MiB, and 256 KiB at
+most on a drive with power-loss protection; each partition has a log.
+These rows have entries of those two bounds. `wal_bench --batch` takes
+two entries at least, so one entry a sync has no row: the barriers a
+second of the rows of two are what it would give at most.
+
+| Logs | Entry | A sync covers | Entries/s | GB/s | Syncs/s | Flush p50 | Flush p99 |
+|---|---|---|---|---|---|---|---|
+| 1 | 1 MiB | 2 entries, exactly | 1,307 | 1.37 | 654 | 1.35 ms | 2.60 ms |
+| 1 | 1 MiB | 3.9, one write in flight | 2,742 | 2.88 | 708 | 2.62 ms | 4.13 ms |
+| 16 | 1 MiB | 36, one write in flight a log | 7,763 | 8.14 | 215 | 9.05 ms | 17.60 ms |
+| 64 | 1 MiB | 132, one write in flight a log | 9,286 | 9.74 | 70 | 28.82 ms | 43.53 ms |
+| 1 | 256 KiB | 2 entries, exactly | 1,191 | 0.31 | 595 | 1.70 ms | 2.79 ms |
+| 1 | 256 KiB | 4 entries, exactly | 2,450 | 0.64 | 613 | 1.54 ms | 2.65 ms |
+| 1 | 256 KiB | 16 entries, exactly | 8,360 | 2.19 | 522 | 1.83 ms | 3.06 ms |
+| 1 | 256 KiB | 64 entries, exactly | 19,226 | 5.04 | 300 | 3.08 ms | 4.38 ms |
+| 1 | 256 KiB | 3.7, one write in flight | 2,966 | 0.78 | 796 | 2.30 ms | 4.16 ms |
+| 16 | 256 KiB | 60, one write in flight a log | 23,002 | 6.03 | 383 | 4.80 ms | 7.89 ms |
+| 64 | 256 KiB | 157, one write in flight a log | 32,450 | 8.51 | 207 | 9.11 ms | 18.51 ms |
+
+"One write in flight a log" is the next entry appended when the last has
+landed, not when it is flushed, so several of a log are covered by one
+sync.
+
 ## Opening
 
 Each row opened its pool again after a clean close. With entries of

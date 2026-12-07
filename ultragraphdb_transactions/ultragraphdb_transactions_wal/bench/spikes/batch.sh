@@ -13,7 +13,8 @@
 # Parts: control (does the drive treat zeros as other bytes), drive (the
 # yardstick), wal-batch (the log, a sync for a batch of a chosen size),
 # wal-own (the log as it runs, a sync for what landed during the last) and
-# wal-top (the largest batches). The first four when none is named. One JSON line a row
+# wal-top (the largest batches), and rounds (entries the size of
+# UltraGraphDB's rounds). The first four when none is named. One JSON line a row
 # on stdout, each with the part and what the row was asked to be; SECS a
 # row (3), REST seconds before each (4): this drive is slower for a while
 # after a row that wrote much. The work dir is made, and removed at the
@@ -120,6 +121,20 @@ for part in $parts; do
         batch 65536 4096 64
         batch 1048576 1024 64
         wal 100 4k 2048 64 4m
+        ;;
+    rounds)
+        # Entries the size of UltraGraphDB's rounds, 1 MiB at most and
+        # 256 KiB on a drive with power-loss protection: one in flight a
+        # log, as a partition that waits for each round's sync has; a
+        # sync for a few; and many logs, a partition each, under one sync.
+        wal 1 1m 1 64 16m
+        wal 1 256k 1 64 4m
+        batch 1048576 2 2
+        for n in 2 4 16 64; do batch 262144 "$n" 64; done
+        wal 16 1m 16 16 16m
+        wal 64 1m 64 16 16m
+        wal 16 256k 16 16 4m
+        wal 64 256k 64 16 4m
         ;;
     *)
         echo "no part $part" >&2
