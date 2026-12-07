@@ -10,9 +10,12 @@ mod chunks;
 mod create;
 mod events;
 mod format;
+mod holds;
 mod life;
 mod log;
+mod marks;
 mod plan;
+mod probe;
 mod reopen;
 mod repair;
 #[expect(
@@ -25,3 +28,4 @@ mod repair;
 )]
 mod review;
 mod rig;
+mod walk;
