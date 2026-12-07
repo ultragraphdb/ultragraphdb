@@ -42,7 +42,7 @@ fn a_read_taken_from_elsewhere_is_never_another_entry() {
             rig.io
                 .inner_mut()
                 .place_disk_fault(next + 1, PlacedFault::MisdirectedRead);
-            let noted = rig.io.inner().misdirected_count();
+            let noted = rig.io.inner().misdirected_read_count();
             assert_eq!(
                 rig.logs.read(&mut rig.io, &mut rig.x, log, op, into),
                 Ok(())
@@ -55,7 +55,7 @@ fn a_read_taken_from_elsewhere_is_never_another_entry() {
             assert_eq!(rig.settle(), vec![corrupt], "seed {seed}, op {op}");
             // Where it was taken from: a block of the log's chunk holds
             // another of its entries, whole and verifying.
-            let (from, _) = rig.io.inner().misdirected(noted).unwrap_or((0, 0));
+            let (from, _) = rig.io.inner().misdirected_read(noted).unwrap_or((0, 0));
             let block = from / u64::from(BLOCK);
             let chunk = part_at(&rig.config, block) == Some(Part::Chunk(0));
             others += u32::from(chunk && from % u64::from(BLOCK) == 0);
