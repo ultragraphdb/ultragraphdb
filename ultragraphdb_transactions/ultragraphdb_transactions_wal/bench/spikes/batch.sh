@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Copyright 2026 Carver Automation Corporation.
+#
+# Licensed under the Apache License, Version 2.0 (the "License").
+# SPDX-License-Identifier: Apache-2.0
+#
+# How much a sync should cover: the drive's own figures for a batch of
+# bytes written directly and then synced, by the size of the batch, and
+# the log's at the same sizes. Run on the machine whose drive is measured.
+#
+#   batch.sh <dir of file_bench and wal_bench> <work dir on the drive> [part...]
+#
+# Parts: control (does the drive treat zeros as other bytes), drive (the
+# yardstick), wal-batch (the log, a sync for a batch of a chosen size),
+# wal-own (the log as it runs, a sync for what landed during the last) and
+# wal-top (the largest batches). The first four when none is named. One JSON line a row
+# on stdout, each with the part and what the row was asked to be; SECS a
+# row (3), REST seconds before each (4): this drive is slower for a while
+# after a row that wrote much. The work dir is made, and removed at the
+# end.
+set -u
+bin=$1
+work=$2
+shift 2
+parts=${*:-control drive wal-batch wal-own}
+secs=${SECS:-3}
+rest=${REST:-4}
+mkdir -p "$work" || exit 1
+trap 'rm -rf "$work"' EXIT
+
+# One row of file_bench: a write of $1 bytes, $2 in flight, a sync after
+# every $3 writes (0: none but the last).
+drive() {
+    sleep "$rest"
+    "$bin/file_bench" --backend uring --api raw --phase write --direct \
+        --write-size "$1" --depth "$2" --sync-every "$3" \
+        --file-size 2g --secs "$secs" --runs 1 --path "$work/drive.dat" |
+        sed "s/^{/{\"part\":\"drive\",/"
+}
+
+# One row of wal_bench: $1 logs, entries of $2 bytes, $3 in flight, a
+# window of $4 entries, a log's room in chunks of $5 bytes (four of them),
+# and what else the row is to have.
+wal() {
+    sleep "$rest"
+    logs=$1 entry=$2 depth=$3 window=$4 chunk=$5
+    shift 5
+    "$bin/wal_bench" --backend uring --logs "$logs" --entry "$entry" \
+        --depth "$depth" --window "$window" --chunk "$chunk" --quota 4 \
+        --secs "$secs" --runs 1 --dir "$work" "$@" |
+        sed "s/^{/{\"part\":\"$part\",/"
+}
+
+# A sync for exactly $2 entries of $1 bytes, one log: the room is eight
+# batches, and 16 MiB at least.
+batch() {
+    bytes=$(($1 * $2))
+    chunk=$((bytes * 2))
+    [ "$chunk" -lt 4194304 ] && chunk=4194304
+    depth=$2
+    [ "$depth" -gt "$3" ] && depth=$3
+    wal 1 "$1" "$depth" "$2" "$chunk" --batch "$2"
+}
+
+for part in $parts; do
+    case $part in
+    control)
+        # 1 GiB of zeros and 1 GiB of bytes drawn at random, each written
+        # directly in writes of 1 MiB and synced once.
+        head -c 1073741824 /dev/urandom >"$work/random.src"
+        for src in /dev/zero "$work/random.src"; do
+            sleep "$rest"
+            t0=$(date +%s.%N)
+            dd if="$src" of="$work/control.dat" bs=1M count=1024 \
+                oflag=direct conv=fdatasync 2>/dev/null
+            t1=$(date +%s.%N)
+            echo "{\"part\":\"control\",\"source\":\"$(basename "$src")\",\"secs\":$(echo "$t1 - $t0" | bc -l | cut -c1-6)}"
+        done
+        rm -f "$work/random.src" "$work/control.dat"
+        ;;
+    drive)
+        # A sync as soon as the last is done, by what is in flight.
+        drive 4k 1 1
+        drive 4k 16 1
+        drive 4k 64 1
+        drive 64k 16 1
+        drive 1m 8 1
+        drive 1m 32 1
+        # A sync a batch, by the size of the batch: 64 KiB to 256 MiB.
+        for n in 4 16 64 256 1024 4096; do drive 64k 16 "$n"; done
+        for n in 4 16 64 256 1024; do drive 1m 16 "$n"; done
+        # No sync but the last: what the drive takes in order.
+        drive 1m 16 0
+        drive 1m 64 0
+        ;;
+    wal-batch)
+        # One log, a sync a batch, by the entry and the size of the batch:
+        # 4 KiB to 64 MiB a sync.
+        for n in 2 16 64 256 1024; do batch 4096 "$n" 256; done
+        for n in 2 4 16 64 256 1024; do batch 65536 "$n" 64; done
+        for n in 2 4 16 64; do batch 1048576 "$n" 32; done
+        ;;
+    wal-own)
+        # The log as it runs: a sync as soon as the last is done, for
+        # what landed meanwhile. One log, by the entry and what is in
+        # flight; then sixteen under one sync.
+        for d in 1 16 64 256; do wal 1 4k "$d" $((d * 4 + 64)) 16m; done
+        for d in 16 64 256; do wal 1 64k "$d" $((d * 4)) 64m; done
+        for d in 8 32; do wal 1 1m "$d" 128 256m; done
+        wal 16 4k 256 64 4m
+        wal 16 4k 1024 256 16m
+        wal 16 64k 256 64 16m
+        wal 16 1m 64 16 64m
+        ;;
+    wal-top)
+        # Towards the drive's limit: a sync for 256 MiB and for 1 GiB, and
+        # a hundred logs of small entries under one sync.
+        batch 1048576 256 32
+        batch 1048576 256 64
+        batch 65536 4096 64
+        batch 1048576 1024 64
+        wal 100 4k 2048 64 4m
+        ;;
+    *)
+        echo "no part $part" >&2
+        exit 2
+        ;;
+    esac
+done
