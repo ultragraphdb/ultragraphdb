@@ -36,7 +36,7 @@ use super::super::drive::{
 };
 use super::super::explore::{check, explore, Scenario, Stepped};
 use super::scenarios::{
-    bits, changes, crashes, failed_syncs, holds, in_flight, quota, reopened, repair_open,
+    bits, changes, crashes, failed_syncs, held, holds, in_flight, quota, reopened, repair_open,
     stale_table, three_logs, torn,
 };
 use super::Wal;
@@ -45,10 +45,11 @@ use longshore_common::sim::digest::Digester;
 
 /// The bounds kept for CI: each scenario's operations, and its departures
 /// from the first order of completions.
-const KEPT: [(&str, u32, u32); 12] = [
+const KEPT: [(&str, u32, u32); 13] = [
     ("flight", 5, 4),
-    ("crashes", 4, 1),
+    ("crashes", 4, 2),
     ("holds", 4, 1),
+    ("held", 3, 1),
     ("syncs", 5, 1),
     ("torn", 5, 1),
     ("changes", 4, 3),
@@ -96,6 +97,31 @@ fn a_hold_is_found_again_until_its_user_ends_it() {
     assert!(report.states > 200_000, "{report}");
 }
 
+/// Not yet run: the model refuses two outcomes the contract allows (C7,
+/// C11, W12), which this exploration reaches at once. A crash after a
+/// held log's repair wrote its entry and before `Repaired`: the opening
+/// walks over that entry and finds the log through it, beyond the one
+/// history the model keeps of a held log (`held:0,0,0,1,1` at 1 op and 0
+/// departures; `checks.rs`, `history`). A truncation of a held log that a
+/// failed sync dropped, whose table write landed: the restart finds the
+/// log truncated and no longer held, which `hold_allowed` takes for a
+/// hold lost (`held:0,1,0,0,0,0,1`, the same bounds). Each list replays
+/// with `replay` once `KEPT` gives `held` those bounds.
+#[test]
+#[ignore = "the model does not yet take a held log's repair, or its truncation, found by a crash"]
+fn a_hold_made_before_a_crash_is_found_again_until_its_user_ends_it() {
+    static CASES: [usize; 5] = [POWER, EXIT, POISONED, HELD, REPAIRED];
+    static CASE_NAMES: [&str; 5] = [
+        NAMES[POWER],
+        NAMES[EXIT],
+        NAMES[POISONED],
+        NAMES[HELD],
+        NAMES[REPAIRED],
+    ];
+    let report = explore(&kept("held").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 10_000, "{report}");
+}
+
 #[test]
 #[cfg_attr(
     debug_assertions,
@@ -125,9 +151,11 @@ fn a_torn_write_poisons_the_set_and_a_write_torn_by_a_power_loss_is_not_taken() 
     debug_assertions,
     ignore = "an exploration: run in release by scripts/test-explore.sh"
 )]
-fn a_log_removed_added_reset_and_given_a_record_keeps_the_contract() {
-    let report = explore(&kept("changes"));
-    assert!(report.states > 25_000, "{report}");
+fn a_log_removed_added_reset_and_given_a_record_keeps_the_contract_across_a_crash() {
+    static CASES: [usize; 2] = [POWER, EXIT];
+    static CASE_NAMES: [&str; 2] = [NAMES[POWER], NAMES[EXIT]];
+    let report = explore(&kept("changes").cases(&CASES, &CASE_NAMES));
+    assert!(report.states > 200_000, "{report}");
 }
 
 #[test]
@@ -207,6 +235,7 @@ fn sized(which: &str, ops: u32, orders: u32) -> Wal {
         "flight" => in_flight(ops, orders),
         "crashes" => crashes(ops, orders),
         "holds" => holds(ops, orders),
+        "held" => held(ops, orders),
         "syncs" => failed_syncs(ops, orders),
         "torn" => torn(ops, orders),
         "changes" => changes(ops, orders),

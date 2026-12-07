@@ -13,6 +13,7 @@
 
 use super::super::drive::{Act, How, Pre, Target};
 use super::super::explore::Bounds;
+use super::super::world::table_at;
 use super::Wal;
 use longshore_common::sim::DiskFaults;
 use std::time::Duration;
@@ -72,6 +73,30 @@ pub fn holds(ops: u32, orders: u32) -> Wal {
     Wal::new(how, bounds(1, orders))
 }
 
+/// The third log, alone in its block of the table, with three entries
+/// flushed, held when the exploration starts: short, for its second entry
+/// was damaged on the medium, and for its table block, a copy of which
+/// did not verify. Its user repairs it, truncates it at its prefix or
+/// below, and appends to it once it is open again, with the power lost,
+/// the process ended or a sync failed once, anywhere: until its user
+/// ends the hold it is found held again, for no fewer reasons (W12).
+pub fn held(ops: u32, orders: u32) -> Wal {
+    static PALETTE: [Act; 3] = [Act::Repair, Act::Truncate, Act::Append];
+    static BEFORE: [Pre; 4] = [
+        Pre::Add(2),
+        Pre::Append(2, 3),
+        Pre::Damage(2, 2),
+        Pre::Flip(table_at(0, 1) + 9),
+    ];
+    let mut how = How::new(&PALETTE, &[2], ops);
+    how.before = &BEFORE;
+    how.power = true;
+    how.exits = true;
+    how.keep_holds = true;
+    how.faults = DiskFaults::NONE.with_sync_fail(1);
+    Wal::new(how, bounds(1, orders))
+}
+
 /// One log that holds an entry, appended to and truncated, with one sync
 /// that fails: the set is poisoned, closed and opened again, and what
 /// that opening reports must outlast a power loss.
@@ -99,14 +124,16 @@ pub fn torn(ops: u32, orders: u32) -> Wal {
 }
 
 /// One slot whose log, which has a record, is removed and added again,
-/// reset, appended to, and given a record, on a disk that does nothing
-/// wrong.
+/// reset, appended to, and given a record, with the power lost or the
+/// process ended before any step, once.
 pub fn changes(ops: u32, orders: u32) -> Wal {
     static PALETTE: [Act; 5] = [Act::Add, Act::Remove, Act::Record, Act::Reset, Act::Append];
     static BEFORE: [Pre; 3] = [Pre::Add(0), Pre::Append(0, 1), Pre::Record(0)];
     let mut how = How::new(&PALETTE, &[0], ops);
     how.before = &BEFORE;
-    Wal::new(how, bounds(0, orders))
+    how.power = true;
+    how.exits = true;
+    Wal::new(how, bounds(1, orders))
 }
 
 /// Every chunk of the pool owned, and the first log's two full: that log

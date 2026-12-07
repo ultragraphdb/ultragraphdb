@@ -356,6 +356,16 @@ impl Run {
                     explored.damaged = Some((s, op));
                 }
             }
+            Pre::Flip(at) => {
+                // The flip's opening holds every slot to what a flipped
+                // bit leaves, an entry damaged before it among that; the
+                // openings after it hold a log to its hold.
+                if let Some(explored) = self.explored.as_mut() {
+                    explored.damaged = None;
+                }
+                self.close_for_flip();
+                self.flip_closed(at, 3);
+            }
             Pre::Restart => {
                 self.settle();
                 self.settled();
