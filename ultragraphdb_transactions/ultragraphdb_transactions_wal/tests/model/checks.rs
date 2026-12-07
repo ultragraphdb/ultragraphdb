@@ -355,6 +355,6 @@ impl Run {
         let torn = self.campaign == Campaign::Sectors && !strict && landed;
         report.record() == expected
             || (report.record() == Copies::One && (torn || (landed && expected == Copies::None)))
-            || (report.record() == Copies::Two && landed && expected == Copies::One)
+            || (report.record() == Copies::Two && landed && expected != Copies::Two)
     }
 }

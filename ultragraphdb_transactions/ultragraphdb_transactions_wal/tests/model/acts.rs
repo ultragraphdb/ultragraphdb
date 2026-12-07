@@ -215,7 +215,8 @@ impl Run {
                 self.what
             ));
         };
-        let damaged = explored.damaged.is_some();
+        // Only the entry damaged on the medium may read as corrupt.
+        let damaged = explored.damaged == Some((log.slot() as usize, op));
         let extent = self.reader();
         let fill = self.rig.io.buf(extent.buf())[super::ops::HEADER];
         let slot = &self.slots[log.slot() as usize];

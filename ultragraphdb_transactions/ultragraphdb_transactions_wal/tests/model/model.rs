@@ -35,9 +35,8 @@
 //!   the next finds two (C7, C8).
 //! - Both copies damaged: the area is empty, reported from no copy, at
 //!   every opening until its user sets a record (W11). The set then
-//!   writes one copy (C8 says copy 0; the set writes copy 1, which
-//!   `tests/README.md` notes), so the next opening reads one copy and
-//!   writes the other again; the one after reads two.
+//!   writes both copies, copy 0 and then copy 1 (C8), so the next
+//!   opening reads two.
 //! - A log added to a slot has an empty record: the copies there are of
 //!   another `born` (C8, C10). A reset keeps the record; a removal takes
 //!   it with the log.
@@ -353,12 +352,9 @@ impl Slot {
                 };
                 // The copy written held the record before the durable
                 // one; it now holds the newest. Over two copies lost, the
-                // set wrote one of them; over one, the other.
+                // set wrote both (C8); over one, the other.
                 self.prior = self.versions[0].record;
-                self.record_copies = match self.record_copies {
-                    Copies::None => Copies::One,
-                    Copies::One | Copies::Two => Copies::Two,
-                };
+                self.record_copies = Copies::Two;
                 for v in &mut self.versions {
                     if v.exists {
                         v.record = fill;

@@ -103,9 +103,12 @@ fn r5b_a_failed_barrier_sync_while_opening_fails_it_and_poisons_nothing() {
     a_failed_sync_while_opening(1);
 }
 
-/// R4: a bit flipped in the read of the write-again pass is written to the disk.
+/// R4: the entry is read once while opening, and written again from the
+/// buffer it was verified in. A bit flipped in that read fails its
+/// verification, the place is read again, and nothing flipped is written
+/// back: the entry reads whole after the opening and after a power loss.
 #[test]
-fn r4_write_again_writes_what_it_read_unverified() {
+fn r4_a_flipped_read_is_read_again_and_never_written_back() {
     let (mut rig, log) = unconfirmed_of(BLOCK);
     rig.power_loss();
     must(
@@ -129,7 +132,7 @@ fn r4_write_again_writes_what_it_read_unverified() {
         for (k, _, off) in subs {
             if k == Kind::Read && off == Some(entry_at) {
                 seen += 1;
-                if seen == 2 {
+                if seen == 1 {
                     rig.io
                         .inner_mut()
                         .set_disk_faults(DiskFaults::NONE.with_bit_flip(1_000_000));
@@ -148,8 +151,13 @@ fn r4_write_again_writes_what_it_read_unverified() {
         "R4 events: {events:?}, reads of the entry: {seen}, flips: {:?}",
         rig.io.inner().disk_fault_counters()
     );
+    // The flip fell on the entry's read, and the place was read again.
+    assert_eq!(rig.io.inner().disk_fault_counters().bit_flip(), 1);
+    assert_eq!(
+        seen, 2,
+        "the entry read again after its read failed to verify"
+    );
     let (again, report) = opened(&events, log.slot());
-    eprintln!("R4 report {report:?}");
     assert!(!report.held());
     let (extent, _) = rig.entry(100, 0);
     must(
@@ -158,11 +166,14 @@ fn r4_write_again_writes_what_it_read_unverified() {
         "read",
     );
     let read = rig.settle();
-    eprintln!("R4 read: {read:?}");
     let _ = rig.x.release(extent);
     rig.power_loss();
     let next = rig.open(Policy::Report);
-    eprintln!("R4 next opening: {next:?}");
+    let (_, after) = opened(&next, log.slot());
+    assert!(
+        !after.held() && after.prefix() == report.prefix(),
+        "{after:?}"
+    );
     assert!(
         matches!(read[..], [Event::Read { result: Ok(_), .. }]),
         "an entry opening reported is corrupt: {read:?}"
@@ -196,6 +207,13 @@ fn r4b_a_failed_read_in_the_write_again_pass_fails_opening() {
         .place_disk_fault(n + reads[0] + 1, PlacedFault::Fail);
     let events = rig.open(Policy::Report);
     eprintln!("R4b events: {events:?}");
+    // The fault fell on the read of the entry.
+    let faulted = rig.io.at(n + reads[0]).map(|s| {
+        let (kind, _, off) = s.describe();
+        (kind, off)
+    });
+    assert_eq!(faulted, Some((Kind::Read, Some(entry_at))));
+    assert_eq!(rig.io.inner_mut().disk_fault_counters().placed_fail(), 1);
     assert_eq!(events.last(), Some(&Event::Ready), "{events:?}");
 }
 

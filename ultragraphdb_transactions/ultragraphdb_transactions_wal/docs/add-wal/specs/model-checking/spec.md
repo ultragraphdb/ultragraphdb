@@ -25,8 +25,8 @@ chunk taken before its barrier completed; a table block or a record copy
 chosen by the lower number; a record of another log's taken for a log's
 own; a hold lost when a barrier writes its block; a held log repairing
 into, or freeing, a chunk another log owns; a removal that does not wait
-for a record write; the header written before the table is durable; and
-an append into a chunk another log owns.
+for a record write; the header written before the table is durable; an append into a chunk another log owns; and a log's target raised
+past a write of it still in flight.
 
 #### Scenario: Every bounded run keeps the log's contract
 - **WHEN** the exploration runs within its bounds
