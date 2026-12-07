@@ -232,6 +232,13 @@ fn tb_a_repair_and_a_failed_sync() {
         .map(|s| s.describe().2.map(|o| o / u64::from(BLOCK)))
         .collect();
     eprintln!("TB reopened: {report:?}; writes at blocks {kinds:?}");
+    // Ops 1 to 5 were flushed and op 3 damaged; the repair of op 3 was
+    // written under a sync that failed, so it may or may not be on the
+    // disk. Each flushed op is in the prefix, or the log is held with the
+    // ops from 3 missing (W3, W12): whole to 5, or held at 2.
+    assert_eq!((report.first(), report.flushed()), (1, 5), "{report:?}");
+    let expected = if report.held() { 2 } else { 5 };
+    assert_eq!(report.prefix(), expected, "{report:?}");
     rig.power_loss();
     let events = rig.open(Policy::Report);
     let (_, after) = opened(&events, log.slot());

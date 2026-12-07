@@ -4,8 +4,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! A log's record (contract C8): the area its user owns, written to the
-//! copy that does not hold the higher number, and complete only once a
-//! barrier has covered it. It takes no part in where the log begins or
+//! copy that does not hold the higher number, or to both when neither
+//! was read, and complete only once a barrier has covered it. It takes no part in where the log begins or
 //! ends.
 
 use crate::geometry::{record_area, RECORD_HEAD};
@@ -44,12 +44,15 @@ impl<F: Format> Logs<F> {
         if area_len > record_area(g.block) {
             return Err(Refused::TooLarge);
         }
+        // Neither copy was read: either may yet verify, with any number,
+        // so both are written, copy 0 first.
+        let both = l.area.valid == [false, false];
         let record = Record {
             // Not reached by counting; a number found on the disk may be
             // near the end, and then it stays there.
             seq: l.area.seq.saturating_add(1),
             slot,
-            copy: 1 - l.area.copy,
+            copy: if both { 0 } else { 1 - l.area.copy },
             born: l.born,
             area_len,
         };
@@ -67,15 +70,40 @@ impl<F: Format> Logs<F> {
         Ok(())
     }
 
-    /// A record's write finished: the next barrier's sync covers it.
-    pub(crate) fn record_done(&mut self, slot: u32, result: Result<u64, FileError>) {
-        let whole = u64::from(self.config.geometry.block);
+    /// A record's write finished: the next barrier's sync covers it. The
+    /// first of two writes the second.
+    pub(crate) fn record_done<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        x: &mut Extents,
+        slot: u32,
+        result: Result<u64, FileError>,
+    ) {
+        let g = self.config.geometry;
         match result {
-            Ok(n) if n == whole => {}
+            Ok(n) if n == u64::from(g.block) => {}
             Ok(_) => return self.poison(WalError::Short),
             Err(e) => return self.poison(WalError::File(e)),
         }
+        if let (Some(pool), [false, false]) = (self.pool, self.logs[slot as usize].area.valid) {
+            self.logs[slot as usize].area.valid = [true, false];
+            let (extent, at) = self.staged(self.record_stage(slot));
+            crate::disk::recopy(
+                &mut io.buf(extent.buf())[at as usize..(at + g.block) as usize],
+                1,
+            );
+            let off = g.offset(g.record_at(slot, 1));
+            match self.files.write_at(io, x, pool, (extent, at, g.block), off) {
+                Ok(ticket) => {
+                    self.tag(ticket, Tag::Record { slot });
+                    self.busy += 1;
+                }
+                Err(e) => self.poison(WalError::File(e)),
+            }
+            return;
+        }
         let l = &mut self.logs[slot as usize];
+        l.area.valid = [true, true];
         l.area.landed = true;
         l.area.seq = l.area.seq.saturating_add(1);
         l.area.copy = 1 - l.area.copy;

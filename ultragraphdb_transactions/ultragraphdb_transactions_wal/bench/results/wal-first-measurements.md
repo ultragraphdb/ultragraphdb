@@ -171,8 +171,13 @@ as the largest entry needs and the table's block allows.
 ### Opening
 
 Opening walks every entry a log holds. The bench closes cleanly with
-whatever each log held when its three seconds ended, so these are
-single observations of how the time grows, not a curve:
+whatever each log held when its three seconds ended, which the lines do
+not record, so these are observations of how the time grows, not a
+curve. The first and third rows give every run of theirs; the others
+give the third pass's, and four of them have a first-pass run too in
+`wal-dgx-spark-nvme.jsonl`: 100 ms against 102, 35 ms against 20, and
+two that contradict their row, 1.3 s against 9.6 s for 16 MiB chunks
+and 146 ms against 714 ms for 256 MiB of 64 KiB entries.
 
 | Logs | Entry | Room a log | Opening |
 |---|---|---|---|

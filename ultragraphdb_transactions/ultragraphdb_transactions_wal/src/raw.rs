@@ -10,7 +10,7 @@
 
 use crate::disk::{check_pool, put_pool, PoolCheck};
 use crate::entry::{entry_of, link_of, put_entry, put_link, Bounds, End, Entry, Link, Place};
-use crate::geometry::{entry_bytes, TABLE_HEAD, TAIL_SUM};
+use crate::geometry::{entry_bytes, RECORD_HEAD, TABLE_HEAD, TAIL_SUM};
 use crate::record::{area_max, area_of, put_record, record_of, Record};
 use crate::table::{block_barrier, seal_block, start_block, Head};
 use crate::WalConfig;
@@ -62,7 +62,7 @@ pub fn record_put(out: &mut [u8], seq: u64, place: (u32, u32), born: u64, area: 
     let Ok(area_len) = u32::try_from(area.len()) else {
         return false;
     };
-    if area_max(block) == 0 || area_len > area_max(block) {
+    if out.len() < (RECORD_HEAD + TAIL_SUM) as usize || area_len > area_max(block) {
         return false;
     }
     let record = Record {

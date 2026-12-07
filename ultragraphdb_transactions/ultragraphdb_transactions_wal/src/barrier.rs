@@ -186,7 +186,12 @@ impl<F: Format> Logs<F> {
                 continue;
             }
             let (extent, at) = self.staged(index);
-            let off = g.offset(g.table_at(1 - b.newest, index));
+            let copy = 1 - b.newest;
+            let bytes = &mut io.buf(extent.buf())[at as usize..(at + g.block) as usize];
+            if crate::disk::u32_at(bytes, 20) != copy {
+                crate::disk::recopy(bytes, copy);
+            }
+            let off = g.offset(g.table_at(copy, index));
             match self.files.write_at(io, x, pool, (extent, at, g.block), off) {
                 Ok(ticket) => {
                     self.tag(ticket, Tag::Table { index });
@@ -244,13 +249,21 @@ impl<F: Format> Logs<F> {
     }
 
     /// A table block's write finished.
-    pub(crate) fn table_done(&mut self, result: Result<u64, FileError>) {
+    /// A table write finished. A block neither of whose copies opening
+    /// read is written again, over the other copy, before the sync.
+    pub(crate) fn table_done(&mut self, index: u32, result: Result<u64, FileError>) {
         self.barrier.flying = self.barrier.flying.saturating_sub(1);
         let whole = u64::from(self.config.geometry.block);
         match result {
             Ok(n) if n == whole => {}
-            Ok(_) => self.poison(WalError::Short),
-            Err(e) => self.poison(WalError::File(e)),
+            Ok(_) => return self.poison(WalError::Short),
+            Err(e) => return self.poison(WalError::File(e)),
+        }
+        let b = &mut self.blocks[index as usize];
+        if b.valid == [false, false] {
+            b.valid = [true, true];
+            b.newest = 1 - b.newest;
+            b.sent = false;
         }
     }
 

@@ -176,7 +176,9 @@ and removing a log SHALL each be one change of its entry and nothing
 else, in effect when its barrier completes. Each log SHALL also have a
 record, an area its user owns, in two copies written in turn with a
 sequence number and a checksum, its write complete once a barrier has
-covered it, and taking no part in where the log begins or ends.
+covered it, and taking no part in where the log begins or ends. A record
+neither of whose copies verified at the last opening SHALL be written in
+both copies by its next write, before that write is complete.
 
 #### Scenario: A table block cut by a power loss
 - **WHEN** power is lost while a barrier writes a table block
@@ -189,6 +191,10 @@ covered it, and taking no part in where the log begins or ends.
 #### Scenario: A torn record write
 - **WHEN** power is lost while a record is written
 - **THEN** reopening reads the record before it, whole
+
+#### Scenario: A record set after neither copy was read
+- **WHEN** an opening reads neither copy of a log's record, though their bytes are whole, and its user then sets the record and is told it is durable
+- **THEN** every later opening reads the record it set, from both copies
 
 #### Scenario: The table costs no sync
 - **WHEN** a batch of appends is made durable
@@ -220,7 +226,9 @@ be in the prefix, or in the missing or the unjudged range of a held log,
 or its log SHALL be held for its table block or for a chunk named twice,
 or its slot reported unreadable. Before it reports, opening SHALL write again, in place, what
 it read and no table shows flushed (entries above `flushed`, table
-blocks, records) and sync. A read that fails at opening SHALL count as
+blocks, records) and sync. A table block neither of whose copies
+verified SHALL be written in both copies by the barrier that writes it
+again. A read that fails at opening SHALL count as
 bytes that do not verify, and a place that does not verify SHALL be read
 once more before it is judged. The log SHALL never shorten itself
 unasked. A repair SHALL write a sealed copy of the first missing entry
@@ -231,6 +239,10 @@ entry, in place, after the log's table entry has been marked for it, so
 that an opening after a failed sync writes the entry again. Opening
 SHALL confirm in the table what it reports flushed, and SHALL clear the
 mark of a log held only for missing or unjudged ops that it finds whole.
+
+#### Scenario: A table block neither of whose copies was read
+- **WHEN** an opening reads neither copy of a table block, though their bytes are whole, and reports its slots unreadable
+- **THEN** every later opening finds the block as that opening's barrier wrote it, and not as an older copy held it
 
 #### Scenario: Power loss after a reported flush
 - **WHEN** power is lost after `flushed` reached op 40 and the set is reopened, the disk having lost nothing it held

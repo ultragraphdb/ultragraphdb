@@ -169,9 +169,9 @@ impl<F: Format> Logs<F> {
             Tag::None => {}
             Tag::Pool => self.pool_done(io, file, result),
             Tag::Entry { slot, op } => self.entry_done(slot, op, result),
-            Tag::Table { .. } => self.table_done(result),
+            Tag::Table { index } => self.table_done(index, result),
             Tag::Sync => self.sync_done(io, result),
-            Tag::Record { slot } => self.record_done(slot, result),
+            Tag::Record { slot } => self.record_done(io, x, slot, result),
             Tag::Read { n } => self.read_done(io, n, result),
             Tag::Open { n } => self.open_done(io, x, n, result),
             Tag::Settle => self.settle_done(io, result),

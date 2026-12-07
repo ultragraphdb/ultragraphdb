@@ -97,10 +97,16 @@ fn one_read_taken_from_elsewhere_costs_an_opening_nothing() {
     assert!(reads >= 8, "{kinds:?}");
     for (at, _) in kinds.iter().enumerate().filter(|(_, &k)| k == Kind::Read) {
         let next = rig.submitted();
+        let misread = rig.io.inner_mut().disk_fault_counters().misdirected_read();
         rig.io
             .inner_mut()
             .place_disk_fault(next + 1 + at as u64, PlacedFault::MisdirectedRead);
         let events = rig.open(Policy::Report);
+        // The fault fell on that read, and took it from elsewhere.
+        let faulted = rig.io.at(next + at as u64).map(|s| s.describe().0);
+        assert_eq!(faulted, Some(Kind::Read), "read {at}");
+        let now = rig.io.inner_mut().disk_fault_counters().misdirected_read();
+        assert_eq!(now, misread + 1, "read {at}");
         assert_eq!(events.last(), Some(&Event::Ready), "read {at}: {events:?}");
         let (_, report) = opened(&events, log.slot());
         assert_eq!(

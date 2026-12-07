@@ -56,6 +56,13 @@ pub(crate) fn seal_tail(bytes: &mut [u8]) {
     put_u64(bytes, at, sum);
 }
 
+/// Make the sealed table block or record in `bytes` its copy `copy`,
+/// sealed again: both hold their copy at byte 20.
+pub(crate) fn recopy(bytes: &mut [u8], copy: u32) {
+    put_u32(bytes, 20, copy);
+    seal_tail(bytes);
+}
+
 /// Whether `bytes` ends with the checksum of everything before it.
 pub(crate) fn tail_holds(bytes: &[u8]) -> bool {
     let Some(at) = bytes.len().checked_sub(TAIL_SUM as usize) else {
@@ -105,7 +112,8 @@ pub(crate) fn put_pool(out: &mut [u8], config: &WalConfig, tag: u64) {
 }
 
 /// Check the block `block` as the header of a pool of `config` and the
-/// format tagged `tag`.
+/// format tagged `tag`: every field as [`put_pool`] writes it, and zeros
+/// where it writes none.
 pub(crate) fn check_pool(block: &[u8], config: &WalConfig, tag: u64) -> PoolCheck {
     let short = block.len() < CLASSES_AT + CLASSES_MOST * CLASS_BYTES + TAIL_SUM as usize;
     if short || !tail_holds(block) || u64_at(block, 0) != POOL_MAGIC {
@@ -135,6 +143,11 @@ pub(crate) fn check_pool(block: &[u8], config: &WalConfig, tag: u64) -> PoolChec
         if read != *class {
             return PoolCheck::Mismatch;
         }
+    }
+    let used = CLASSES_AT + count as usize * CLASS_BYTES;
+    let end = block.len() - TAIL_SUM as usize;
+    if block[used..end].iter().any(|&b| b != 0) {
+        return PoolCheck::Mismatch;
     }
     PoolCheck::Ours
 }

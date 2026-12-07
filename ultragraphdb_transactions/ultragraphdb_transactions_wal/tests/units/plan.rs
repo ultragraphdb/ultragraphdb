@@ -114,6 +114,22 @@ fn sizes_off_a_block_are_refused() {
     );
 }
 
+// C2: a buffer of one block is refused, whatever the block: here the
+// largest power of two a `u32` holds, of which two do not fit one.
+#[test]
+fn a_buffer_of_one_block_is_refused_at_the_largest_block() {
+    let block = 1u32 << 31;
+    let large = limits()
+        .with_block_size(block)
+        .with_aligned_buffer_size(block);
+    let wide = LogClass::new(2, 8192, 2 * u64::from(block));
+    let sizes = WalSizes::new(2 * u64::from(block), 8).with_class(wide);
+    assert_eq!(
+        WalConfig::plan(large, sizes).expect_err("one block a buffer"),
+        ConfigError::Blocks
+    );
+}
+
 #[test]
 fn an_entry_must_fit_a_buffer_and_a_chunk() {
     let none = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(LogClass::new(1, 0, 1 << 20));

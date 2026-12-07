@@ -128,6 +128,12 @@ impl<F: Format> Logs<F> {
             Make::DirSync => Make::DirClose,
             Make::DirClose => {
                 self.dir = None;
+                for b in &mut *self.blocks {
+                    b.valid = [true, true];
+                }
+                for l in &mut *self.logs {
+                    l.area.valid = [true, true];
+                }
                 self.state = SetState::Ready;
                 self.report(Event::Ready);
                 Make::Idle

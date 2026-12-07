@@ -12,11 +12,12 @@
 
 use super::explore::{Bounds, Scenario, Seen, Stepped};
 use super::rig::Rig;
-use super::world::explored_rig;
+use super::world::{explored_rig, BLOCK};
 use longshore_common::io::{Completions, Io};
 use longshore_common::sim::choose::{Chooser, Fault};
 use longshore_common::sim::digest::{Digest, Digester};
-use longshore_file::check::{fail, must};
+use longshore_file::check::{fail, must, Kind};
+use longshore_wal::raw::{part_at, Part};
 use longshore_wal::{Event, Policy, WalError};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
@@ -70,8 +71,12 @@ fn open(rig: &mut Rig) -> Vec<Event> {
 /// ready is one; one not yet reported is refused as none, or is whole.
 fn crash(rig: &mut Rig, made: bool) {
     rig.power_loss();
+    let from = rig.io.submitted();
     let events = open(rig);
     let whole = events == [Event::Ready];
+    if whole {
+        both_copies_read(rig, from);
+    }
     let none = matches!(
         events.as_slice(),
         [Event::Failed(WalError::NotAPool | WalError::File(_))]
@@ -80,6 +85,34 @@ fn crash(rig: &mut Rig, made: bool) {
         fail(format_args!(
             "a pool {} opened as {events:?} (C4)",
             if made { "created" } else { "half made" }
+        ));
+    }
+}
+
+/// The opening from the `from`-th operation on found a whole pool: it
+/// wrote again, in place, copy 0 of every table block and of every
+/// record, and no other copy of them. (A crash between the header's two
+/// writes leaves one copy of it, which the opening heals.) Opening writes
+/// again the copy it took and heals one that did not verify from it
+/// (C7); of two copies with one number, as creating leaves them, copy 0
+/// is taken (C8). So a copy that did not verify, or a record neither of
+/// whose copies did, shows as a write missing or one too many.
+fn both_copies_read(rig: &Rig, from: u64) {
+    let block = u64::from(BLOCK);
+    let mut wrote = Vec::new();
+    for s in rig.io.since(from) {
+        if let (Kind::Write, _, Some(off)) = s.describe() {
+            let part = part_at(&rig.config, off / block);
+            wrote.extend(part.filter(|p| matches!(p, Part::Table(..) | Part::Record(..))));
+        }
+    }
+    let expected: Vec<Part> = (0..rig.config.pool_bytes() / block)
+        .filter_map(|b| part_at(&rig.config, b))
+        .filter(|p| matches!(p, Part::Table(0, _) | Part::Record(0, _)))
+        .collect();
+    if wrote.len() != expected.len() || !expected.iter().all(|p| wrote.contains(p)) {
+        fail(format_args!(
+            "a pool opened whole wrote {wrote:?}, not copy 0 of each of {expected:?} (C4)"
         ));
     }
 }

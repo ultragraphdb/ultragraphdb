@@ -74,9 +74,9 @@ Every change runs against the simulator's disk, which loses power, tears
 and misplaces writes, flips bits and fails operations on purpose. Seeded
 campaigns run tens of thousands of such histories, exhaustive
 explorations (with [stateright](https://github.com/stateright/stateright))
-try every order of events within set bounds, and twenty deliberate bugs
-must each be caught. [`tests/README.md`](tests/README.md) maps every part
-of the contract to its tests, and lists what no test reaches yet.
+try every order of events within set bounds, and twenty-one deliberate
+bugs must each be caught. [`tests/README.md`](tests/README.md) maps every
+part of the contract to its tests, and lists what no test reaches yet.
 
 ## What it is not
 

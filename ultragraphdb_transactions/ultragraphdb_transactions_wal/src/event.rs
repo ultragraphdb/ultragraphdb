@@ -122,9 +122,9 @@ impl<F: Format> Logs<F> {
     /// 4. the `Ready` of an opening, when every log was reported.
     ///
     /// `Poisoned` is the exception among the set's own: the reads and
-    /// what every log had landed, flushed, recorded and repaired by then
-    /// come before it, and after it each log's `Dropped` and a change of
-    /// it that had completed and was not yet taken.
+    /// every log's events but `Dropped` come before it, a completed change
+    /// among them, except that a dropped log's change waits for its
+    /// `Dropped`, and both come after it.
     pub fn next_event(&mut self) -> Option<Event> {
         let poisoned = matches!(self.set_events.front(), Some(Event::Poisoned(_)));
         if !poisoned {

@@ -99,9 +99,7 @@ impl<F: Format> Logs<F> {
                 let (from, off) = self.staged(self.record_stage(slot));
                 let len = g.block as usize;
                 crate::copies::copy_block(io, (from.buf(), off as usize), (out.buf(), 0), len);
-                let bytes = &mut io.buf(out.buf())[..len];
-                crate::disk::put_u32(bytes, 20, other);
-                crate::disk::seal_tail(bytes);
+                crate::disk::recopy(&mut io.buf(out.buf())[..len], other);
                 g.record_at(slot, other)
             };
             match self

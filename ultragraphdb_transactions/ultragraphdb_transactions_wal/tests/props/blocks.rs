@@ -357,6 +357,32 @@ fn a_pool_header_is_its_plans_and_its_formats_alone(tc: TestCase) {
     );
 }
 
+/// A byte no field of a header holds, set and sealed again, makes a block
+/// `pool_put` does not write: a header is written one way. One class's
+/// fields end at byte 64; the checksum takes the last 8.
+#[hegel::test(derandomize = true, database = None::<String>)]
+fn a_pool_header_holds_zeros_where_no_field_is(tc: TestCase) {
+    let Some((ours, block)) = config(&tc) else {
+        return;
+    };
+    let mut header = vec![0u8; block as usize];
+    raw::pool_put(&mut header, &ours, 7);
+    let at = between(&tc, 64, block - 9) as usize;
+    header[at] = u8::try_from(between(&tc, 1, 255)).unwrap_or(1);
+    raw::reseal(&mut header);
+    assert_eq!(raw::pool_check(&header, &ours, 7), Some(false), "byte {at}");
+}
+
+/// The least record is its head and its checksum, 48 bytes, with no
+/// area: what reading takes, writing makes.
+#[test]
+fn a_record_of_no_area_in_the_least_block_reads_back() {
+    let mut block = [0u8; 48];
+    assert!(raw::record_put(&mut block, 3, (1, 1), 5, &[]));
+    assert_eq!(raw::record_get(&block, (1, 1)), Some((3, 5, &[][..])));
+    assert!(!raw::record_put(&mut [0u8; 47], 3, (1, 1), 5, &[]));
+}
+
 #[hegel::test(derandomize = true, database = None::<String>)]
 fn arbitrary_bytes_are_parsed_without_a_panic(tc: TestCase) {
     let bytes = tc.draw(gs::binary().min_size(0).max_size(9000));

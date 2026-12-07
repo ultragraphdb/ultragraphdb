@@ -12,7 +12,7 @@
 //! | `flight` | 5 | 0 | 4 | 69,923 | 41 s |
 //! | `crashes` | 4 | 1 | 2 | 400,929 | 86 s |
 //! | `holds` | 4 | 1 | 1 | 427,638 | 112 s |
-//! | `held` | 3 | 1 | 1 | not yet run | |
+//! | `held` | 4 | 1 | 2 | 140,129 | 26 s |
 //! | `syncs` | 5 | 1 | 1 | 111,593 | 47 s |
 //! | `torn` | 5 | 1 | 1 | 90,893 | 28 s |
 //! | `changes` | 4 | 1 | 3 | 1,005,382 | 183 s |
@@ -24,9 +24,9 @@
 //! | `reopened` | 3 | 0 | 2 | 29,767 | 10 s |
 //!
 //! and a pool's creation (`creating`), with one power loss and two
-//! departures: 23,587 states in a second. The thirteen that run, side by
-//! side, take three minutes; `held` waits for the model (its test says
-//! why).
+//! departures: 23,587 states in a second. The thirteen other than `held`,
+//! side by side, take three minutes; `held` was measured alone, on an
+//! Apple M3 Max.
 //!
 //! A fault is a power loss, a process's exit, a failed sync or a torn
 //! write, as its scenario says; a departure is a completion handed to the

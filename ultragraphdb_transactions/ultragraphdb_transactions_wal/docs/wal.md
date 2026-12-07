@@ -358,7 +358,7 @@ holds no log:
 |---|---|---|
 | `Copies::Two` | Both copies verified; the newer is the record | |
 | `Copies::One` | One copy did not verify. What `record(log)` gives is the other, which may be older than the last record `RecordSet` reported; if that copy was an earlier log's of the slot, the record is empty. The opening writes the lost copy again from the one read, so the next opening reads two | Checks the record against what else it knows, and sets it again if it is behind |
-| `Copies::None` | Neither copy verified: the record is empty, and is reported so at every opening until one is set again | Sets a record again |
+| `Copies::None` | Neither copy verified: the record is empty, and is reported so at every opening until one is set again. The next `set_record` writes both copies, so a copy only misread is not taken later over it | Sets a record again |
 
 A held log refuses appends with `Held`, and stays held across every
 barrier and every restart until its user resolves it: the hold is marked
@@ -444,7 +444,7 @@ openings is beyond that, and is reported, never passed over:
 | Both copies lost of | What an opening says |
 |---|---|
 | The header | The pool is refused: `Failed(NotAPool)`. Its user must not make a new pool in its place and go on as if nothing had been there |
-| A block of the table | `Unreadable` for each slot of the block |
+| A block of the table | `Unreadable` for each slot of the block. The opening's barrier writes the block in both copies |
 | A log's record | The log's report has `record()` as `Copies::None`, at every opening until a record is set again |
 
 ## What it needs of the layer below

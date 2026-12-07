@@ -42,14 +42,14 @@ How tests are named here:
 | Everything a plain test run takes | The five targets below, in debug | `cargo test -p longshore_wal --all-features` | 15.5 s wall with its build; the tests themselves under 4 s |
 | `wal_units` | 174 focused cases on the simulator, turned by hand, with a spy on what the set submits (`units/rig.rs`, `units/probe.rs`); those of `units/flight.rs` keep a completion back from the set while the disk has carried the operation out | `cargo test -p longshore_wal --test wal_units` | 0.13 s |
 | `wal_props` | Twelve tests, eleven Hegel properties and one case: the block codecs, `Plain`'s sum of a body fed in pieces, a log walked on a damaged disk, and the plan | `cargo test -p longshore_wal --test wal_props` | 0.05 s |
-| `wal_model`, in debug | Nine campaigns of 40 seeds and 400 steps each, the coverage run of a log's life, and one test of the explorer's digest; 36 tests are ignored: the thirteen explorations, the twenty deliberate bugs, `measure`, `replay`, and the coverage run itself, which its test starts in a process of its own | `cargo test -p longshore_wal --test wal_model` | 3.2 s; with `WAL_MODEL_SEEDS=400`, the campaigns alone 10.6 s |
+| `wal_model`, in debug | Nine campaigns of 40 seeds and 400 steps each, the coverage run of a log's life, and one test of the explorer's digest; 37 tests are ignored: the thirteen explorations, the twenty-one deliberate bugs, `measure`, `replay`, and the coverage run itself, which its test starts in a process of its own | `cargo test -p longshore_wal --test wal_model` | 3.2 s; with `WAL_MODEL_SEEDS=400`, the campaigns alone 10.6 s |
 | `wal_alloc` | Three runs under the allocation guard: a log's life, a close and an opening, a power loss (`nothing_is_allocated_after_build`); a held log found and repaired (`nothing_is_allocated_by_a_hold_and_its_repair`); an opening that fails, refusals (`BadPath` among them), events left over many turns, a failed sync and the poisoning, and a poisoned set's read and close (`nothing_is_allocated_by_failures_refusals_and_a_poisoned_set`) | `cargo test -p longshore_wal --test wal_alloc` | 0.01 s |
 | `wal_contract` | `check::run_all` on the simulator and on the portable backend with real files | `cargo test -p longshore_wal --test wal_contract` | 0.2 s |
 | The explorations | Fourteen scenarios, every decision answered in every way within bounds; release, `--cfg longshore_explore` | `scripts/test-explore.sh` (every crate's), or the log's alone: `RUSTFLAGS="--cfg longshore_explore" cargo test -p longshore_wal --release --target-dir target/explore --test wal_model -- --nocapture explored:: creating::` | Measured here: *creating* 1.0 s, *reopened* 9.2 s, *stale* 12.4 s; the build and these three, 1 min 9 s. The others were not run; `model/explored/tests.rs` records 11 s to 135 s each, and two and a quarter minutes for the thirteen side by side |
-| The deliberate bugs | Twenty builds, one a bug, each of which one exploration must find | `scripts/test-explore.sh --mutants` (`--part mutants` for them alone, `--shard K/N` for a share) | Not run here |
+| The deliberate bugs | Twenty-one builds, one a bug, each of which one exploration must find | `scripts/test-explore.sh --mutants` (`--part mutants` for them alone, `--shard K/N` for a share) | Not run here |
 | The fuzz targets | `wal_blocks`, `wal_open` | `scripts/fuzz.sh wal_blocks wal_open` (60 s each by default; needs nightly and cargo-fuzz) | Not run here |
 | On a real kernel | `check::run_all` on `io_uring`, and with `--posix` on `epoll` | `wal_uring [--dir P] [--posix]`, a binary of `longshore-bench`, Linux only; `scripts/test-linux.sh` builds it and `scripts/linux-checks.sh` runs it, `--posix`, beside the other crates' contract suites | Not run here |
-| The bench | `wal_bench`: a measurement, it checks nothing | See `docs/wal.md` and `bench/results/wal-first-measurements.md` | Not run here |
+| The bench | `wal_bench`: a measurement, it checks nothing | See `docs/wal.md`, `bench/results/wal-compared.md` and `bench/results/wal-batch-size.md` | Not run here |
 
 In a release build the explorations are not ignored, so `cargo test
 --release -p longshore_wal --test wal_model` runs them too, without
@@ -444,8 +444,13 @@ the gaps seem to matter; that order is a judgement.
    log under durable writes; `wal_alloc` opens with it once and asserts
    nothing of it. Alone with a table block read from one copy, or a chunk
    named twice, has none.
-3. **A write done short.** The contract's row is not reached: the
-   campaign's `ShortWrite` never comes to the set as one.
+3. **A write done short.** The contract's row is not reached: the file
+   layer finishes a transfer the disk cut short before it reports it, so
+   the campaign's `ShortWrite` never comes to the set as one. That holds
+   for creating too: `create::a_write_of_creating_cut_short_is_finished_whole`
+   shows the layer finishing each write of a creation, not the set
+   failing it, and creating's `Short` branch (`made_whole` in
+   `src/make.rs`) runs in no test.
 4. **Failures of the set's other writes.** A record write, a repair's
    write, a write while opening, a write or sync while creating, a
    directory sync, a failing close: none is made to fail. (The record
@@ -463,9 +468,11 @@ the gaps seem to matter; that order is a judgement.
    event waits to be taken: `flight::a_change_waits_for_the_last_ones_event_to_be_taken`).
    Calls during Making and Opening.
 8. **Read errors that last, on the set's own blocks.** A copy of the
-   header, of a table block or of a record that fails every read is in
-   no test; `copies::*` damage the copies' bytes, and the review's tests
-   fail one read once.
+   header that fails every read is in no test, nor a table block or a
+   record that does so at more than one opening; `copies::*` damage the
+   copies' bytes, the review's tests fail one read once, and
+   `review::unread` fails every read of both copies of a record, or of a
+   table block, at one opening.
 9. **Silent faults with anything else.** Not with a power loss, an exit
    or a failed sync in the same run; not on a record's or a repair's
    write; not within a block; not in an exploration. Misdirected reads
@@ -593,18 +600,15 @@ Nothing here was changed.
   none.
 - The model test's own heading (`model/main.rs`) names W1 to W4, W7, W8
   and W10 to W12; the explorations' property string names W1 to W12.
-- C8 says `set_record` writes copy 0 "when only copy 1 verifies or
-  neither does". With neither verifying the set writes copy 1: the
-  opening leaves the log's `Area` at its default, copy 0, and the write
-  goes to the copy after it (`src/area.rs`, `1 - l.area.copy`). Either
-  copy keeps W5 and W11, so `copies::a_record_lost_in_both_copies_is_reported_until_one_is_set`
-  asserts one write to one of the two copies; asserting copy 0 fails it,
-  the write landing on block 70 (copy 1 of slot 0) in place of block 2.
-  The code was not changed.
-- W11's "at every opening until its user sets a record again" leaves out
-  what comes after: the set writes one copy, so the next opening reads
-  the record from one copy (`Copies::One`) and writes the other again,
-  and the one after reads two. The same test holds that order.
+- C8 said `set_record` writes copy 0 "when only copy 1 verifies or
+  neither does", and the set wrote copy 1 with neither verifying. A
+  review then found that one copy is not enough: a copy that only failed
+  to be read may hold a higher number, and a later opening took it over
+  the record `RecordSet` had reported. C8 now has both copies written
+  when neither verified at the last opening, copy 0 and then copy 1, and
+  C7 the same for a table block healed by opening's barrier;
+  `review::unread` reproduces both, and `copies::a_record_lost_in_both_copies_is_reported_until_one_is_set`
+  asserts the two writes and both copies verifying at the next opening.
 
 **Tests whose name promised more than their body checked**
 

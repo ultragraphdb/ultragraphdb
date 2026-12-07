@@ -30,6 +30,10 @@ fn r2_one_failed_read_of_a_table_copy_holds_the_logs() {
     let events = rig.open(Policy::Report);
     let s = rig.io.at(n + 3).map(|s| s.describe());
     eprintln!("R2 faulted op: {s:?}");
+    // The fault fell on the read of table copy 0, block 1.
+    let faulted = s.map(|(kind, _, off)| (kind, off));
+    assert_eq!(faulted, Some((Kind::Read, Some(u64::from(BLOCK)))));
+    assert_eq!(rig.io.inner_mut().disk_fault_counters().placed_fail(), 1);
     let (_, report) = opened(&events, 0);
     eprintln!("R2: {report:?}");
     assert!(

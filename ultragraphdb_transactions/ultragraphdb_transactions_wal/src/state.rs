@@ -167,7 +167,8 @@ pub(crate) struct Area {
     pub(crate) landed: bool,
     /// The barrier whose sync covers the write.
     pub(crate) riding: Option<u64>,
-    /// At opening: which copies verified.
+    /// Which copies verify: as opening read them, both once the set wrote
+    /// them.
     pub(crate) valid: [bool; 2],
 }
 

@@ -158,7 +158,7 @@ pub fn explored_rig(chooser: Chooser, wide: bool) -> Rig {
     let (limits, config) = must(WalConfig::plan(limits(), sizes(wide)), "the plan");
     let mut sim = SimIo::with_chooser(limits, 1, Faults::NONE, chooser);
     sim.setup_disk(disk);
-    let io = Spy::new(sim, 16);
+    let io = Spy::new(sim, 64);
     let mut x = Extents::new(limits.aligned(0), limits.aligned_buffers());
     let logs = must(Logs::new(config, &limits, &mut x), "the set");
     Rig {

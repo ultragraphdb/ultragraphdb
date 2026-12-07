@@ -96,7 +96,7 @@ impl WalConfig {
         if sizes.durable_writes && cfg!(target_os = "macos") && !cfg!(feature = "sim") {
             return Err(ConfigError::DurableWrites);
         }
-        if aligned < 2 * block {
+        if aligned / block < 2 {
             return Err(ConfigError::Blocks);
         }
         // A log's entry in the table lies in one block.

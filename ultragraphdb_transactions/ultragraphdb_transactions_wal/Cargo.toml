@@ -8,8 +8,7 @@ license.workspace = true
 repository = "https://github.com/carverauto/longshore"
 readme = "README.md"
 autotests = false
-# Not published, and not re-exported by `longshore`, until its explorations
-# pass and it has been measured on a real drive (`add-wal`).
+# Not published, and not re-exported by `longshore`, for now.
 publish = false
 
 [features]

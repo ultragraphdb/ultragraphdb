@@ -176,15 +176,12 @@ fn a_record_lost_in_both_copies_is_reported_until_one_is_set() {
         "set",
     );
     assert_eq!(rig.settle(), vec![Event::RecordSet { log: found }]);
-    // One copy is written. C8 says copy 0, with neither verifying; the
-    // set writes copy 1 (tests/README.md, section 6). Either way the
-    // other is still damaged, so the next opening reads the record from
-    // one copy, and writes the other again from it. Both verify at the
-    // opening after.
+    // Neither copy was read, so both are written (C8), copy 0 first:
+    // both verify at the next opening and at the one after.
     let places = [0, 1].map(|copy| place_of(&rig, Part::Record(copy, found.slot())));
     let wrote = written(&rig, from, Kind::Write);
-    assert!(wrote.len() == 1 && places.contains(&wrote[0]), "{wrote:?}");
-    for copies in [Copies::One, Copies::Two] {
+    assert_eq!(wrote, places.to_vec());
+    for copies in [Copies::Two, Copies::Two] {
         let next = rig.reopen(Policy::Report);
         let (now, report) = opened(&next, 0);
         assert_eq!(report.record(), copies, "{report:?}");

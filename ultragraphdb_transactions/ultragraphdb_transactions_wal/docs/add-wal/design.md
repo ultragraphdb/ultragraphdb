@@ -521,7 +521,10 @@ before the report is made: the blocks of every entry taken above `F`,
 from the buffer in which they verified, and the copy that was read of
 every table block and of every record, each in place with the bytes
 that were read, followed by one sync. A table block of which a copy did
-not verify is then written by opening's barrier, over that copy. A
+not verify is then written by opening's barrier, over that copy; one of
+which neither copy verified, in both, one after the other before its
+sync, since a copy only misread may still verify later with a higher
+number than the barrier's. A
 write that puts the same bytes where they are changes nothing if it is
 lost or torn. Then one barrier marks the holds and, under
 `Policy::Alone`, makes its truncations (C13). Only then is each log
@@ -566,10 +569,13 @@ whichever durability mode wrote it.
   state that needs more is an entry or a file of its user's) and a
   CRC-64/NVME. `set_record`
   writes the copy that does not hold the higher number, whatever log
-  wrote it (copy 1 when the numbers are equal or neither verifies, copy 0
-  when only copy 1 verifies), numbered one higher than the highest
-  that verifies, or 1, and its operation completes only once a barrier
-  has covered it (C6). Reading takes the copy that verifies with the higher number and
+  wrote it (copy 1 when the numbers are equal, copy 0 when only copy 1
+  verifies), numbered one higher than the highest that verifies, or 1,
+  and its operation completes only once a barrier has covered it (C6).
+  When neither copy verified at the last opening it writes both, copy 0
+  and then copy 1, before the barrier: a copy only misread may still
+  verify later, with any number, and must not be taken over the record
+  `RecordSet` reported. Reading takes the copy that verifies with the higher number and
   the log's `born`; a record of another `born` is an earlier log's, and
   the area is empty. One `set_record` is in flight for a log at a time;
   another is refused with `Busy`.

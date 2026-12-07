@@ -100,8 +100,8 @@ pub(crate) struct TableBlock {
     pub(crate) staged: bool,
     /// Its write was submitted by the barrier in flight.
     pub(crate) sent: bool,
-    /// At opening: which copies verified, and the barrier number of the
-    /// one taken.
+    /// Which copies verify: as opening read them, both once the set wrote
+    /// them; and the barrier number of the one opening took.
     pub(crate) valid: [bool; 2],
     pub(crate) number: u64,
     /// A copy did not verify at opening: the next barrier writes the
