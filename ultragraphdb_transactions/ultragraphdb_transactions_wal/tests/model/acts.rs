@@ -359,12 +359,15 @@ impl Run {
             Pre::Flip(at) => {
                 // The flip's opening holds every slot to what a flipped
                 // bit leaves, an entry damaged before it among that; the
-                // openings after it hold a log to its hold.
-                if let Some(explored) = self.explored.as_mut() {
-                    explored.damaged = None;
+                // openings after it hold a log to its hold. The logs it
+                // may hold: those of the byte's table block or entry, and
+                // the one with the entry damaged.
+                let mut holdable = self.holdable_at(at);
+                if let Some((s, _)) = self.explored.as_mut().and_then(|e| e.damaged.take()) {
+                    holdable |= 1 << s;
                 }
                 self.close_for_flip();
-                self.flip_closed(at, 3);
+                self.flip_closed(at, 3, holdable);
             }
             Pre::Restart => {
                 self.settle();

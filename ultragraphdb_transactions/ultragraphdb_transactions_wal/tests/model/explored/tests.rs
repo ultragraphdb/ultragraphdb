@@ -9,22 +9,24 @@
 //!
 //! | Exploration | Operations | Faults | Departures | States | Time |
 //! |---|---|---|---|---|---|
-//! | `flight` | 5 | 0 | 4 | 69,923 | 44 s |
-//! | `crashes` | 4 | 1 | 1 | 273,637 | 63 s |
-//! | `holds` | 4 | 1 | 1 | 432,584 | 114 s |
-//! | `syncs` | 5 | 1 | 1 | 111,593 | 49 s |
-//! | `torn` | 5 | 1 | 1 | 91,779 | 31 s |
-//! | `changes` | 4 | 0 | 3 | 56,603 | 20 s |
-//! | `quota` | 5 | 1 | 1 | 154,229 | 47 s |
-//! | `bits` | 4 | one bit | 0 | 422,635 | 135 s |
-//! | `stale` | 3 | one bit | 0 | 37,451 | 14 s |
-//! | `repair` | 4 | 1 and a bit | 2 | 120,583 | 46 s |
-//! | `three` | 3 | 1 | 3 | 358,088 | 59 s |
-//! | `reopened` | 3 | 0 | 2 | 29,767 | 11 s |
+//! | `flight` | 5 | 0 | 4 | 69,923 | 41 s |
+//! | `crashes` | 4 | 1 | 2 | 400,929 | 86 s |
+//! | `holds` | 4 | 1 | 1 | 427,638 | 112 s |
+//! | `held` | 3 | 1 | 1 | not yet run | |
+//! | `syncs` | 5 | 1 | 1 | 111,593 | 47 s |
+//! | `torn` | 5 | 1 | 1 | 90,893 | 28 s |
+//! | `changes` | 4 | 1 | 3 | 1,005,382 | 183 s |
+//! | `quota` | 5 | 1 | 1 | 153,093 | 44 s |
+//! | `bits` | 4 | one bit | 0 | 422,409 | 133 s |
+//! | `stale` | 3 | one bit | 0 | 37,445 | 13 s |
+//! | `repair` | 4 | 1 and a bit | 2 | 120,575 | 43 s |
+//! | `three` | 3 | 1 | 3 | 355,593 | 56 s |
+//! | `reopened` | 3 | 0 | 2 | 29,767 | 10 s |
 //!
 //! and a pool's creation (`creating`), with one power loss and two
-//! departures: 23,587 states in a second. The thirteen side by side take
-//! two and a quarter minutes.
+//! departures: 23,587 states in a second. The thirteen that run, side by
+//! side, take three minutes; `held` waits for the model (its test says
+//! why).
 //!
 //! A fault is a power loss, a process's exit, a failed sync or a torn
 //! write, as its scenario says; a departure is a completion handed to the
@@ -101,12 +103,12 @@ fn a_hold_is_found_again_until_its_user_ends_it() {
 /// C11, W12), which this exploration reaches at once. A crash after a
 /// held log's repair wrote its entry and before `Repaired`: the opening
 /// walks over that entry and finds the log through it, beyond the one
-/// history the model keeps of a held log (`held:0,0,0,1,1` at 1 op and 0
-/// departures; `checks.rs`, `history`). A truncation of a held log that a
-/// failed sync dropped, whose table write landed: the restart finds the
-/// log truncated and no longer held, which `hold_allowed` takes for a
-/// hold lost (`held:0,1,0,0,0,0,1`, the same bounds). Each list replays
-/// with `replay` once `KEPT` gives `held` those bounds.
+/// history the model keeps of a held log (`replay` with
+/// `WAL_EXPLORE=held:0,0,0,0,1,1`; `checks.rs`, `history`). A truncation
+/// of a held log that a failed sync dropped, whose table write landed:
+/// the restart finds the log truncated and no longer held, which
+/// `hold_allowed` takes for a hold lost (`held:0,1,0,0,0,0,1` with `KEPT`
+/// giving `held` 1 op and 0 departures, once the first is taken).
 #[test]
 #[ignore = "the model does not yet take a held log's repair, or its truncation, found by a crash"]
 fn a_hold_made_before_a_crash_is_found_again_until_its_user_ends_it() {
