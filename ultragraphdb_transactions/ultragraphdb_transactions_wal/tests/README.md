@@ -1,0 +1,670 @@
+# The tests of `longshore_wal`, against its contract
+
+This file maps the contract of the write-ahead log
+(`openspec/changes/add-wal/design.md`: C1 to C13, the invariants W1 to
+W12, the state tables, the table of `Files` outcomes, the bounds) to the
+tests that hold each part of it, and lists what no test reaches. It was
+made at commit `e4a37b7c` of branch `add-wal` by reading every test named
+here; *How this list was made* says what was read and what was run. It
+claims no completeness: a row marked "no test" is one for which no test
+was found, and a row with a test is held only as far as that test's body
+goes.
+
+## Contents
+
+1. [How to run](#1-how-to-run)
+2. [The invariants W1 to W12](#2-the-invariants-w1-to-w12)
+3. [The contract's tables, row by row](#3-the-contracts-tables-row-by-row)
+4. [Disk and process faults](#4-disk-and-process-faults)
+5. [What no test reaches](#5-what-no-test-reaches)
+6. [Disagreements found](#6-disagreements-found)
+7. [How this list was made](#7-how-this-list-was-made)
+
+How tests are named here:
+
+- `change::a_failed_sync_poisons_every_log`: a test of `wal_units`, by its
+  file under `units/` and its name.
+- `campaigns::power_losses`: a seeded campaign of `wal_model`.
+- *crashes*: an exploration of `wal_model`, by its short name (table in
+  section 1).
+- `wal_flushed_past_durable`: a deliberate bug, by its `--cfg
+  longshore_mutant` name (table in section 1).
+- `check::refusals`: a part of the self-check shipped in `src/check.rs`,
+  which `wal_contract` runs on the simulator and on the portable backend.
+- `props blocks::…`, `props plan::…`: a property test of `wal_props`.
+- `wal_blocks`, `wal_open`: the fuzz targets in `fuzz/fuzz_targets/`.
+
+## 1. How to run
+
+| Target | What it is | Command | Time |
+|---|---|---|---|
+| Everything a plain test run takes | The five targets below, in debug | `cargo test -p longshore_wal --all-features` | 15.5 s wall with its build; the tests themselves under 4 s |
+| `wal_units` | 100 focused cases on the simulator, turned by hand, with a spy on what the set submits (`units/rig.rs`, `units/probe.rs`) | `cargo test -p longshore_wal --test wal_units` | 0.13 s |
+| `wal_props` | Nine Hegel properties and one case: the block codecs and the plan | `cargo test -p longshore_wal --test wal_props` | 0.05 s |
+| `wal_model`, in debug | Nine campaigns of 40 seeds and 400 steps each, the coverage run of a log's life, and one test of the explorer's digest; 36 tests are ignored: the thirteen explorations, the twenty deliberate bugs, `measure`, `replay`, and the coverage run itself, which its test starts in a process of its own | `cargo test -p longshore_wal --test wal_model` | 3.2 s; with `WAL_MODEL_SEEDS=400`, the campaigns alone 10.6 s |
+| `wal_alloc` | Two runs under the allocation guard | `cargo test -p longshore_wal --test wal_alloc` | 0.01 s |
+| `wal_contract` | `check::run_all` on the simulator and on the portable backend with real files | `cargo test -p longshore_wal --test wal_contract` | 0.2 s |
+| The explorations | Thirteen scenarios, every decision answered in every way within bounds; release, `--cfg longshore_explore` | `scripts/test-explore.sh` (every crate's), or the log's alone: `RUSTFLAGS="--cfg longshore_explore" cargo test -p longshore_wal --release --target-dir target/explore --test wal_model -- --nocapture explored:: creating::` | Measured here: *creating* 1.0 s, *reopened* 9.2 s, *stale* 12.4 s; the build and these three, 1 min 9 s. The others were not run; `model/explored/tests.rs` records 11 s to 135 s each, and two and a quarter minutes for the thirteen side by side |
+| The deliberate bugs | Twenty builds, one a bug, each of which one exploration must find | `scripts/test-explore.sh --mutants` (`--part mutants` for them alone, `--shard K/N` for a share) | Not run here |
+| The fuzz targets | `wal_blocks`, `wal_open` | `scripts/fuzz.sh wal_blocks wal_open` (60 s each by default; needs nightly and cargo-fuzz) | Not run here |
+| On a real kernel | `check::run_all` on `io_uring`, and with `--posix` on `epoll` | `wal_uring [--dir P] [--posix]`, a binary of `longshore-bench`, Linux only | Not run here; see section 6: no script runs it |
+| The bench | `wal_bench`: a measurement, it checks nothing | See `docs/wal.md` and `bench/results/wal-first-measurements.md` | Not run here |
+
+In a release build the explorations are not ignored, so `cargo test
+--release -p longshore_wal --test wal_model` runs them too, without
+`--cfg longshore_explore`.
+
+### Replay handles
+
+Taken from the code; each was read, and those marked *tried* were run.
+
+| Handle | Where | What it does |
+|---|---|---|
+| `WAL_MODEL=<Campaign>:<seed>` | `model/campaigns.rs` | One seed of one campaign, 400 steps. The names are those of `world::Campaign`: `Clean`, `Power`, `Syncs`, `Bits`, `Silent`, `Errors`, `Exits`, `Opening`, `Sectors`. A failing run prints its handle, for instance `WAL_MODEL=Power:17`. Run it with the campaign's test alone: `WAL_MODEL=Power:17 cargo test -p longshore_wal --test wal_model campaigns::power_losses -- --exact --nocapture`. *Tried*, with two cautions. While the variable is set, every other campaign returns at once and passes, and so does every campaign if the name matches none (`WAL_MODEL=power:17` passed nine tests in 0.00 s). And the whole binary then fails in `cover::the_campaigns_take_every_row_of_a_logs_life`, whose campaigns ran nothing |
+| `WAL_MODEL_SEEDS=<n>` | `model/campaigns.rs` | Seeds 1 to `n` for every campaign, in place of 40. *Tried* with 400: all pass |
+| `WAL_MODEL_TRACE` (any value) | `model/bits.rs`, `model/faults.rs` | With `--nocapture`, a campaign prints each flipped bit and what the opening reported, each silent fault it places and where a misplaced write landed, each reported error and the kind of operation it fell on, and where an opening was cut off. It does not print every step. *Tried* |
+| `WAL_EXPLORE=<exploration>:<answers>` | `model/explored/tests.rs`, test `replay` | Replays one list of answers as an ordinary run that prints every step: `WAL_EXPLORE=flight:0,2,1 cargo test -p longshore_wal --release --test wal_model replay -- --ignored --nocapture`. The exploration is one of `flight`, `crashes`, `holds`, `syncs`, `torn`, `changes`, `quota`, `bits`, `stale`, `repair`, `three`, `reopened`, always within the bounds kept for CI. The steps print only in a build without `--cfg longshore_explore` (`Run::note`). Not tried; see section 6 for two limits |
+| `WAL_MEASURE="<scenario> <ops> <orders>"` | `model/explored/tests.rs`, test `measure` | Explores one scenario within other bounds and prints the report: `WAL_MEASURE="crashes 4 1" cargo test -p longshore_wal --release --test wal_model measure -- --ignored --nocapture`. Not tried |
+| `LONGSHORE_REDRAW=1` | `longshore_statechart`'s `check_drawing`, used by `life::a_logs_life_is_drawn_as_its_file_has_it` | Writes the drawing of a log's life, `model/log.txt`, again from the machine in `src/life.rs`, in place of comparing them. Not tried |
+
+`WAL_COVER_RUN` is set by the coverage test for the process it starts; it
+is no handle.
+
+### The explorations
+
+Each run ends with the pool closed, opened and held to the model, the
+power lost, and the pool opened again as it was. "Kept" is operations,
+faults, departures from the first order of completions.
+
+| Short name | Test in `model/explored/tests.rs` | The run | Kept | Cases it must reach |
+|---|---|---|---|---|
+| *flight* | `appends_and_truncations_in_flight_in_any_order_keep_the_contract` | One log: append, truncate, completions in any order | 5, 0, 4 | A change waited for writes; an append refused during a change |
+| *crashes* | `a_power_loss_or_an_exit_at_any_step_keeps_what_was_flushed` | One log: append, truncate, trim; the power lost or the process ended once, before any step | 4, 1, 1 | Power lost; process ended; a log found held |
+| *holds* | `a_hold_is_found_again_until_its_user_ends_it` | One log: append, truncate, repair, remove, add; the power lost once; a hold left to the run | 4, 1, 1 | Power lost; held; a repair reported |
+| *syncs* | `a_failed_sync_poisons_the_set_and_nothing_it_left_is_reported_unless_durable` | One log: append, truncate; one sync fails | 5, 1, 1 | Poisoned |
+| *torn* | `a_torn_write_poisons_the_set_and_a_write_torn_by_a_power_loss_is_not_taken` | One log of two-block entries: append, truncate; one write torn and reported, or the power lost once | 5, 1, 1 | Power lost; poisoned |
+| *changes* | `a_log_removed_added_reset_and_given_a_record_keeps_the_contract` | One slot: add, remove, record, reset, append; no fault | 4, 0, 3 | None named |
+| *quota* | `a_dropped_chunk_is_taken_only_once_its_barrier_has_completed` | Every chunk owned; the first log trimmed and appended to; the power lost once | 5, 1, 1 | Power lost; a log full |
+| *bits* | `a_flipped_bit_anywhere_holds_a_log_or_leaves_it_whole` | Three logs, the pool closed, one bit flipped: byte 9 of a copy of the header, of a table block or of a record, or the `op` field of an entry; then truncate, remove, add, append on two logs; holds left to the run | 4, one bit, 0 | A bit flipped; held |
+| *stale* | `a_log_found_through_an_older_table_block_leaves_another_logs_chunk_alone` | A chunk one log trimmed away and another took; one bit flipped in a copy of a table block; repair, truncate, remove, append | 3, one bit, 0 | A bit flipped; held |
+| *repair* | `a_repair_of_an_open_log_is_durable_when_it_is_reported` | One open log with one entry damaged on the medium: append, repair; one sync fails | 4, 1, 2 | Poisoned; a repair reported |
+| *three* | `three_logs_in_two_table_blocks_each_keep_their_own_across_a_power_loss` | Three logs appended to side by side; the power lost once | 3, 1, 3 | Power lost |
+| *reopened* | `logs_found_by_an_opening_append_trim_read_and_reopen` | Two logs found by an opening: append, trim, read, close and open; no fault | 3, 0, 2 | None named |
+| *creating* | `creating::tests::a_crash_while_a_pool_is_created_leaves_no_pool_or_a_whole_one` | A pool's creation, its writes in any order; the power lost once | 1 fault, 2 | Power lost while creating; created, and the power lost after |
+
+The explored pool (`model/world.rs`) has three log slots of two classes
+of the same sizes, six chunks of two blocks, blocks of 4,096 bytes on a
+disk whose sector is the block, two reads and four entry writes planned.
+A reopening and its checks are not explored: they run as one outcome,
+with a seeded chooser of their own (`model/drive.rs`).
+
+### The deliberate bugs
+
+Each test passes when its exploration breaks the contract and the list of
+answers breaks it again on replay. It asserts that some check of the
+model failed and said something, not which check. So a bug below shows
+that the model's checks, as a whole, are live in that scenario.
+
+| `longshore_mutant` | The bug | Found by | Test (`explored::bugs::`, or as given) |
+|---|---|---|---|
+| `wal_flushed_past_durable` | `flushed` raised to what landed since the barrier took its target | *crashes* (2 ops, 1 departure) | `flushed_raised_past_an_entry_not_durable_is_found` |
+| `wal_table_flushed_unsynced` | A table entry written with `flushed` at its target before any sync | *syncs* (3, 1) | `a_table_entry_with_a_flushed_no_barrier_made_durable_is_found` |
+| `wal_sync_before_tables` | The barrier's sync submitted before its table writes completed | *crashes* (2, 1) | `a_sync_before_its_table_writes_completed_is_found` |
+| `wal_barrier_raises_truncated` | A barrier raises `flushed` of a log truncated under it | *flight* (3, 3) | `a_barrier_raising_flushed_of_a_log_truncated_under_it_is_found` |
+| `wal_walk_past_target` | A restart's walk goes on beyond the target | *flight* (3, 3) | `a_restart_reading_beyond_the_target_is_found` |
+| `wal_tail_without_target` | Entries above `flushed` taken without arriving at the target's `sum` | *crashes* (2, 1) | `a_tail_taken_without_arriving_at_the_target_is_found` |
+| `wal_missing_not_held` | A log with ops missing below `flushed` opens, held by nothing | *bits* (2) | `a_log_with_ops_missing_opened_without_being_held_is_found` |
+| `wal_held_entry_rewritten` | A held log's entry written with its target changed | *holds* (2, 1) | `a_held_logs_entry_changed_in_more_than_its_mark_is_found` |
+| `wal_repair_before_mark` | An open log's repair written before its mark is durable | *repair* (2, 1) | `a_repair_of_an_open_log_before_its_mark_is_durable_is_found` |
+| `wal_open_reports_unsynced` | An opening reports before it has written again and synced | *crashes* (2, 1) | `an_opening_that_reports_before_it_has_synced_is_found` |
+| `wal_truncate_in_flight` | A truncation takes effect with a write of the log in flight | *flight* (3, 3) | `a_truncation_with_a_write_in_flight_is_found` |
+| `wal_append_before_truncated` | Appends taken again before a truncation's barrier completed | *flight* (3, 3) | `appends_before_a_truncations_barrier_completed_are_found` |
+| `wal_dropped_chunk_free` | A dropped chunk free, and out of the quota, at once | *quota* (2, 1) | `a_dropped_chunk_taken_before_its_barrier_completed_is_found` |
+| `wal_copy_by_lower_number` | The copy of a table block, and of a record, chosen by the lower number | *flight* (3, 3), which sets no record | `a_table_block_chosen_by_the_lower_number_is_found` |
+| `wal_record_of_another_log` | A record of another `born` taken for a log's own | *changes* (3, 2) | `a_record_of_another_log_taken_for_a_logs_own_is_found` |
+| `wal_hold_lost_on_rewrite` | A held log's entry written without its mark | *bits* (2) | `a_hold_lost_when_a_barrier_writes_its_block_is_found` |
+| `wal_held_takes_others_chunk` | A held log's chain not cut before a chunk another log owns | *stale* (2) | `a_held_log_repairing_into_another_logs_chunk_is_found` |
+| `wal_remove_before_record` | A removal does not wait for a write of the log's record | *changes* (3, 2) | `a_removal_that_does_not_wait_for_a_record_write_is_found` |
+| `wal_header_before_table` | The header written before the table and the records are synced | *creating* (2 departures) | `creating::tests::the_header_written_before_the_table_is_durable_is_found` |
+| `wal_append_into_others_chunk` | The chunks a log is found with not taken for it at opening | *reopened* (3, 1) | `an_append_into_a_chunk_another_log_owns_is_found` |
+
+No bug is found by *torn* or *three*. No campaign runs under a bug.
+
+### What a campaign is
+
+`campaigns::*` (`model/campaigns.rs`, `faults.rs`, `checks.rs`,
+`invariants.rs`, `bits.rs`): two logs of one class in a pool of four
+chunks of eight blocks, entries of 64 bytes to two blocks, a disk whose
+sector is the pool's block (an eighth of it in `Sectors`). A step is one
+of: add, append, truncate, trim, reset, remove, a turn, a settle, or the
+campaign's own event, each drawn from the seed. No campaign sets a
+record, asks a read outside the checks of a reopening, repairs, or opens
+with `Policy::Alone`. A hold a reopening finds is resolved at once, by a
+truncation at its prefix.
+
+| Campaign (`WAL_MODEL` name) | Its own event, one step in forty |
+|---|---|
+| `clean` (`Clean`) | Close and open: no log may be held, nothing missing, both copies of everything read |
+| `power_losses` (`Power`) | The power lost and the pool opened; one time in three lost again, and the pool must open the same |
+| `failed_syncs` (`Syncs`) | As `Power`, and syncs made to fail 300,000 times in a million from some step until the next reopening |
+| `flipped_bits` (`Bits`) | The pool closed, one bit of it flipped, anywhere, and opened |
+| `silent_faults` (`Silent`) | The next append's write lost, torn or misplaced and reported done; and, as often, the pool closed and opened and judged |
+| `reported_errors` (`Errors`) | One of the next four operations after an append failed as the disk reports it: before or after it took effect, cut short, torn or lost; and power losses |
+| `process_exits` (`Exits`) | The process ended with its writes kept, and the pool opened |
+| `crashes_while_opening` (`Opening`) | The power lost, the pool opened for up to 23 turns, then the power lost again or the process ended, and the pool opened |
+| `blocks_torn_within_themselves` (`Sectors`) | As `Power`, on a disk of 512-byte sectors |
+
+A campaign asserts what must hold of whatever happens; it does not
+require that any case happens. `cover::the_campaigns_take_every_row_of_a_logs_life`
+requires of four of them (`Clean`, `Power`, `Syncs`, `Bits`) that a log
+is added, removed, cut and found again, and of `Power` and `Bits` that a
+log is found held. A run of `Silent` or `Errors` ends early, unjudged,
+when its fault waits for an operation the run cannot name (`silently`,
+`erring` in `model/faults.rs`); how many of the seeds end so is not
+counted.
+
+## 2. The invariants W1 to W12
+
+"The model" is `wal_model`'s: every campaign and every exploration
+applies it. `model/main.rs` names W1 to W4, W7, W8 and W10 to W12 as its
+own; W5, W6 and W9 are held elsewhere or only by their effects.
+
+| | Held by | What about it no test reaches |
+|---|---|---|
+| **W1** ops without gaps, each parent its predecessor's `sum` | The model: an accepted append returns the op after the last (`ops.rs`, `append_spans`), and after every step the log's beginning and end are those of a history (`invariants.rs`). Units: `log::entries_are_appended_in_a_chain_and_flushed_by_one_barrier`, `log::a_sealed_entry_is_taken_only_in_the_chain`, `format::the_sum_is_the_next_entrys_parent`, `change::a_reset_log_is_empty_and_continues_after_the_op_given` (the parent of the first entry after a reset), `walk::a_voided_entry_is_not_taken_for_the_one_a_lost_write_left_out`, `walk::the_entries_at_the_tables_two_ends_are_taken_only_with_its_sum_and_place`. `wal_open` checks the op of every entry of a reported prefix. Bugs: `wal_walk_past_target`, `wal_tail_without_target` | No test reads a log back and compares each entry's parent with its predecessor's `sum` itself: the model compares sizes and bodies, and leaves the chain to the set's own walk. No test uses a `Format` other than `Plain` |
+| **W2** `flushed` rises by a barrier, falls by a truncation; never above an entry not durable | The model: `flushed` after every step is the one reported, and never above the end (`invariants.rs`); a `Flushed` for an op no history holds fails (`model.rs`); at every reopening the prefix is at least what was reported flushed (`checks.rs`, `history`). Units: `log::entries_are_appended_in_a_chain_and_flushed_by_one_barrier`, `log::one_sync_covers_every_log`, `change::a_barrier_raises_nothing_for_a_log_truncated_under_it`, `change::a_truncation_waits_for_the_logs_writes_in_flight`, `events::nothing_is_reported_of_an_op_a_truncation_took_away`, `repair::a_held_log_truncated_above_its_tables_flushed_is_flushed_to_its_end`, `review::r8_a_resolved_hold_with_a_prefix_above_flushed`. Explorations: all; *crashes*, *syncs*, *three* for durability. Bugs: `wal_flushed_past_durable`, `wal_table_flushed_unsynced`, `wal_sync_before_tables`, `wal_barrier_raises_truncated` | "Durable by the simulated disk's account" is not asked of the disk at the moment of a `Flushed`; it is judged at the next crash, so a `flushed` raised too early is seen only where a crash follows. With durable writes: one unit test, no campaign, no exploration. The lowering `Policy::Alone` makes: one unit test |
+| **W3** after a power loss or an exit, every op reported flushed is in the prefix, or the log is held or its slot unreadable | The model, at every reopening (`checks.rs`): the log is one of the histories a crash may leave, with a prefix at least its `flushed`. Campaigns: all nine. Explorations: *crashes*, *holds*, *torn*, *quota*, *three*, and the end of every run. Units: `reopen::what_was_reported_flushed_is_found_after_a_power_loss`, `reopen::a_flushed_entry_the_disk_lost_holds_its_log_across_restarts`, `reopen::a_damaged_tail_is_unjudged_and_held_for_a_log_with_peers`, `reopen::a_log_alone_ends_at_its_prefix_before_an_unjudged_tail`. Bugs: `wal_flushed_past_durable`, `wal_sync_before_tables`, `wal_open_reports_unsynced`, `wal_missing_not_held` | Where a log is held after damage (`bits.rs`, `flipped_slot`), the model asks that it is held and that its prefix reads; it does not ask that each flushed op outside the prefix lies in the missing or the unjudged range the report names. Only the unit tests compare those ranges. The clause for `Policy::Alone` rests on one unit test |
+| **W4** a reopened log holds exactly what was appended and not cut away | The model: every op of the prefix is read and compared with what was appended (`checks.rs`, `reads_as`); a held log's prefix reads, each entry one that was appended to the slot with that op (`bits.rs`, `adopt`). Units: `reopen::nothing_beyond_a_truncation_returns_whatever_is_appended_since`, `reopen::trims_resets_and_removals_hold_across_a_restart`, `reopen::a_crash_during_a_truncation_leaves_the_log_as_it_was_or_cut`, `walk::no_read_of_the_walk_reaches_beyond_the_targets_place`, `review::r11_nothing_beyond_the_target_is_read`. `wal_open`. Bugs: `wal_walk_past_target`, `wal_tail_without_target`, `wal_truncate_in_flight`, `wal_append_before_truncated` | For a held log the model accepts any entry ever appended to the slot with that op, one truncated away since among them; the contract allows that of a held log's prefix (C7), so it is no gap of the check, but nothing tests the case by name |
+| **W5** a table block or record read after a power loss was written whole | `props blocks::a_table_block_reads_back_at_its_place_and_a_flipped_bit_is_seen`, `props blocks::a_record_reads_back_with_its_area_and_a_flipped_bit_is_seen`; `campaigns::blocks_torn_within_themselves`; *three*; *creating*; `wal_copy_by_lower_number` for the table. Its second half (the last whose barrier completed, or a later one) is the model's histories | **Records.** No test loses the power, ends the process or fails a sync and reopens with a `set_record` in flight or just reported. The campaigns set no record; the only exploration that does, *changes*, has no fault; the unit tests that set one close the pool before they damage it. The record half of `wal_copy_by_lower_number` is not shown live: *flight* sets no record |
+| **W6** no append or repair writes into another log's chunk, or over an entry the log or its table entry holds | Only by its effects: an entry written over reads back wrong, or holds its log, at a later check of the model. Explorations: *quota*, *stale*, *reopened*, *flight*. Units: `marks::a_repair_that_would_end_beyond_its_chunks_used_blocks_is_refused`, `marks::a_repair_that_would_end_beyond_the_targets_place_is_refused`, `chunks::the_chunks_after_a_held_logs_cut_are_no_logs_and_not_free`, `log::a_log_at_its_quota_is_full_until_it_trims`. Bugs: `wal_append_into_others_chunk`, `wal_held_takes_others_chunk`, `wal_dropped_chunk_free`, `wal_truncate_in_flight` | No test watches where the set writes against who owns the chunk. A write into another log's chunk that nothing reads afterwards passes |
+| **W7** every accepted operation reports exactly once; refusals typed, no hold leaked | The model: an event no accepted operation accounts for, a second one, or one under another log's handle fails (`model.rs`, `run.rs`); with nothing in flight every change, record and repair has reported (`invariants.rs`, `settled`); a read reports as asked (`acts.rs`, explorations only). Units: `events::a_removed_logs_events_are_its_own`, `events::events_not_pulled_are_kept_across_a_close`, `events::nothing_is_reported_of_an_op_a_truncation_took_away`, `change::a_close_completes_what_is_in_flight_and_then_reports`, `review::r6a_a_close_after_a_held_logs_repair`, `review::r6b_a_close_after_an_open_logs_repair`, `review::r13_failed_opens_not_pulled`. `check::refusals` | "Leaks no hold": no test asserts the holds on an extent after a refusal. A leak would leave the campaigns with no extent to append from, and they would go on, appending nothing, and pass. `Landed` is ignored by the model; two unit tests look at it. The model does not count the `Dropped` of a poisoned set against what was in flight; `change::a_failed_sync_poisons_every_log` asserts one a log. Refusals `BadPath` and `Extent` are asserted nowhere |
+| **W8** a poisoned set reports nothing flushed | The model: a `Flushed` after `Poisoned` fails, and so does a `Dropped` without it (`run.rs`). `change::a_failed_sync_poisons_every_log`; `campaigns::failed_syncs`, `campaigns::reported_errors`; *syncs*, *torn*, *repair* | A poisoned set is closed at once by every campaign and exploration; see the set's table in section 3 for what is asked of one |
+| **W9** nothing allocated after build | `wal_alloc`: `nothing_is_allocated_after_build`, `nothing_is_allocated_by_a_hold_and_its_repair`, on the simulator | Not under the guard: a failed sync and the poisoning, a process's exit, a chunk named twice, an unreadable slot, damage to a table block or record, a repair of an open log. Not on the portable backend or the ring: `wal_contract` and `wal_uring` install no guard, and `check.rs` itself allocates |
+| **W10** no loss reported that did not happen | The model (`checks.rs`, `hold_allowed`): after a clean close, and after a second power loss with nothing done between, no log is held, nothing is missing, the table block and the record were read from two copies and no slot is unreadable; after a crash a log may be held only for an unjudged tail. `campaigns::clean` and every campaign's reopenings; *flight*, *changes*, *reopened*. Units: `reopen::a_closed_pool_opens_with_every_log_whole`, `reopen::an_intact_tail_is_taken_and_confirmed`, `misread::one_read_taken_from_elsewhere_costs_an_opening_nothing`, `review::r2_one_failed_read_of_a_table_copy_holds_the_logs` | The model allows an unjudged tail after any power loss, exit or failed sync since the pool was last opened. W10 allows it only if that fell between the write of the log's newest table entry and the end of that barrier: the narrower condition is not checked. No deliberate bug reports a loss that did not happen |
+| **W11** with silent faults, W3, W4 and W6 hold, the pool opens, nothing unverified is returned | `campaigns::silent_faults`: entry writes lost, torn or misplaced and reported done, several a run; `campaigns::flipped_bits`. Units: `walk::a_voided_entry_is_not_taken_for_the_one_a_lost_write_left_out`, `misread::a_read_taken_from_elsewhere_is_never_another_entry`, `misread::one_read_taken_from_elsewhere_costs_an_opening_nothing`, `review::r7_no_record_copy_and_a_stale_area`. Explorations: *bits*, *stale*. `wal_open`. Bugs: `wal_missing_not_held`, `wal_hold_lost_on_rewrite` | The silent faults fall only on entry writes of an open log with no change in flight, on a disk whose sector is the block, with no power loss, exit or failed sync in the same run. Both copies of the header lost: asserted if it happens, not made to happen, and it does not happen in the 40 default seeds. Both copies of a table block: no test by name, and none of those seeds. "At every opening until its user sets a record again": one opening in `r7`. No exploration has a silent fault; no bug is shown by the campaign |
+| **W12** a hold ends only by its user | The model, where holds are left to the run (*holds*, *bits*, *stale*): a log once held is held again, with a prefix no lower, until truncated, reset or removed, or whole to its target if held only for missing or unjudged ops (`checks.rs`). Units: `reopen::a_flushed_entry_the_disk_lost_holds_its_log_across_restarts`, `repair::a_hold_for_a_table_block_survives_the_blocks_rewriting`, `holds::a_marked_logs_table_block_is_written_over_a_copy_lost_since`, `holds::a_log_alone_with_ops_missing_stays_held`, `marks::a_log_found_held_again_keeps_the_lower_prefix_of_its_mark`, `marks::the_last_repair_of_a_log_held_for_its_table_block_too_leaves_it_held`, `review::r3b_the_next_opening_after_a_conflict`. Bugs: `wal_hold_lost_on_rewrite`, `wal_held_entry_rewritten` | The campaigns resolve every hold at once and never see one twice. A hold across a process's exit, or across a failed sync, is in no exploration (`review::tb_a_repair_and_a_failed_sync` is the one test with a hold and a failed sync). The model keeps whether a hold is for a short prefix alone; it does not compare the set of reasons from one opening to the next |
+
+## 3. The contract's tables, row by row
+
+"Campaigns only" or "explorations only" means that no test names the
+row: it is met, or may be met, inside those runs, and held by the model's
+general checks.
+
+### The set
+
+| State | Row | Tests |
+|---|---|---|
+| Empty | accepts `create`, `open` | `create::a_pool_is_created_and_closed`; every test that opens. Anything else is `NotOpen`: `close` in the same test and in `create::power_lost_while_creating_leaves_an_empty_set`; an append in `check::refusals` |
+| Making | accepts nothing | A second `create`: `create::a_pool_is_created_and_closed`. No other call is tried while a pool is made |
+| Making | the last step done → Ready | `create::a_pool_is_created_and_closed`, `create::the_table_and_the_records_are_synced_before_the_header_is_written` (the order of every write and sync of the pool file); *creating* |
+| Making | a step failed → Empty, `Failed`, the file closed | `create::a_pool_is_not_created_over_a_file` (the open fails), `create::a_pool_the_disk_has_no_room_for_is_not_created` (the reservation fails). A failed write, sync or directory sync while creating: no test |
+| Opening | accepts nothing | No test calls the set while it opens. `review::r13_failed_opens_not_pulled` is the nearest: an `open` is `Busy` while the `Failed` of the last is not taken |
+| Opening | → Ready, `Opened` a log and then `Ready` | Every reopening |
+| Opening | no readable header → Empty, `Failed` | `create::a_pool_the_disk_has_no_room_for_is_not_created` (`NotAPool`); `reopen::a_file_that_is_no_pool_is_refused` (a path that does not exist); *creating*; `campaigns::silent_faults` where both copies are written over. A header of another plan or format (`WalError::Mismatch`): no test of `open`; the codec in `props blocks::a_pool_header_is_its_plans_and_its_formats_alone` |
+| Opening | a write or the sync failed → Empty, `Failed` | The sync of opening's barrier: `review::r5b_failed_barrier_sync_while_opening_reports_poisoned_too`. A failed write while opening: no test |
+| Ready | accepts everything | The unit tests of `log`, `change`, `events` |
+| Ready | `close` → Closing | `change::a_close_completes_what_is_in_flight_and_then_reports` |
+| Ready | a poisoning failure → Poisoned | `change::a_failed_sync_poisons_every_log`; `campaigns::failed_syncs`, `campaigns::reported_errors`; *syncs*, *torn*, *repair* |
+| Poisoned | accepts `close` alone | `change::a_failed_sync_poisons_every_log`: an append is `Poisoned`, `close` is taken. No other call is tried on a poisoned set; the campaigns and explorations close it at once |
+| Poisoned | `close` → Closing | The same test; every campaign and exploration that poisons |
+| Closing | accepts nothing | An append is `NotOpen`: `change::a_close_completes_what_is_in_flight_and_then_reports`. No other call is tried |
+| Closing | → Empty, `Closed` | The same; `events::events_not_pulled_are_kept_across_a_close`; `review::r6a_a_close_after_a_held_logs_repair`, `review::r6b_a_close_after_an_open_logs_repair`, `review::r8_a_resolved_hold_with_a_prefix_above_flushed` (a close confirms) |
+| any | `lost` → Empty, nothing reported, every hold released, nothing allocated | From Ready: every test with a power loss. From Making: `create::power_lost_while_creating_leaves_an_empty_set`; *creating*. From Opening: `campaigns::crashes_while_opening`. Under the guard: `wal_alloc`. From Poisoned or Closing: no test |
+
+### A log slot
+
+| State | Row | Tests |
+|---|---|---|
+| Free | accepts `add` | Every test. `Full` with no free slot, `Range` for a class there is not or an identity twice: `change::a_log_is_removed_and_its_slot_and_identity_taken_again`, `check::refusals` |
+| Free (a slot reported unreadable) | accepts `add` | `review::r1_born_collision_gives_a_new_log_an_old_record` |
+| Adding | accepts nothing | Campaigns and explorations only: an append to a log being added must not be taken (`ops.rs`, `append_spans`). No test asserts the refusal's kind |
+| Adding | its entry's barrier done → Open, `Added` | Every test |
+| Open | accepts appends, reads, `set_record`, `truncate`, `trim`, `reset`, `remove` | `log::*`, `change::*`; `check::a_log_keeps_what_it_is_given`. `append_sealed` is only refused in a test (`log::a_sealed_entry_is_taken_only_in_the_chain`); none has one taken |
+| Open | a removal's barrier done → Free, `Removed` | `change::a_log_is_removed_and_its_slot_and_identity_taken_again`, `events::a_removed_logs_events_are_its_own`, `reopen::trims_resets_and_removals_hold_across_a_restart`; *changes*, *holds* |
+| Held | accepts reads | Through the prefix: every repair test reads the entry before the lost one; the model reads every held prefix. Beyond the prefix, `Range`: no test |
+| Held | accepts `set_record` | No test |
+| Held | accepts `repair` | `repair::a_held_log_is_repaired_and_the_walk_goes_on_over_what_is_intact`, `repair::an_entry_that_cannot_be_the_lost_one_is_refused_at_the_tables_end`, `marks::*`, `walk::a_repair_writes_again_what_its_walk_takes`, `review::ta_repairs_above_flushed`; *holds*, *stale* |
+| Held | accepts `truncate` at or below the prefix; `Range` above | `reopen::a_flushed_entry_the_disk_lost_holds_its_log_across_restarts`; every held log of a campaign |
+| Held | accepts `reset` at or above the target | `review::r12_chunks_after_a_claimers_cut_are_free`. Below the target, refused: no test |
+| Held | accepts `remove` | `reopen::a_log_added_where_a_held_log_was_removed_bears_no_mark_of_it`, `holds::the_entry_of_a_slot_whose_held_log_was_removed_is_all_zero`; *holds*, *bits*, *stale* |
+| Held | refuses appends with `Held` | `reopen::a_flushed_entry_the_disk_lost_holds_its_log_across_restarts`, `repair::a_hold_for_a_table_block_survives_the_blocks_rewriting`, `holds::a_log_alone_with_ops_missing_stays_held`, `holds::two_logs_found_with_one_identity_are_both_held`, `marks::the_last_repair_of_a_log_held_for_its_table_block_too_leaves_it_held` |
+| Held | refuses `trim` | No test (the code answers `Held`) |
+| Held | a repair whose prefix reaches the target → Open | `repair::a_held_log_is_repaired_and_the_walk_goes_on_over_what_is_intact`, `repair::a_repair_holds_across_a_power_loss`; *holds*. Not for a log held for its table block too: `marks::the_last_repair_of_a_log_held_for_its_table_block_too_leaves_it_held` |
+| Held | a truncation → Open | `reopen::a_flushed_entry_the_disk_lost_holds_its_log_across_restarts`, `repair::a_held_log_truncated_above_its_tables_flushed_is_flushed_to_its_end`, `review::r14_a_resolved_hold_refuses_appends_with_window`; every campaign |
+| Held | a reset → Open | `review::r12_chunks_after_a_claimers_cut_are_free` (the log takes an append after it) |
+| Held | a removal → Free | As "accepts `remove`" |
+| A change in flight | takes reads and `set_record` | `set_record` during a trim: `change::a_close_completes_what_is_in_flight_and_then_reports`. A read asked while a change is in flight: no test (a read in flight when a truncation is asked: `events::a_read_of_an_entry_its_log_dropped_meanwhile_is_gone`) |
+| A change in flight | takes appends during a `trim` | `log::a_log_at_its_quota_is_full_until_it_trims` (refused with `Full`, not `Busy`); *crashes*, *quota*, *reopened*; campaigns |
+| A change in flight | takes appends during the repair of an open log | `repair::a_corrupt_entry_of_an_open_log_is_repaired_in_place`; *repair* |
+| A change in flight | every other call `Busy` | An append during a truncation: `change::a_truncated_log_ends_there_and_takes_appends_at_its_new_end`; *flight* must reach it. A second `set_record`: `change::a_record_is_durable_by_a_barrier_and_reads_back`. A second change (`truncate`, `trim`, `reset`, `remove`) while one is in flight: campaigns only, which fail if the set takes it; no test asserts `Busy` |
+| A `remove` in flight | takes reads alone | `set_record` is `Busy`: `events::a_removed_logs_events_are_its_own`. An append: explorations only. A read during a removal: no test |
+
+### A chunk
+
+| State | Row | Tests |
+|---|---|---|
+| Free | taken by a log's append → Owned | `log::entries_are_appended_in_a_chain_and_flushed_by_one_barrier` (seven of eight free) |
+| Owned | dropped by a trim → Dropped | `log::a_log_at_its_quota_is_full_until_it_trims`, `chunks::the_chunks_after_a_held_logs_cut_are_no_logs_and_not_free`; *quota* |
+| Owned | dropped by a truncation, a reset, a removal → Dropped | Campaigns and explorations only (*flight*, *changes*, *holds*). No test asserts the count of free chunks after one of the three |
+| Kept | cut from a held log's chain, and no other log's | `chunks::the_chunks_after_a_held_logs_cut_are_no_logs_and_not_free`; *stale*; `wal_held_takes_others_chunk` |
+| Kept | the set opened again → free or owned | `review::r3b_the_next_opening_after_a_conflict` reopens and appends to both logs, and prints which chunk each append took; it asserts nothing of the chunks |
+| Dropped | still its log's, and in its quota, until the barrier completes → Free | `log::a_log_at_its_quota_is_full_until_it_trims`; *quota*; `wal_dropped_chunk_free` |
+
+### An entry of the index
+
+| State | Row | Tests |
+|---|---|---|
+| Written | the write completes → Landed | `log::entries_are_appended_in_a_chain_and_flushed_by_one_barrier` (`Landed`). A read of an entry not yet landed is `Busy`: `change::an_entry_reads_back_verified_and_a_flipped_bit_is_reported` |
+| Written | the write fails → the set Poisoned | `campaigns::reported_errors`; *torn*. No unit test |
+| Landed | a barrier whose target reached it completes → Flushed | `log::entries_are_appended_in_a_chain_and_flushed_by_one_barrier`, `log::one_sync_covers_every_log` |
+| Flushed | trimmed, truncated or reset away | `change::a_truncated_log_ends_there_and_takes_appends_at_its_new_end`, `events::a_log_trimmed_through_its_last_op_goes_on_in_a_new_chunk`, `change::a_reset_log_is_empty_and_continues_after_the_op_given`, `events::a_read_of_an_entry_its_log_dropped_meanwhile_is_gone` |
+
+### What the set does with each outcome of `Files`
+
+| Operation of the set | `Files` outcome | Tests |
+|---|---|---|
+| Any call | `Full` → `Busy`, or the set's own step tried again | No test. No test brings the file set to its limit of operations |
+| Any call | another refusal → `Unaligned`, `TooLarge`, `BadPath`, `Extent` | `Unaligned` and `TooLarge` are asserted where the set refuses by its own checks: `log::spans_that_are_no_entry_are_refused`, `check::refusals`. `BadPath` and `Extent`: no test |
+| Entry write | done whole → Landed, a barrier due | Every append |
+| Entry, record, repair or table write | any error → Poisoned | An entry write and a table write: `campaigns::reported_errors`, by no test's name; a traced run of its 40 seeds had 43 entry writes and 83 table writes fail, each poisoning. *torn* for a torn entry write. A record write, a repair's write: no test |
+| Entry, record, repair or table write | done short → Poisoned | No test. `campaigns::reported_errors` places `ShortWrite`, and in the traced run none of the 38 that fell on a write poisoned the set: a block is the disk's sector there, so a one-block write is not cut, and `Files` goes on with the rest of a two-block one |
+| Barrier's sync | done → `flushed` rises, changes take effect, records and repairs durable | `log::*`, `change::a_record_is_durable_by_a_barrier_and_reads_back`, `repair::*` |
+| Barrier's sync | any error → Poisoned | `change::a_failed_sync_poisons_every_log`, `review::tb_a_repair_and_a_failed_sync`; `campaigns::failed_syncs`, `campaigns::reported_errors`; *syncs*, *repair* |
+| Read of an entry | done whole and it verifies → `Read` with its length | `change::an_entry_reads_back_verified_and_a_flipped_bit_is_reported`; `check::a_log_keeps_what_it_is_given` |
+| Read of an entry | done, does not verify → `Corrupt { op }` | The same unit test; `repair::a_corrupt_entry_of_an_open_log_is_repaired_in_place`; `misread::a_read_taken_from_elsewhere_is_never_another_entry` |
+| Read of an entry | done, its log dropped it → `Gone` | `events::a_read_of_an_entry_its_log_dropped_meanwhile_is_gone`; *reopened* accepts it |
+| Read of an entry | any error → `Read` with the error, nothing poisoned | `review::r9_an_unreadable_block_takes_the_entry_before_it_too` (the next read is taken); `walk::a_block_beyond_an_entry_does_not_take_the_entry_with_it` |
+| Read of an entry | short (the file ended) | No test: no test shortens the pool file |
+| Read while opening | error → the bytes do not verify, the place read once more | One read failing once: `review::r2_one_failed_read_of_a_table_copy_holds_the_logs`, `review::r4b_a_failed_read_in_the_write_again_pass_fails_opening`. A block of an entry that stays unreadable: `walk::a_block_beyond_an_entry_does_not_take_the_entry_with_it`, `review::r9_an_unreadable_block_takes_the_entry_before_it_too`. A copy of the header, of a table block or of a record that stays unreadable: no test (damaged by a flipped bit: section 4) |
+| Read while opening | no header copy readable → `Failed`, the pool closed, the set Empty | See the set's table. By read errors on both copies: no test |
+| Write or sync while opening | any error → `Failed` | The barrier's sync: `review::r5b_failed_barrier_sync_while_opening_reports_poisoned_too`. A write, or the sync after the writing again: no test |
+| A step of creating | any error → `Failed`, the file left | The open and the reservation only: see the set's table |
+| The pool's close | any outcome → `Closed` | A close that succeeds, everywhere. One that fails: no test |
+
+### Bounds
+
+| Bound | Tests |
+|---|---|
+| Free chunks → `Full` | No test; the contract says it is not reachable while quotas fit the pool |
+| A log's chunk quota → `Full`, until a trim's barrier | `log::a_log_at_its_quota_is_full_until_it_trims`; *quota* must reach a full log |
+| A log's entries quota → `Full`, until a trim | No test. The quota is 1,024 by default and 8 in the explored pool and in `chunks.rs`, and in every pool tested a log's chunks fill first |
+| A log's window → `Window`, until a `Flushed` | `log::an_append_is_refused_beyond_the_window_and_taken_after_a_flush`, `check::refusals`, `review::r14_a_resolved_hold_refuses_appends_with_window` |
+| Entry writes in flight (`with_writes`) → `Busy` | No test: 64 by default, 4 in the explored pool, and no run has as many in flight |
+| `Files` operation slots → `Busy` | No test |
+| Reads in flight (`with_reads`) → `Busy` | `events::a_read_is_refused_while_as_many_wait_to_be_told`: four reads done and their events not taken, the fifth refused. As many in flight at once: no test |
+| Reads: opening walks as many logs at once | Three logs with two reads planned: the explorations with three logs (*bits*, *stale*, *quota*, *three*). No test asserts how many walks run at once |
+| Record's user area → `TooLarge` | `change::a_record_is_durable_by_a_barrier_and_reads_back`, `props blocks::a_record_takes_no_area_larger_than_its_block_leaves` |
+| Ops at `u64::MAX` → `Full` | `events::the_last_op_is_never_the_highest_number`, `props blocks::an_entry_with_ops_at_the_edge_is_parsed_without_a_panic` |
+| Barrier numbers | No test; not reached |
+
+### The plan (C2)
+
+| Row | Tests |
+|---|---|
+| What is planned: the file set, the buffers, the pool's size | `plan::the_plan_adds_the_sets_own_buffers_and_file`, `plan::tokens_start_where_they_are_told`, `props plan::the_plan_refuses_or_plans_what_c2_says` |
+| Sizes that are not whole blocks; a block size not the pool's | `plan::sizes_off_a_block_are_refused`, the property |
+| `entry_max` against a buffer and a chunk | `plan::an_entry_must_fit_a_buffer_and_a_chunk`, the property |
+| The window at least two largest entries | `plan::a_window_holds_dead_space_and_an_entry`, the property |
+| Quotas within the pool, each at least 2 | `plan::quotas_fit_the_pool`, the property |
+| A table entry within a block | `plan::a_logs_entry_in_the_table_fits_one_block`, the property |
+| No class, more than four, a class of no logs or no entries | `plan::classes_are_one_to_four_and_not_empty`, the property |
+| Durable writes on macOS | No test: the tests build with the `sim` feature, which lifts the refusal |
+| Counts and tokens that overflow | No test (`ConfigError::Tokens`). Counts of zero: `plan::counts_are_not_zero` |
+| `Logs::new` with too few free buffers, or a format whose header is empty or wider than a block | No test (`ConfigError::Extents`, `ConfigError::Format`) |
+
+### The layouts
+
+Each block of the pool as written and read back, over blocks of 512,
+4,096 and 8,192 bytes: `props blocks::a_record_reads_back_with_its_area_and_a_flipped_bit_is_seen`,
+`a_table_block_reads_back_at_its_place_and_a_flipped_bit_is_seen`,
+`a_logs_entry_reads_back_with_its_chain`, `an_entry_out_of_its_bounds_is_not_taken`
+(eleven ways out of bounds), `an_empty_slots_entry_holds_no_log`,
+`a_pool_header_is_its_plans_and_its_formats_alone`,
+`arbitrary_bytes_are_parsed_without_a_panic`; `wal_blocks`. They test the
+codecs against themselves. The byte offsets of *Layouts* are met by the
+unit tests that flip or forge a named field: the mark and its prefix
+(`marks::*`, through `probe::mark_written`), `F`'s and `t`'s `sum` and
+place (`walk::the_entries_at_the_tables_two_ends_are_taken_only_with_its_sum_and_place`),
+a free slot all zero (`holds::the_entry_of_a_slot_whose_held_log_was_removed_is_all_zero`),
+`Plain`'s parent (`change::a_reset_log_is_empty_and_continues_after_the_op_given`).
+No test compares a whole block with the layout tables, magic and
+version included.
+
+## 4. Disk and process faults
+
+The last column names deliberate bugs found by an exploration that has
+the row's fault in it. As section 1 says, such a bug shows that the
+model's checks are live in that scenario, not that one check is.
+
+| Fault | Unit test | Seeded campaign | Exploration | Deliberate bug |
+|---|---|---|---|---|
+| Power loss with writes no sync covered | `reopen::what_was_reported_flushed_is_found_after_a_power_loss`, `reopen::a_crash_during_a_truncation_leaves_the_log_as_it_was_or_cut`, `reopen::an_intact_tail_is_taken_and_confirmed`, `reopen::trims_resets_and_removals_hold_across_a_restart`, `repair::a_repair_holds_across_a_power_loss`, `events::durable_writes_need_no_sync_and_leave_no_tail_unjudged`, `review::r11_nothing_beyond_the_target_is_read` | `power_losses`; also in `failed_syncs`, `reported_errors`, `crashes_while_opening`, `blocks_torn_within_themselves` | *crashes*, *holds*, *torn*, *quota*, *three*, *creating* | `wal_flushed_past_durable`, `wal_sync_before_tables`, `wal_tail_without_target`, `wal_open_reports_unsynced`, `wal_held_entry_rewritten`, `wal_dropped_chunk_free`, `wal_header_before_table` |
+| A write torn across blocks, reported | None | `reported_errors` (`TornReported`; it tears a two-block entry, and loses a one-block write whole) | *torn* | None |
+| A write torn across blocks by a power loss | None arranged | `power_losses` and the others with power losses (entries of two blocks) | *torn* | None |
+| A block torn within itself (sectors smaller than the block) | None arranged. The unit tests' disk has 512-byte sectors, so a power loss there can tear a block, but no unit test is written to make one or asserts on one | `blocks_torn_within_themselves`, with power losses only | None: the explored disk's sector is the block | None |
+| A failed sync | `change::a_failed_sync_poisons_every_log`, `review::tb_a_repair_and_a_failed_sync`; of opening's barrier, `review::r5b_failed_barrier_sync_while_opening_reports_poisoned_too` | `failed_syncs`; `reported_errors` where the fault falls on a sync | *syncs*, *repair* | `wal_table_flushed_unsynced`, `wal_repair_before_mark` |
+| An operation reported failed before it took effect | Reads and one sync while opening: `review::r2_…`, `review::r2b_…`, `review::r4b_…`, `review::r5b_…`. A write: none | `reported_errors` (`Fail`, on an entry write, a table write or a sync) | None | None |
+| … after it took effect | None | `reported_errors` (`FailAfter`) | None | None |
+| … cut short | None | `reported_errors` (`ShortWrite`), where it never reaches the set: section 3 | None | None |
+| … lost | None | `reported_errors` (`LostReported`) | None | None |
+| A bit flipped on the medium, the pool closed | An entry: `reopen::a_flushed_entry_the_disk_lost_holds_its_log_across_restarts`, `repair::*`, `holds::a_log_alone_with_ops_missing_stays_held`, `marks::*`. A table block: `holds::a_table_block_read_from_one_copy_is_written_over_the_other_by_opening`, `repair::a_hold_for_a_table_block_survives_the_blocks_rewriting`, `chunks::the_chunks_after_a_held_logs_cut_are_no_logs_and_not_free`, `review::r1_…`. A record: `review::r7_…`. The header: none | `flipped_bits`: one bit, anywhere in the pool | *bits* (header, table block, record, an entry's `op`), *stale* (table block) | `wal_missing_not_held`, `wal_hold_lost_on_rewrite`, `wal_held_takes_others_chunk` |
+| A bit flipped on the medium, the pool open | `change::an_entry_reads_back_verified_and_a_flipped_bit_is_reported`, `repair::a_corrupt_entry_of_an_open_log_is_repaired_in_place`, `reopen::a_damaged_tail_is_unjudged_and_held_for_a_log_with_peers`, `walk::a_repair_writes_again_what_its_walk_takes` | None | *repair* | `wal_repair_before_mark` |
+| A bit flipped in what a read returns, the medium whole | `review::r4_write_again_writes_what_it_read_unverified` | None | None | None |
+| An entry write lost and reported done | `walk::a_voided_entry_is_not_taken_for_the_one_a_lost_write_left_out` | `silent_faults` | None | None |
+| An entry write torn and reported done | None | `silent_faults` (a two-block entry loses its second block; a one-block entry is lost whole) | None | None |
+| An entry write put elsewhere and reported done | None | `silent_faults`; a traced run of its 40 seeds had 80 land: on chunks and, in one seed or another, on each copy of the header, of the table block and of the records | None | None |
+| Several such faults together | None | `silent_faults`: some five to six a run, judged at openings drawn as often | None | None |
+| Damage to one copy of the header | None | `flipped_bits`, `silent_faults`, when the fault falls there | *bits* | None by name |
+| Damage to both copies of the header | None. `create::a_pool_the_disk_has_no_room_for_is_not_created` opens a file that never had one | `silent_faults` asserts `Failed(NotAPool)` when misplaced writes cover both between two openings. In the traced run of its 40 seeds no run had a write land on both copies, so the branch was not taken | None | None |
+| Damage to one copy of a table block | As "a bit flipped", a table block | `flipped_bits`, `silent_faults`, `blocks_torn_within_themselves` | *bits*, *stale* | `wal_hold_lost_on_rewrite`, `wal_held_takes_others_chunk` |
+| Damage to both copies of a table block | None | Only if `silent_faults` happens on it; in the traced run of its 40 seeds no run did | None | None |
+| Damage to one copy of a record | `review::r2b_one_failed_read_of_a_record_copy_reverts_the_record` (a read that fails once; it asserts nothing of the outcome) | `flipped_bits`, when the bit falls there: the next clean opening must read two copies | *bits* | None |
+| Damage to both copies of a record | `review::r7_no_record_copy_and_a_stale_area` | Only if `silent_faults` happens on it; in the traced run of its 40 seeds no run did | None | None |
+| A read error on an entry | `walk::a_block_beyond_an_entry_does_not_take_the_entry_with_it`, `review::r9_an_unreadable_block_takes_the_entry_before_it_too` | None | None | None |
+| A read error on a copy of the header, a table block or a record | Failing once: `review::r2_…`, `review::r2b_…`. Lasting: none | None | None | None |
+| A read taken from the wrong place | `misread::a_read_taken_from_elsewhere_is_never_another_entry`, `misread::one_read_taken_from_elsewhere_costs_an_opening_nothing` | None | None | None |
+| No room on the disk | `create::a_pool_the_disk_has_no_room_for_is_not_created`. After creation the pool does not grow | None | None | None |
+| The process killed | None | `process_exits`; half of `crashes_while_opening` | *crashes* | Those of *crashes*, whose runs may end the process in place of the power |
+| A crash during an opening | None | `crashes_while_opening` | None: a reopening is not explored | None |
+| A crash during a repair | Of an open log: `marks::an_opening_writes_again_what_a_repair_of_an_open_log_was_writing`, `review::tc_the_repairing_mark_found_at_opening`. Of a held log, between repairs: `review::ta_repairs_above_flushed` | None: no campaign repairs | *holds* (a held log's repair, the power lost); *repair* (an open log's, a failed sync, no power loss) | `wal_held_entry_rewritten`, `wal_repair_before_mark` |
+| A table block replaced by a lost write (documented as not detected) | Where it makes two logs name one chunk or one identity, which is found: `holds::two_logs_found_with_one_identity_are_both_held`, `review::r3_a_conflict_found_in_the_first_pass_empties_both_chains`, `review::r3b_the_next_opening_after_a_conflict`, `review::r12_chunks_after_a_claimers_cut_are_free`. The case that is not found: none | Left out: a run of `silent_faults` ends, unjudged, if its fault waits for a table block | None (*stale* reads an older table block because the newer copy is damaged, which is found) | None |
+| A record replaced by a lost write (documented as not detected) | None | None | None | None |
+| A drive that ignores a flush | None | None | None | None |
+| The whole file rolled back | None | None | None | None |
+| Two sets on one pool | None (`check::two_sets_share_a_backend` is two pools) | None | None | None |
+| Slow or hung I/O | None | None | Completions in any order within bounds, in every exploration; none that never comes | None |
+
+### The simulator's disk faults, kind by kind
+
+`PlacedFault` (`crates/longshore_common/src/sim/simio/disk_types.rs`):
+
+| Kind | Used by this crate's tests |
+|---|---|
+| `Fail` | `review.rs`, on reads and one sync of an opening; `campaigns::reported_errors` |
+| `FailAfter` | `campaigns::reported_errors` only |
+| `ShortWrite` | `campaigns::reported_errors` only, without effect on the set |
+| `TornReported` | `campaigns::reported_errors` only |
+| `TornSilent` | `campaigns::silent_faults` only |
+| `LostReported` | `campaigns::reported_errors` only |
+| `LostSilent` | On an entry write: `walk.rs`, `campaigns::silent_faults`. On a table write: `holds.rs`, `review.rs` (three tests) |
+| `MisdirectedWrite` | `campaigns::silent_faults` only |
+| `MisdirectedRead` | `misread.rs` only |
+
+`DiskFaults`, the rates:
+
+| Rate | Used by this crate's tests |
+|---|---|
+| `sync_fail` | `change.rs`, `review.rs`; `campaigns::failed_syncs`; *syncs*, *repair* |
+| `torn_reported` | *torn* |
+| `read_error` | `probe::unreadable` (`walk.rs`), `review.rs` (`r9`) |
+| `bit_flip` | `review.rs` (`r4`) |
+| `short_write`, `torn_silent`, `lost_reported`, `lost_silent`, `misdirected_write`, `reserve_refused`, `punch_refused` | None |
+
+Beside them: `corrupt_medium_bit` in most unit files, `campaigns::flipped_bits`,
+*bits*, *stale*, *repair*; `power_loss` throughout; `process_exit` in
+`campaigns::process_exits`, `campaigns::crashes_while_opening` and
+*crashes*, and in no unit test.
+
+## 5. What no test reaches
+
+Gathered from sections 2 to 4. The first list is in the order in which
+the gaps seem to matter; that order is a judgement.
+
+### No test
+
+1. **A real kernel, by any script.** `wal_uring` is built and copied by
+   `scripts/test-linux.sh`, and `scripts/linux-checks.sh`, which runs the
+   programs, has no line for it. The log's only run on `io_uring` or
+   `epoll` is one made by hand. What it runs, `check::run_all`, has no
+   fault and no crash in it, and no allocation guard.
+2. **A record across a crash.** No power loss, exit or failed sync with a
+   `set_record` in flight is followed by a check of the record found.
+   W5's half for records, and C8's promise that a record reported set is
+   durable, rest on a clean close and on bits flipped after one.
+3. **Repairs and `Policy::Alone` outside a few named cases.** No campaign
+   repairs; no campaign or exploration opens with `Policy::Alone`. Alone
+   has three unit tests: an unjudged tail cut, ops missing, and a held
+   log under durable writes; `wal_alloc` opens with it once and asserts
+   nothing of it. Alone with a table block read from one copy, or a chunk
+   named twice, has none.
+4. **A write done short.** The contract's row is not reached: the
+   campaign's `ShortWrite` never comes to the set as one.
+5. **Failures of the set's other writes.** A record write, a repair's
+   write, a write while opening, the sync after opening's writing again,
+   a write or sync while creating, a directory sync, a failing close:
+   none is made to fail.
+6. **Three bounds.** A log's entries quota, the entry writes in flight,
+   and the file set's operation slots (`Files` answering `Full`) are
+   never reached, so `Full` and `Busy` there are untested, and so is the
+   set trying its own step again.
+7. **A poisoned set beyond one append.** That every call but `close` is
+   refused is asserted for `append` alone. `lost` on a poisoned or a
+   closing set has no test.
+8. **Rows of the log slot's table.** On a held log: `set_record`, a read
+   beyond the prefix, `trim`, a `reset` below the target. A read asked
+   during a change or a removal. `Busy` for a second change, by name.
+   Calls during Making and Opening.
+9. **Both copies lost.** Both copies of the header, and of a table
+   block, are damaged in no test that is written to do it.
+   `silent_faults` judges them if they happen, and in its 40 default
+   seeds they do not; `wal_open` can make them. So `Failed(NotAPool)` for
+   a pool that lost its header, and `Unreadable` for a table block lost
+   in both copies, are reported in no run of a plain `cargo test`. That
+   opening writes a damaged header copy again from the other is asserted
+   nowhere. Read errors that last, on the set's own blocks, are in no
+   test.
+10. **Silent faults with anything else.** Not with a power loss, an exit
+    or a failed sync in the same run; not on a record's or a repair's
+    write; not within a block; not in an exploration. Misdirected reads
+    are in two unit tests and no campaign.
+11. **A crash during an opening is not explored**, and a killed process
+    has no unit test. One campaign holds each.
+12. **W6 has no check of its own**, W7's "no hold leaked" no assertion,
+    W9 no run off the simulator, W10's narrower condition and W3's
+    ranges no check in the model (section 2).
+13. **Parts of the API no test takes.** A `Format` other than `Plain`;
+    an `append_sealed` that is taken; a span of a page of the receive
+    area, and `Landed` as its holder needs it; a read into too small a
+    buffer; `WalError::Mismatch`, `Format` and `Short`; the plan's
+    refusals for durable writes on macOS, overflow, the format and too
+    few buffers. At run time: blocks other than 4,096 bytes, two classes
+    of different sizes, more than three logs.
+14. **Deliberate bugs for the newer faults.** None is found through a
+    torn write, a silent fault, a reported error, a read error, a read
+    from the wrong place, a block torn within itself or a crash during
+    an opening, and none is of a record under a crash. A check added for
+    those is not shown to be live.
+
+### Out of reach
+
+- **A drive that ignores a flush, or reports a write synced that it
+  never keeps.** The simulated disk makes durable whatever a sync that
+  succeeds covers. It needs a real drive and a way to cut its power.
+- **The whole file rolled back** to an earlier state (a snapshot put
+  back). Every block then verifies and agrees with every other; the
+  contract does not name the case, and nothing in the pool could show
+  it. No test.
+- **A table block or a record replaced by a lost write**, where no chunk
+  or identity is named twice: documented as not detected. No test pins
+  down what the set then reports.
+- **Two sets on one pool**: documented as not detected; nothing stops
+  the second opener.
+- **Damage that leaves a CRC-64 intact**: documented.
+- **Slow or hung I/O.** The set reads no clock and has no timeout; an
+  operation that never completes holds a `close` for ever. The
+  explorations reorder completions; none withholds one.
+- **Power lost on a real drive whose atomic unit is smaller than the
+  block.** The campaign `blocks_torn_within_themselves` is the
+  simulator's account of it.
+
+### Only an exploration, so not a plain `cargo test`
+
+- Completions handed to the set one at a time in every order, with a
+  poll before or after any of them. `wal_truncate_in_flight` is found
+  only there (three departures).
+- A hold left unresolved over later operations and openings (W12 in the
+  model): *holds*, *bits*, *stale*.
+- A record with removals, additions and resets around it: *changes*.
+- A repair of a held log cut by a power loss; a repair of an open log
+  under a failed sync, beyond the two unit tests of its mark: *holds*,
+  *repair*.
+- A pool's creation cut at every point, with what is then on the disk
+  judged: *creating*. The unit test cuts it once and looks at the set
+  alone.
+- A read in flight while its log is trimmed: *reopened*.
+- Every one of the twenty deliberate bugs: `--mutants`.
+
+### Only one test
+
+| What | The one test |
+|---|---|
+| `Policy::Alone` cutting an unjudged tail, and ops reported flushed with it | `reopen::a_log_alone_ends_at_its_prefix_before_an_unjudged_tail` |
+| `Policy::Alone` with ops missing: held, `corrupt()` naming the op | `holds::a_log_alone_with_ops_missing_stays_held` |
+| Durable writes: no sync, no tail unjudged | `events::durable_writes_need_no_sync_and_leave_no_tail_unjudged` |
+| Both copies of a record lost | `review::r7_no_record_copy_and_a_stale_area` |
+| Two logs found with one identity | `holds::two_logs_found_with_one_identity_are_both_held` |
+| No room on the disk | `create::a_pool_the_disk_has_no_room_for_is_not_created` |
+| The highest op | `events::the_last_op_is_never_the_highest_number` |
+| Reads waiting to be told, as many as planned | `events::a_read_is_refused_while_as_many_wait_to_be_told` |
+| A failed sync while opening | `review::r5b_failed_barrier_sync_while_opening_reports_poisoned_too` |
+| A bit flipped in what a read returns | `review::r4_write_again_writes_what_it_read_unverified` |
+| An unreadable slot taking a log again | `review::r1_born_collision_gives_a_new_log_an_old_record` |
+| A reset of a held log | `review::r12_chunks_after_a_claimers_cut_are_free` |
+| A crash during an opening | `campaigns::crashes_while_opening` |
+| A block torn within itself | `campaigns::blocks_torn_within_themselves` |
+| Operations reported failed before or after they took effect, or lost | `campaigns::reported_errors` |
+| Entry writes torn or misplaced and reported done; several silent faults together | `campaigns::silent_faults` |
+| An entry in more than one span; two sets on one backend | `check::run_all` (`wal_contract`) |
+
+## 6. Disagreements found
+
+Nothing here was changed.
+
+**Between the scripts, the tasks and the documentation**
+
+- `scripts/linux-checks.sh` does not run `wal_uring`. `tasks.md` 4.1 says
+  it was "added to `scripts/test-linux.sh`" and ran, and `docs/wal.md`
+  gives "`wal_uring` in `scripts/test-linux.sh`" as how the contract
+  suite runs on `io_uring`. The script builds and copies the program and
+  no more.
+- `docs/wal.md`, *How it is checked*: the model test's row names four
+  campaigns, and there are nine; it has no row for the explorations; its
+  command, `cargo test --release … --test wal_model`, also runs the
+  explorations, which the row does not say; and it says of the unit
+  tests "each row of the contract's tables", which section 3 does not
+  bear out.
+- `tasks.md` 4.2 says of the campaigns "3,000 seeds each" and "still to
+  come: silent faults, process exits, records and repairs in the model".
+  The default is 40 seeds; silent faults and exits are campaigns now;
+  records and repairs are still in no campaign.
+- `tasks.md` 4.5 describes property tests of "a chunk's header" and "the
+  flush table of the superseded contract". `props/` has neither; it has
+  the header, a table block, a log's entry and a record.
+- `tasks.md` 4.4 says the allocation guard's run on the portable backend
+  "comes with task 4.1". `wal_contract` installs no guard.
+- `model/explored/tests.rs` records 37,451 states for *stale*; it gave
+  37,445 here. The table is from an earlier commit.
+
+**Between the contract and the code**
+
+- The outcome table's "done short → Poisoned" has no path a test takes:
+  `Files` completes a short write itself, and reports one that ends in
+  an error as an error.
+- The spec's requirement *Log explored* asks that W1 to W12 be the
+  properties. The explorations have one property, the model's checks,
+  "W1 to W12, as the model states them" (`model/explored.rs`): W9 is not
+  among them, W6 only by its effects, W5 for records only without a
+  fault. The same requirement's scenario "it is tried after every step"
+  holds for the scenarios that allow a power loss; *changes* and
+  *reopened*, the ones with records, resets, reads and reopenings, allow
+  none.
+- The model test's own heading (`model/main.rs`) names W1 to W4, W7, W8
+  and W10 to W12; the explorations' property string names W1 to W12.
+
+**Tests whose name promises more than their body checks**
+
+The tests of `units/review.rs` are named for the defect each reproduced,
+and assert that it is gone: `r2_one_failed_read_of_a_table_copy_holds_the_logs`
+asserts that the logs are not held, `r14_a_resolved_hold_refuses_appends_with_window`
+that appends are taken. That is their convention, and no disagreement.
+These go further:
+
+- `review::r5_a_failed_sync_in_openings_barrier` fails no sync. It opens
+  a pool and prints where the opening's syncs fall.
+- `review::r2b_one_failed_read_of_a_record_copy_reverts_the_record`
+  asserts the record before the fault and prints what follows it; it
+  asserts nothing of the record after a failed read. (Run with
+  `--nocapture`, it shows the record kept.)
+- `review::r12_chunks_after_a_claimers_cut_are_free` asserts that both
+  logs are held and that a reset is taken; the chunk the next append
+  goes to is printed, not asserted.
+- `review::r3b_the_next_opening_after_a_conflict` asserts that both logs
+  are held for the conflict at the first opening, that each takes a
+  truncation at its prefix after the second, and that neither is held at
+  the third; the chunks its last appends take, and what the opening after
+  them reports, are printed, not asserted.
+- `review::r5b_failed_barrier_sync_while_opening_reports_poisoned_too`
+  asserts one `Failed` and no `Poisoned`.
+- `review::r8_…` and `review::r14_…` return early, asserting nothing
+  more, if the table copy they damage is the older one. As the code
+  stands both take the asserting path (seen with `--nocapture`).
+- `reopen::a_file_that_is_no_pool_is_refused` opens a path that does not
+  exist, and takes any `Failed`.
+- `reopen::what_was_reported_flushed_is_found_after_a_power_loss` says
+  "two more are in flight" and appends one.
+
+**Limits of the replay handles**
+
+- `WAL_EXPLORE` replays within the bounds kept for CI. The deliberate
+  bugs are found within smaller ones (two or three operations against
+  four or five), so a list of answers a bug's test prints may answer
+  other decisions under `replay`. Not tried.
+- `WAL_EXPLORE` knows the twelve scenarios of `explored`; a list from
+  *creating* has no replay by hand.
+- `WAL_MODEL` with a name no campaign has passes, having run nothing.
+
+## 7. How this list was made
+
+Read, in full, at `e4a37b7c`: `openspec/changes/add-wal/design.md`
+(C1 to C13, the invariants, the state, outcome and bounds tables, the
+layouts); of `tasks.md`, group 4 in full and the other tasks by their
+first lines; the two spec deltas' requirement lists and the requirement
+*Log explored*; every file under `tests/units`, `tests/model` (but
+`state_digest.rs`, read in part), `tests/alloc` and `tests/contract`;
+`tests/props` (`blocks.rs` and `plan.rs` but for their generators);
+`src/check.rs`, `src/life.rs` and `model/log.txt`; both fuzz targets; the part of
+`scripts/test-explore.sh` that names the log; `scripts/linux-checks.sh`;
+`wal_uring.rs`; the simulator's `disk_types.rs` and how it applies a
+placed fault to a read, a sync and a write. Of `docs/wal.md`, the
+sections from *A log without peers* to the end. Of the crate's source,
+each site of a deliberate bug and the refusals of `append`, `read` and
+the changes; the rest of `src/` was not read, so a statement here about
+what the code does rests on those places and on the tests.
+
+Every test named in this file was looked up by its `fn`, and its body
+read. A row's "no test" comes from reading and from searches of the
+tests for the call, the refusal or the fault in question.
+
+Run, on a Mac (Apple silicon, macOS):
+
+- `cargo test -p longshore_wal --all-features`: 125 tests passed, 36
+  ignored (the explorations and bugs in debug); the times of section 1.
+- The campaigns with `WAL_MODEL_SEEDS=400`: passed.
+- `WAL_MODEL=Power:17` and `WAL_MODEL=power:17`, for the cautions of
+  section 1.
+- `campaigns::reported_errors` and `campaigns::silent_faults` with
+  `WAL_MODEL_TRACE`, for the counts quoted: 215 reported errors over the
+  40 seeds, all of which came to their operation; 223 silent faults
+  placed, 80 misplaced writes landed, and in no seed on both copies of
+  the header, of the table block or of one record.
+- `review::r2b`, `r5`, `r8`, `r12`, `r14` with `--nocapture`, to see
+  which paths they take.
+- Three explorations in release with `--cfg longshore_explore`:
+  *creating*, *reopened*, *stale*.
+
+Not run: the other ten explorations; any deliberate bug; the fuzz
+targets; `wal_uring`; `wal_bench`; anything on Linux; `replay` and
+`measure`. So the table of deliberate bugs is the code's and the
+script's account of what finds what, not a result seen here, and whether
+`cargo test --release` passes the explorations without `--cfg
+longshore_explore` is not known.
