@@ -20,7 +20,7 @@
 # on stdout, each with the part and what the row was asked to be; SECS a
 # row (3), REST seconds before each (4): this drive is slower for a while
 # after a row that wrote much. BACKEND is uring (the default) or posix. The work dir is made, and removed at the
-# end.
+# end; one that exists already is refused, as is a missing parent.
 set -u
 bin=$1
 work=$2
@@ -28,7 +28,7 @@ shift 2
 parts=${*:-control drive wal-batch wal-own}
 secs=${SECS:-3}
 rest=${REST:-4}
-mkdir -p "$work" || exit 1
+mkdir "$work" || exit 1
 trap 'rm -rf "$work"' EXIT
 
 # One row of file_bench: a write of $1 bytes, $2 in flight, a sync after

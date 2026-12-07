@@ -14,6 +14,11 @@ seconds of rest before each, **one run a row**. The raw lines are in
 `wal-dgx-spark-batch.jsonl`. Both programs write bytes that do not
 compress. GB and MB are powers of ten, MiB of two.
 
+The flush percentiles of `wal_bench` here were taken one sample above the
+nearest rank (the sample at position `count * p / 100` counting from
+0); the bench now takes the nearest rank. With the thousands of
+samples a row holds, each is at most one sample high.
+
 ## The drive by itself
 
 `file_bench --api raw --direct`: writes submitted to `io_uring` directly,

@@ -183,10 +183,11 @@ pub(crate) fn entry_of(bytes: &[u8], bounds: &Bounds) -> Option<Entry> {
 }
 
 /// The ops of an entry are in order: the log begins at or after op 1, and
-/// `F` lies from the op before the beginning to `t`; a hold's prefix lies
-/// there too, and there is none without a hold.
+/// `F` lies from the op before the beginning to `t`, which is below
+/// `u64::MAX` as every op appended is; a hold's prefix lies there too, and
+/// there is none without a hold.
 fn ops_hold(e: &Entry) -> bool {
-    if e.begin_op == 0 {
+    if e.begin_op == 0 || e.target.op == u64::MAX {
         return false;
     }
     let before = e.begin_op - 1;

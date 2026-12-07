@@ -79,9 +79,12 @@ impl<F: Format> Logs<F> {
         file: Option<File>,
         result: Result<u64, FileError>,
     ) {
-        if let Err(e) = result {
-            self.fail(io, WalError::File(e));
-            return;
+        let n = match result {
+            Ok(n) => n,
+            Err(e) => return self.fail(io, WalError::File(e)),
+        };
+        if !self.made_whole(n) {
+            return self.fail(io, WalError::Short);
         }
         self.work.sent = false;
         self.work.make = match self.work.make {
@@ -92,6 +95,7 @@ impl<F: Format> Logs<F> {
             }
             Make::Reserve => {
                 self.work.cursor = 0;
+                self.work.zeroed = 0;
                 Make::Zero
             }
             Make::Zero => {
@@ -129,6 +133,30 @@ impl<F: Format> Logs<F> {
                 Make::Idle
             }
         };
+    }
+
+    /// Whether the write of the step creating is at, of `n` bytes, wrote
+    /// what was submitted: a whole block of a header, a table block or a
+    /// record; the zeros, every byte of the pool once their last write
+    /// has completed.
+    fn made_whole(&mut self, n: u64) -> bool {
+        let g = self.config.geometry;
+        match self.work.make {
+            Make::Heads(_) | Make::Tables(_) | Make::Records(_) => n == u64::from(g.block),
+            Make::Zero => {
+                self.work.zeroed += n;
+                let last = self.work.cursor == g.blocks() && self.work.flying == 1;
+                !last || self.work.zeroed == g.bytes()
+            }
+            Make::Idle
+            | Make::Open
+            | Make::Reserve
+            | Make::BodySync
+            | Make::Sync
+            | Make::DirOpen
+            | Make::DirSync
+            | Make::DirClose => true,
+        }
     }
 
     /// Submit the step creating is at, if it is not in flight.

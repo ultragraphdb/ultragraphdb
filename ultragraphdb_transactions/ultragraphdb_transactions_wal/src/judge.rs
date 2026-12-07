@@ -160,30 +160,20 @@ impl<F: Format> Logs<F> {
     /// Give the log in `slot` the chunks of its chain, up to the first
     /// that is not its own: its chain is cut there.
     fn claim_chain(&mut self, slot: u32) {
-        let doubted = self.logs[slot as usize].doubt;
         let links = self.logs[slot as usize].links;
         for k in 0..links {
             let chunk = self.logs[slot as usize].link(k).chunk;
-            match self.chunks.all[chunk as usize] {
-                Chunk::Free => {
-                    // A deliberate bug the explorations must find: the
-                    // chunks a log is found with not taken for it, so
-                    // that an append goes into a chunk another log owns.
-                    if !cfg!(longshore_mutant = "wal_append_into_others_chunk") {
-                        self.chunks.take(chunk, slot);
-                    }
-                    self.logs[slot as usize].owned += 1;
-                    continue;
+            if self.chunks.all[chunk as usize] == Chunk::Free {
+                // A deliberate bug the explorations must find: the chunks
+                // a log is found with not taken for it, so that an append
+                // goes into a chunk another log owns.
+                if !cfg!(longshore_mutant = "wal_append_into_others_chunk") {
+                    self.chunks.take(chunk, slot);
                 }
-                // Two claims of one standing: the chunk is no one's.
-                Chunk::Owned(other)
-                    if self.logs[other as usize].doubt == doubted && other != slot =>
-                {
-                    self.cut_at(other, chunk);
-                    self.logs[other as usize].hold |= HOLD_CHUNK;
-                }
-                Chunk::Owned(_) | Chunk::Dropped { .. } | Chunk::Kept => {}
+                self.logs[slot as usize].owned += 1;
+                continue;
             }
+            self.contest(slot, chunk);
             let l = &mut self.logs[slot as usize];
             l.hold |= HOLD_CHUNK;
             // A deliberate bug the explorations must find: a held log's
@@ -195,14 +185,30 @@ impl<F: Format> Logs<F> {
             l.links = k;
             // The chunks from the cut on that no other log owns are
             // neither the log's nor free: its entry on disk names them
-            // until the set is opened again.
+            // until the set is opened again. One another log of its
+            // standing owns is named twice as the chunk at the cut is.
             for j in k + 1..links {
                 let after = self.logs[slot as usize].link(j).chunk;
                 if self.chunks.all[after as usize] == Chunk::Free {
                     self.chunks.keep(after);
+                } else {
+                    self.contest(slot, after);
                 }
             }
             return;
+        }
+    }
+
+    /// The log in `slot` names `chunk`, which another log owns: if that
+    /// log's claim is of the same standing, the chunk is no one's, and
+    /// that log is held and its chain cut before it.
+    fn contest(&mut self, slot: u32, chunk: u32) {
+        if let Chunk::Owned(other) = self.chunks.all[chunk as usize] {
+            let doubted = self.logs[slot as usize].doubt;
+            if other != slot && self.logs[other as usize].doubt == doubted {
+                self.cut_at(other, chunk);
+                self.logs[other as usize].hold |= HOLD_CHUNK;
+            }
         }
     }
 

@@ -67,9 +67,9 @@ impl Latencies {
     }
 
     /// The sample `percent` hundredths of the way up, of the samples in
-    /// order; 0 with none.
+    /// order, by nearest rank; 0 with none.
     pub(crate) fn at(&self, percent: u64) -> u32 {
-        let rank = self.count * percent / 100;
+        let rank = (self.count * percent).div_ceil(100).saturating_sub(1);
         let mut seen = 0;
         for (micros, n) in (0u32..).zip(&*self.exact) {
             seen += n;

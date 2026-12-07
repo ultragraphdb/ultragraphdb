@@ -13,6 +13,11 @@ the bench bounds says so. The rows are those of
 **one run a row**. Raw lines: `wal-dgx-spark-compared.jsonl` and
 `wal-macos-compared.jsonl`.
 
+The flush percentiles of `wal_bench` here were taken one sample above the
+nearest rank (the sample at position `count * p / 100` counting from
+0); the bench now takes the nearest rank. With the thousands of
+samples a row holds, each is at most one sample high.
+
 These supersede the comparisons of `wal-first-measurements.md`, whose
 bench bounded most rows by a window of 64 entries, measured one latency
 a `Flushed` rather than one an entry, trimmed only after a log was full,

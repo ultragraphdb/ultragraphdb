@@ -277,15 +277,31 @@ fn an_entry_out_of_its_bounds_is_not_taken(tc: TestCase) {
 /// be compared without arithmetic that overflows.
 #[test]
 fn an_entry_with_ops_at_the_edge_is_parsed_without_a_panic() {
-    let top = u128::from(u64::MAX);
-    for begin in [1, top] {
+    // The last op a log takes is `u64::MAX - 1`: the one after it is
+    // never appended.
+    let last = u128::from(u64::MAX - 1);
+    for begin in [1, last] {
         // identity, born, the beginning, then `F` and `t` at the last op,
         // both ending at block 2 of the one chunk.
-        let fields: raw::EntryFields = [7, 1, begin, 9, 0, top, 5, 0, 2, top, 5, 0, 2, 1, top];
+        let fields: raw::EntryFields = [7, 1, begin, 9, 0, last, 5, 0, 2, last, 5, 0, 2, 1, last];
         let mut bytes = vec![0u8; raw::entry_len(2).unwrap_or(0)];
         assert!(raw::entry_put(&mut bytes, &fields, &[(3, 0)]));
         let read = raw::entry_get(&bytes, [2, 8, 8]);
         assert_eq!(read, Some(Some((fields, 1))), "a log beginning at {begin}");
+    }
+}
+
+/// An op at `u64::MAX` is one no append makes: an entry whose `F` and `t`
+/// name it, else whole, is no entry, so no opening walks past it.
+#[test]
+fn an_entry_with_an_op_no_append_makes_is_no_entry() {
+    let top = u128::from(u64::MAX);
+    for begin in [1, top] {
+        let fields: raw::EntryFields = [7, 1, begin, 9, 0, top, 5, 0, 2, top, 5, 0, 2, 0, 0];
+        let mut bytes = vec![0u8; raw::entry_len(2).unwrap_or(0)];
+        assert!(raw::entry_put(&mut bytes, &fields, &[(3, 0)]));
+        let read = raw::entry_get(&bytes, [2, 8, 8]);
+        assert_eq!(read, None, "`t` at u64::MAX, from {begin}");
     }
 }
 

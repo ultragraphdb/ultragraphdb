@@ -6,6 +6,7 @@
 //! Creating a pool (contract C4).
 
 use super::rig::{sizes, Rig, BLOCK};
+use longshore_common::sim::PlacedFault;
 use longshore_file::check::{must, Kind};
 use longshore_file::FileError;
 use longshore_wal::{Event, LogClass, Policy, Refused, WalError, WalSizes};
@@ -139,4 +140,51 @@ fn a_pool_the_disk_has_no_room_for_is_not_created() {
     // Whatever the attempt left of the file, it has no header.
     let opened = rig.open(Policy::Report);
     assert_eq!(opened, vec![Event::Failed(WalError::NotAPool)]);
+}
+
+/// What opening a pool just created and closed reports, its writes all
+/// whole or, with `short`, the `short`-th file operation cut short.
+fn created_then_opened(short: Option<u64>) -> Vec<Event> {
+    let mut rig = Rig::new(sizes());
+    if let Some(at) = short {
+        rig.io
+            .inner_mut()
+            .place_disk_fault(at, PlacedFault::ShortWrite);
+    }
+    must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
+    assert_eq!(rig.settle(), vec![Event::Ready], "op {short:?} cut short");
+    if short.is_some() {
+        let cut = rig.io.inner_mut().disk_fault_counters().short_write();
+        assert_eq!(cut, 1, "op {short:?} is no write");
+    }
+    must(rig.logs.close(&mut rig.io, &mut rig.x), "close");
+    assert_eq!(rig.settle(), vec![Event::Closed]);
+    rig.open(Policy::Report)
+}
+
+// C4: a write of creating that the disk cuts short, of the zeros, a table
+// block, a record or a header, is finished by the file layer before it is
+// reported: the pool reported ready opens as one created without a fault.
+#[test]
+fn a_write_of_creating_cut_short_is_finished_whole() {
+    let mut clean = Rig::new(sizes());
+    must(
+        clean.logs.create(&mut clean.io, &mut clean.x, "/pool"),
+        "create",
+    );
+    assert_eq!(clean.settle(), vec![Event::Ready]);
+    let writes: Vec<u64> = clean
+        .io
+        .since(0)
+        .enumerate()
+        .filter(|(_, s)| s.describe().0 == Kind::Write)
+        .map(|(i, _)| i as u64 + 1)
+        .collect();
+    // The zeros' writes, two copies of a table block, two of each of two
+    // records, and two of the header.
+    assert!(writes.len() > 8, "{writes:?}");
+    let whole = created_then_opened(None);
+    for at in writes {
+        assert_eq!(created_then_opened(Some(at)), whole, "op {at} cut short");
+    }
 }

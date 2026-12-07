@@ -270,3 +270,67 @@ fn r12_chunks_after_a_claimers_cut_are_free() {
     assert!([0, 4, 5].contains(&into[0]), "a chunk not free: {into:?}");
     assert_eq!(rig.logs.usage().chunks_free(), 2);
 }
+
+/// A chunk named twice found after a claimer's first conflict (C7): log B
+/// in slot 2 names chunks 0 and 1 in an entry a lost table write left on
+/// disk; log A in slot 1 has since taken chunk 0, log C in slot 0 chunk
+/// 1, none in doubt. Judged in slot order C, A, B, chunk 1 is named by B
+/// and C as chunk 0 is by B and A: all three logs are held for a
+/// conflict, whatever the order their slots give.
+#[test]
+fn a_chunk_named_twice_after_a_claimers_conflict_holds_its_owner() {
+    let class = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(2);
+    let sizes = WalSizes::new(8 * u64::from(BLOCK), 6)
+        .with_class(class)
+        .with_class(class)
+        .with_class(class);
+    let mut rig = Rig::new(sizes);
+    must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
+    assert_eq!(rig.settle(), vec![Event::Ready]);
+    let add = |rig: &mut Rig, class: u32| {
+        let log = must(
+            rig.logs
+                .add(&mut rig.io, &mut rig.x, class, 7 + u64::from(class)),
+            "add",
+        );
+        let _ = rig.settle();
+        log
+    };
+    let (c, a, b) = (add(&mut rig, 0), add(&mut rig, 1), add(&mut rig, 2));
+    assert_eq!((c.slot(), a.slot(), b.slot()), (0, 1, 2));
+    let put = |rig: &mut Rig, log: Log, fills: core::ops::RangeInclusive<u8>| {
+        for fill in fills {
+            let _ = rig.append(log, 2 * BLOCK, fill);
+            let _ = rig.settle();
+        }
+    };
+    put(&mut rig, b, 1..=5); // B: chunks 0 and 1
+    let n = rig.io.submitted();
+    rig.io
+        .inner_mut()
+        .place_disk_fault(n + 1, PlacedFault::LostSilent);
+    assert_eq!(rig.logs.truncate(&mut rig.io, &mut rig.x, b, 0), Ok(()));
+    assert_eq!(rig.settle(), vec![Event::Truncated { log: b }]);
+    put(&mut rig, a, 1..=5); // A: chunks 2 and 3
+    put(&mut rig, c, 1..=5); // C: chunks 4 and 5
+    put(&mut rig, a, 6..=8); // A fills chunk 3
+    assert_eq!(rig.logs.trim(&mut rig.io, &mut rig.x, a, 4), Ok(())); // drops chunk 2
+    let _ = rig.settle();
+    let n = rig.io.submitted();
+    put(&mut rig, a, 9..=9); // A takes chunk 0
+    assert_eq!(chunks_written(&rig, n), vec![0]);
+    put(&mut rig, c, 6..=8); // C fills chunk 5
+    assert_eq!(rig.logs.trim(&mut rig.io, &mut rig.x, c, 4), Ok(())); // drops chunk 4
+    let _ = rig.settle();
+    let n = rig.io.submitted();
+    put(&mut rig, c, 9..=9); // C takes chunk 1
+    assert_eq!(chunks_written(&rig, n), vec![1]);
+    let _ = close(&mut rig);
+    let events = rig.open(Policy::Report);
+    let (_, rc) = opened(&events, 0);
+    let (_, ra) = opened(&events, 1);
+    let (_, rb) = opened(&events, 2);
+    assert!(ra.held() && ra.conflict(), "{ra:?}");
+    assert!(rb.held() && rb.conflict(), "{rb:?}");
+    assert!(rc.held() && rc.conflict(), "{rc:?}");
+}

@@ -310,7 +310,7 @@ general checks.
 | Reads in flight (`with_reads`) → `Busy` | `events::a_read_is_refused_while_as_many_wait_to_be_told`: four reads done and their events not taken, the fifth refused. As many in flight at once: no test |
 | Reads: opening walks as many logs at once | Three logs with two reads planned: the explorations with three logs (*bits*, *stale*, *quota*, *three*). No test asserts how many walks run at once |
 | Record's user area → `TooLarge` | `change::a_record_is_durable_by_a_barrier_and_reads_back`, `props blocks::a_record_takes_no_area_larger_than_its_block_leaves` |
-| Ops at `u64::MAX` → `Full` | `events::the_last_op_is_never_the_highest_number`, `props blocks::an_entry_with_ops_at_the_edge_is_parsed_without_a_panic` |
+| Ops at `u64::MAX` → `Full` | `events::the_last_op_is_never_the_highest_number`, `props blocks::an_entry_with_ops_at_the_edge_is_parsed_without_a_panic`, `props blocks::an_entry_with_an_op_no_append_makes_is_no_entry` |
 | Barrier numbers | No test; not reached |
 
 ### The plan (C2)
