@@ -130,13 +130,16 @@ impl Pending {
     }
 
     /// The log is flushed through `op`, seen at `now`: a sample for every
-    /// entry from its last flushed op up to `op`.
-    pub(crate) fn flushed(&mut self, op: u64, now: Instant, into: &mut Latencies) {
+    /// entry from its last flushed op up to `op`. The entries it newly
+    /// covers, sampled or not.
+    pub(crate) fn flushed(&mut self, op: u64, now: Instant, into: &mut Latencies) -> u64 {
         for entry in self.flushed.max(self.before) + 1..=op {
             let micros = now.duration_since(self.times[self.slot(entry)]).as_micros();
             into.add(u32::try_from(micros).unwrap_or(u32::MAX));
         }
+        let covered = op.saturating_sub(self.flushed);
         self.flushed = self.flushed.max(op);
+        covered
     }
 
     /// The measured window starts: what was appended before it is not

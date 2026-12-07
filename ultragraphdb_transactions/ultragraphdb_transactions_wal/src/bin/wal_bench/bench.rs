@@ -60,12 +60,19 @@ pub(crate) struct Bench<IO: Io> {
     len: u32,
     /// Entries above which a log is trimmed ahead; none with `--trim full`.
     ahead: Option<u64>,
+    /// The buffers entries are appended from: with all of them free, no
+    /// entry's write is in flight.
+    pub(crate) extents: usize,
+    /// Entries appended and not yet reported flushed, over every log.
+    pub(crate) unflushed: u64,
 }
 
 impl<IO: Io> Bench<IO> {
-    /// Give every completion to its set, poll, and take the events.
-    pub(crate) fn turn(&mut self, wait: bool, mut on: impl FnMut(&mut Self, usize, Event)) {
-        self.io.tick(wait, &mut self.out).or_die("tick");
+    /// Give every completion to its set, poll if `poll`, and take the
+    /// events. A set that is not polled starts no barrier; what waited
+    /// for room at the backend goes with the completions all the same.
+    pub(crate) fn turn(&mut self, poll: bool, mut on: impl FnMut(&mut Self, usize, Event)) {
+        self.io.tick(false, &mut self.out).or_die("tick");
         while let Some(c) = self.out.pop() {
             let taken = self
                 .sets
@@ -76,7 +83,9 @@ impl<IO: Io> Bench<IO> {
             }
         }
         for n in 0..self.sets.len() {
-            self.sets[n].poll(&mut self.io, &mut self.x);
+            if poll {
+                self.sets[n].poll(&mut self.io, &mut self.x);
+            }
             while let Some(event) = self.sets[n].next_event() {
                 on(self, n, event);
             }
@@ -87,7 +96,7 @@ impl<IO: Io> Bench<IO> {
     pub(crate) fn until(&mut self, mut done: impl FnMut(&Event) -> bool) {
         let mut left = self.sets.len();
         while left > 0 {
-            self.turn(false, |_, _, event| {
+            self.turn(true, |_, _, event| {
                 if matches!(event, Event::Failed(_) | Event::Poisoned(_)) {
                     die(format_args!("{event:?}"));
                 }
@@ -127,6 +136,7 @@ impl<IO: Io> Bench<IO> {
             Ok(op) => {
                 lane.pending.appended(op, at);
                 self.counts.appended += 1;
+                self.unflushed += 1;
                 // The write holds the extent until it completes; then it
                 // is free to take again.
                 let _: bool = self.x.release(extent).or_die("release");
@@ -195,7 +205,7 @@ impl<IO: Io> Bench<IO> {
         if let Event::Flushed { log, op } = event {
             let now = Instant::now();
             let l = s * self.per_set + log.slot() as usize;
-            self.logs[l].pending.flushed(op, now, &mut self.latencies);
+            self.unflushed -= self.logs[l].pending.flushed(op, now, &mut self.latencies);
             self.trim_ahead(l);
         }
         if let Event::Trimmed { log } = event {
@@ -270,7 +280,7 @@ fn add_logs<IO: Io>(b: &mut Bench<IO>, o: &Opts) {
     }
     let mut added = 0;
     while added < b.logs.len() {
-        b.turn(false, |_, _, e| {
+        b.turn(true, |_, _, e| {
             added += usize::from(matches!(e, Event::Added { .. }));
         });
     }
@@ -303,6 +313,8 @@ pub(crate) fn build<IO: Io>(
         size: o.entry,
         len: o.entry_bytes(),
         ahead: (o.trim == Trim::Ahead).then_some(o.room() / 2),
+        extents: 0,
+        unflushed: 0,
     };
     let paths: Vec<String> = (0..o.sets())
         .map(|s| format!("{}/wal_bench-{}-{s}.pool", o.dir, std::process::id()))
@@ -316,6 +328,7 @@ pub(crate) fn build<IO: Io>(
     while let Some(extent) = b.x.take() {
         b.free.push(extent);
     }
+    b.extents = b.free.len();
     fill(&mut b);
     (b, paths)
 }

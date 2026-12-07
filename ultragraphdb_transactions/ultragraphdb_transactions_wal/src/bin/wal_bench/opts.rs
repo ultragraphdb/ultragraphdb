@@ -36,6 +36,8 @@ pub(crate) struct Opts {
     pub(crate) entry: u32,
     pub(crate) depth: u32,
     pub(crate) window: u32,
+    /// Entries a barrier is to cover; 0 for as many as there are.
+    pub(crate) batch: u32,
     pub(crate) chunk: u64,
     pub(crate) quota: u32,
     pub(crate) reads: u32,
@@ -84,6 +86,7 @@ impl Opts {
             entry: 4096,
             depth: 16,
             window: 64,
+            batch: 0,
             chunk: 1 << 20,
             quota: 4,
             reads: 4,
@@ -108,6 +111,7 @@ impl Opts {
                 "--entry" => o.entry = small(value()),
                 "--depth" => o.depth = small(value()),
                 "--window" => o.window = small(value()),
+                "--batch" => o.batch = small(value()),
                 "--chunk" => o.chunk = bytes(&flag, &value()),
                 "--quota" => o.quota = small(value()),
                 "--reads" => o.reads = small(value()),
@@ -126,6 +130,11 @@ impl Opts {
         }
         if o.window < 2 || o.reads == 0 {
             die("--window is at least 2 entries, --reads at least 1");
+        }
+        // A batch is appended whole before any of it is flushed.
+        let share = o.batch.div_ceil(o.logs);
+        if share > o.window {
+            die(format_args!("--batch {} needs --window {share}", o.batch));
         }
         o
     }

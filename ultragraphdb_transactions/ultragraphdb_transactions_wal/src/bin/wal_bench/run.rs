@@ -25,22 +25,67 @@ struct Measured {
     unflushed: u64,
 }
 
-/// Append for `secs` seconds, round the logs; the seconds it took.
-fn spin<IO: Io>(b: &mut Bench<IO>, secs: u64) -> f64 {
+/// Up to `most` appends, round the logs from `next` on, as long as an
+/// extent is free and a log takes one: how many, and whether every log
+/// refused.
+fn appends<IO: Io>(b: &mut Bench<IO>, next: &mut usize, most: u64) -> (u64, bool) {
+    let (mut done, mut refused) = (0, 0);
+    while done < most && refused < b.logs.len() && !b.free.is_empty() {
+        let l = *next % b.logs.len();
+        *next += 1;
+        if b.append(l) {
+            done += 1;
+            refused = 0;
+        } else {
+            refused += 1;
+        }
+    }
+    (done, refused >= b.logs.len())
+}
+
+/// One turn, and the extents the writes gave back.
+fn turn<IO: Io>(b: &mut Bench<IO>, poll: bool) {
+    b.turn(poll, Bench::on_event);
+    while let Some(extent) = b.x.take() {
+        b.free.push(extent);
+    }
+}
+
+/// One batch of `entries`: appended with no set polled, so that no barrier
+/// starts; one poll when every one has landed, so that one barrier covers
+/// them all; then their `Flushed` waited for.
+fn batch<IO: Io>(b: &mut Bench<IO>, next: &mut usize, entries: u64) {
+    let mut left = entries;
+    while left > 0 || b.free.len() < b.extents {
+        let full = b.counts.full;
+        let (done, refused) = appends(b, next, left);
+        left -= done;
+        // Every log refuses and only a barrier changes that: a full log
+        // waits for its trim. The row has too little room for its batch.
+        let stuck = refused && (b.counts.full > full || b.io.outstanding() == 0);
+        turn(b, left > 0 && stuck);
+    }
+    let mut poll = true;
+    while b.unflushed > 0 {
+        turn(b, poll);
+        // Nothing in flight and not all flushed: a barrier that began
+        // before the batch had landed took the poll's place. One more.
+        poll = b.io.outstanding() == 0;
+    }
+}
+
+/// Append for `secs` seconds, round the logs; the seconds it took. With
+/// `--batch`, whole batches; without, as many appends a turn as there are
+/// free extents, and a poll every turn.
+fn spin<IO: Io>(b: &mut Bench<IO>, o: &Opts, secs: u64) -> f64 {
     let start = Instant::now();
     let mut next = 0;
     while start.elapsed() < Duration::from_secs(secs) {
-        // As many appends as there are free extents, round the logs.
-        let mut refused = 0;
-        while refused < b.logs.len() && !b.free.is_empty() {
-            let l = next % b.logs.len();
-            next += 1;
-            refused = if b.append(l) { 0 } else { refused + 1 };
-        }
-        b.turn(false, Bench::on_event);
-        // Extents the writes gave back.
-        while let Some(extent) = b.x.take() {
-            b.free.push(extent);
+        if o.batch > 0 {
+            batch(b, &mut next, u64::from(o.batch));
+        } else {
+            let _: (u64, bool) = appends(b, &mut next, u64::MAX);
+            turn(b, true);
         }
     }
     start.elapsed().as_secs_f64()
@@ -49,10 +94,10 @@ fn spin<IO: Io>(b: &mut Bench<IO>, secs: u64) -> f64 {
 /// The warm-up, its samples and counts thrown away, and then the measured
 /// window.
 fn measure<IO: Io>(b: &mut Bench<IO>, o: &Opts) -> Measured {
-    let _: f64 = spin(b, o.warm);
+    let _: f64 = spin(b, o, o.warm);
     b.restart();
     let (barriers, given) = (b.barriers(), b.io.submitted());
-    let secs = spin(b, o.secs);
+    let secs = spin(b, o, o.secs);
     let barriers = b.barriers() - barriers;
     // What the backend was given is an entry's write, a block of the
     // table, or a barrier's sync; durable writes have no sync.
@@ -121,8 +166,10 @@ pub(crate) fn run<IO: Io>(io: IO, o: &Opts, plan: (Limits, Vec<WalConfig>), n: u
         b.counts.trims,
     );
     println!(
-        ",\"window\":{},\"reads\":{},\"trim\":\"{}\",\"warm\":{},\"set_depth\":{},\"appends\":{appended},\"samples\":{},\"unflushed\":{},\"refused_full\":{},\"refused_window\":{},\"refused_busy\":{},\"held_entries\":{held},\"held_bytes\":{},\"blocks_per_barrier\":{:.2}}}",
+        ",\"window\":{},\"batch\":{},\"bytes_per_barrier\":{:.0},\"reads\":{},\"trim\":\"{}\",\"warm\":{},\"set_depth\":{},\"appends\":{appended},\"samples\":{},\"unflushed\":{},\"refused_full\":{},\"refused_window\":{},\"refused_busy\":{},\"held_entries\":{held},\"held_bytes\":{},\"blocks_per_barrier\":{:.2}}}",
         o.window,
+        o.batch,
+        appended as f64 * f64::from(o.entry_bytes()) / barriers,
         o.reads,
         o.trim.name(),
         o.warm,

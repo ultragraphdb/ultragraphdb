@@ -9,9 +9,9 @@
 //! the pool takes to open again, with what it held.
 //!
 //!   wal_bench [--backend uring|posix] [--logs N] [--entry N] [--depth N]
-//!             [--window N] [--chunk N] [--quota N] [--reads N] [--dsync]
-//!             [--per-log] [--trim ahead|full] [--warm S] [--secs S]
-//!             [--runs N] [--dir P]
+//!             [--window N] [--batch N] [--chunk N] [--quota N] [--reads N]
+//!             [--dsync] [--per-log] [--trim ahead|full] [--warm S]
+//!             [--secs S] [--runs N] [--dir P]
 //!
 //! Sizes take `k`, `m` or `g`. `--depth` is the entry writes in flight
 //! over all logs, and the buffers the entries are appended from.
@@ -44,6 +44,19 @@
 //! opening read. Every entry's body is filled before the warm-up from a
 //! generator, a different one a buffer, and each entry carries its number
 //! in its header and its body's first bytes.
+//!
+//! **A batch**: without `--batch` the sets are polled every turn, so a
+//! barrier covers what happened to land while the one before it ran, and
+//! `entries_per_barrier` and `bytes_per_barrier` say how much that was.
+//! `--batch N` holds it at N entries, over all logs: N are appended, at
+//! most `--depth` in flight, with no set polled; when all have landed the
+//! sets are polled once, so one barrier covers them all; their `Flushed`
+//! is waited for, and then the next N. That is a drive's "write so many
+//! bytes, sync, repeat" with the log between: for D writes in flight and D
+//! a barrier, `--depth D --batch D`. The window is to hold a log's share
+//! of a batch, or the run is refused, and a log's room (`--quota` times
+//! `--chunk`) some four of them: with less, a log fills, a barrier is
+//! started early for its trim, and `refused_full` is not 0.
 //!
 //! **Trimming**: with `--trim ahead` (the default) a log is trimmed
 //! through what it has flushed as soon as it holds more than half of what
