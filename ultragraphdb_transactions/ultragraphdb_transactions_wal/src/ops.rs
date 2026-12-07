@@ -32,7 +32,7 @@ impl<F: Format> Logs<F> {
         if self
             .logs
             .iter()
-            .any(|l| l.slot != Slot::Free && l.identity == identity)
+            .any(|l| l.slot() != Slot::Free && l.identity == identity)
         {
             return Err(Refused::Range);
         }
@@ -41,20 +41,11 @@ impl<F: Format> Logs<F> {
             .into_iter()
             .find(|&s| {
                 let l = &self.logs[s as usize];
-                l.slot == Slot::Free && !l.notes.queued && l.owned == 0
+                l.slot() == Slot::Free && !l.notes.queued && l.owned == 0
             })
             .ok_or(Refused::Full)?;
         let l = &mut self.logs[slot as usize];
-        l.slot = Slot::Adding;
-        l.identity = identity;
-        l.born = 0;
-        l.hold = 0;
-        l.hold_prefix = 0;
-        l.empty_after(0, 0);
-        l.flying = 0;
-        l.shown = 0;
-        l.ride = None;
-        l.area.len = 0;
+        let _: bool = l.life(crate::life::Ev::Add(identity));
         l.change = Change::Add;
         l.stage = Stage::Staged;
         self.due = true;
@@ -69,7 +60,7 @@ impl<F: Format> Logs<F> {
         let _pool = self.ready()?;
         let slot = self.live(log)?;
         let l = &self.logs[slot as usize];
-        let busy = l.slot == Slot::Adding
+        let busy = l.slot() == Slot::Adding
             || l.change != Change::None
             || l.repair != Repair::None
             || l.notes.done.is_some()
@@ -144,7 +135,7 @@ impl<F: Format> Logs<F> {
     ) -> Result<(), Refused> {
         let slot = self.changeable(log)?;
         let l = &self.logs[slot as usize];
-        if l.slot != Slot::Open {
+        if l.slot() != Slot::Open {
             return Err(Refused::Held);
         }
         if through < l.begin_op || through > l.flushed.op {

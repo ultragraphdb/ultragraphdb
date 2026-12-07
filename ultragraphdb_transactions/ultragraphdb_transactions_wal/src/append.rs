@@ -73,7 +73,7 @@ impl<F: Format> Logs<F> {
         let pool = self.ready()?;
         let slot = self.live(log)?;
         let l = &self.logs[slot as usize];
-        match l.slot {
+        match l.slot() {
             Slot::Open => {}
             Slot::Held => return Err(Refused::Held),
             Slot::Free | Slot::Adding => return Err(Refused::Busy),

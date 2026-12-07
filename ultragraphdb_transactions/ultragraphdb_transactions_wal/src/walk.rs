@@ -43,7 +43,7 @@ impl<F: Format> Logs<F> {
         while self.opening.cursor < logs && self.opening.step == Open::Walks {
             let slot = self.opening.cursor;
             let l = &self.logs[slot as usize];
-            if l.slot != Slot::Free {
+            if l.slot() != Slot::Free {
                 let Some(n) = self.jobs.iter().position(|j| *j == Job::Free) else {
                     return;
                 };

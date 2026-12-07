@@ -41,7 +41,7 @@ impl<F: Format> Logs<F> {
         if busy || l.notes.repaired.is_some() {
             return Err(Refused::Busy);
         }
-        match l.slot {
+        match l.slot() {
             Slot::Held => self.repair_held(io, x, pool, slot, entry)?,
             Slot::Open => self.repair_open(io, x, slot, entry)?,
             Slot::Free | Slot::Adding => return Err(Refused::Busy),
@@ -306,7 +306,7 @@ impl<F: Format> Logs<F> {
             Ok(_) => return self.poison(WalError::Short),
             Err(e) => return self.poison(WalError::File(e)),
         }
-        if l.slot == Slot::Held {
+        if l.slot() == Slot::Held {
             l.repair = Repair::Walk { op };
             self.repairs += 1;
         } else {
@@ -330,7 +330,7 @@ impl<F: Format> Logs<F> {
         let Repair::Riding { to, .. } = l.repair else {
             return;
         };
-        let held = l.slot == Slot::Held;
+        let held = l.slot() == Slot::Held;
         if held {
             l.last = l.end_of(to);
         }

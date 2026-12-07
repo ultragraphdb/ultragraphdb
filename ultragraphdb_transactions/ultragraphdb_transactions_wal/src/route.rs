@@ -230,8 +230,8 @@ impl<F: Format> Logs<F> {
             let waiting = l.stage != Stage::Idle
                 || l.area.writing
                 || l.repair != Repair::None
-                || (l.slot == Slot::Open && l.last.op > l.flushed.op);
-            if l.slot == Slot::Free || !waiting {
+                || (l.slot() == Slot::Open && l.last.op > l.flushed.op);
+            if l.slot() == Slot::Free || !waiting {
                 continue;
             }
             l.change = Change::None;

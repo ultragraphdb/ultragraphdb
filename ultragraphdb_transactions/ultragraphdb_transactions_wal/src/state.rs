@@ -182,7 +182,9 @@ pub(crate) struct Tables {
 
 /// A log.
 pub(crate) struct LogState {
-    pub(crate) slot: Slot,
+    /// Where the log's life stands (`life.rs`); always there once the
+    /// slot is made.
+    pub(crate) life: Option<crate::life::Life>,
     pub(crate) generation: u32,
     pub(crate) class: LogClass,
     pub(crate) identity: u64,
@@ -263,8 +265,8 @@ impl LogState {
             raw,
             spans,
         } = tables;
-        LogState {
-            slot: Slot::Free,
+        let mut log = LogState {
+            life: None,
             generation,
             class,
             identity: 0,
@@ -295,7 +297,9 @@ impl LogState {
             repair: Repair::None,
             doubt: false,
             spans,
-        }
+        };
+        log.life = Some(crate::life::Life::start(&mut log));
+        log
     }
 
     /// An empty log that continues after op `after`, whose `sum` is
@@ -421,7 +425,7 @@ impl LogState {
     /// first position: an entry counts positions from there, and names the
     /// chain up to the chunk its target ends in.
     pub(crate) fn shown_entry(&self) -> Entry {
-        let live = matches!(self.slot, Slot::Adding | Slot::Open | Slot::Held);
+        let live = matches!(self.slot(), Slot::Adding | Slot::Open | Slot::Held);
         if !live || (self.change == Change::Remove && self.stage != Stage::Waiting) {
             return Entry::default();
         }

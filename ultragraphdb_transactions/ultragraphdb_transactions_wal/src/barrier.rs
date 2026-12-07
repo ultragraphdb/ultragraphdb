@@ -71,7 +71,7 @@ impl<F: Format> Logs<F> {
     fn wants_writing(&self, slot: usize) -> bool {
         let l = &self.logs[slot];
         l.stage == Stage::Staged
-            || (l.slot == Slot::Open && (l.landed.op > l.flushed.op || l.shown < l.flushed.op))
+            || (l.slot() == Slot::Open && (l.landed.op > l.flushed.op || l.shown < l.flushed.op))
     }
 
     /// Take every changed log's entry, at this moment, into the staged
@@ -139,7 +139,7 @@ impl<F: Format> Logs<F> {
                         | Change::Remove
                         | Change::Unmark
                 );
-            if l.slot == Slot::Held && !resolving {
+            if l.slot() == Slot::Held && !resolving {
                 stage_held(l, bytes, number);
                 continue;
             }
@@ -293,7 +293,7 @@ impl<F: Format> Logs<F> {
             // raising `flushed` of a log truncated under it.
             let unchanged = ride.changes == l.changes
                 || cfg!(longshore_mutant = "wal_barrier_raises_truncated");
-            let raises = l.slot == Slot::Open && unchanged;
+            let raises = l.slot() == Slot::Open && unchanged;
             // Another: `flushed` raised past an entry not durable, to
             // what has landed since the barrier took its target.
             let reached = if cfg!(longshore_mutant = "wal_flushed_past_durable") {
@@ -310,7 +310,7 @@ impl<F: Format> Logs<F> {
                 l.notes.flushed = Some(reached.op);
                 eventful = true;
             }
-            if l.slot == Slot::Open && l.change != Change::Remove && l.shown < l.flushed.op {
+            if l.slot() == Slot::Open && l.change != Change::Remove && l.shown < l.flushed.op {
                 // The entry on disk shows less flushed than was reported:
                 // another barrier confirms it.
                 self.due = true;
@@ -346,23 +346,16 @@ impl<F: Format> Logs<F> {
         l.stage = Stage::Idle;
         l.notes.done = Some(change);
         match change {
-            Change::Add => l.slot = Slot::Open,
+            Change::Add => {
+                let _: bool = l.life(crate::life::Ev::Added);
+            }
             Change::Remove => {
-                l.slot = Slot::Free;
-                l.generation = l.generation.wrapping_add(1);
-                l.identity = 0;
-                l.area.len = 0;
-                // A held log's mark goes with it: the slot's next log is
-                // written without it.
-                l.hold = 0;
-                l.hold_prefix = 0;
+                let _: bool = l.life(crate::life::Ev::Removed);
             }
             Change::Truncate { .. } | Change::Reset { .. } => {
                 // A held log's user resolved it. What it took above the
                 // `flushed` its entry showed is flushed by the next barrier.
-                l.slot = Slot::Open;
-                l.hold = 0;
-                l.hold_prefix = 0;
+                let _: bool = l.life(crate::life::Ev::Cut);
                 if l.landed.op > l.flushed.op || l.shown < l.flushed.op {
                     self.due = true;
                 }
@@ -381,11 +374,8 @@ impl<F: Format> Logs<F> {
                     l.notes.repaired = Some(to);
                 }
                 l.repair = Repair::None;
-                if l.slot == Slot::Held {
-                    // The last repair of a held log: it is whole to `t`.
-                    l.slot = Slot::Open;
-                    l.last = l.landed;
-                    l.flushed = l.landed;
+                // The last repair of a held log: it is whole to `t`.
+                if l.life(crate::life::Ev::Repaired) {
                     self.due = true;
                 }
             }

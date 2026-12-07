@@ -248,7 +248,7 @@ impl<F: Format> Logs<F> {
     /// The slot of `log`, if the handle is not stale.
     pub(crate) fn live(&self, log: Log) -> Result<u32, Refused> {
         match self.logs.get(log.slot as usize) {
-            Some(l) if l.generation == log.generation && l.slot != crate::state::Slot::Free => {
+            Some(l) if l.generation == log.generation && l.slot() != crate::state::Slot::Free => {
                 Ok(log.slot)
             }
             Some(_) | None => Err(Refused::Stale),
@@ -271,7 +271,7 @@ impl<F: Format> Logs<F> {
         let held = self
             .logs
             .iter()
-            .filter(|l| l.slot != crate::state::Slot::Free);
+            .filter(|l| l.slot() != crate::state::Slot::Free);
         let reading = self.reads.iter().filter(|r| r.is_some()).count();
         Usage {
             logs: count(held.count()),

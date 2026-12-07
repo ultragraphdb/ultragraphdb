@@ -37,7 +37,7 @@ impl<F: Format> Logs<F> {
         let slot = self.live(log)?;
         let g = self.config.geometry;
         let l = &self.logs[slot as usize];
-        if l.slot == Slot::Adding || !l.holds(op) {
+        if l.slot() == Slot::Adding || !l.holds(op) {
             return Err(Refused::Range);
         }
         let note = *l.note(op);

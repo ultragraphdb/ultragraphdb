@@ -85,7 +85,7 @@ impl<F: Format> Digest for Logs<F> {
 /// the last of them.
 fn digest_log(l: &LogState, opening: bool, d: &mut Digester) {
     let LogState {
-        slot,
+        life,
         generation,
         // Fixed when the set is built.
         class: _,
@@ -121,7 +121,7 @@ fn digest_log(l: &LogState, opening: bool, d: &mut Digester) {
         // read nowhere else.
         doubt: _,
     } = l;
-    d.add(&(slot, generation, identity, born, begin_op, begin_parent));
+    d.add(&(life, generation, identity, born, begin_op, begin_parent));
     d.add(&(begin, first_pos, links, owned, last, landed, flushed));
     d.add(&(flying, change, stage, shown, area, notes, hold, hold_prefix));
     // The count only ever tells whether the log changed under a barrier.
@@ -138,7 +138,7 @@ fn digest_log(l: &LogState, opening: bool, d: &mut Digester) {
     for op in (*begin_op..).take(held) {
         d.add(l.note(op));
     }
-    if opening || *slot == Slot::Held {
+    if opening || l.slot() == Slot::Held {
         d.add(raw);
     }
 }

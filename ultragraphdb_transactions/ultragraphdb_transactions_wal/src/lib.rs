@@ -29,6 +29,7 @@ mod format;
 mod geometry;
 mod handle;
 mod judge;
+mod life;
 mod logs;
 mod make;
 mod open;

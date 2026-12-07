@@ -75,7 +75,7 @@ impl<F: Format> Logs<F> {
         for doubted in [false, true] {
             for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
                 let l = &self.logs[slot as usize];
-                if l.slot != Slot::Free && l.doubt == doubted {
+                if l.slot() != Slot::Free && l.doubt == doubted {
                     self.claim_chain(slot);
                 }
             }
@@ -102,7 +102,7 @@ impl<F: Format> Logs<F> {
         let len = l.area.len as usize;
         let (from, to) = (RECORD_HEAD as usize, slot as usize * room);
         self.areas[to..to + len].copy_from_slice(&block[from..from + len]);
-        l.slot = Slot::Open;
+        let _: bool = l.life(crate::life::Ev::Found);
         l.identity = e.identity;
         l.born = e.born;
         l.begin_op = e.begin_op;
@@ -147,7 +147,7 @@ impl<F: Format> Logs<F> {
             for b in a + 1..self.logs.len() {
                 let (x, y) = (&self.logs[a], &self.logs[b]);
                 let twice =
-                    x.slot != Slot::Free && y.slot != Slot::Free && x.identity == y.identity;
+                    x.slot() != Slot::Free && y.slot() != Slot::Free && x.identity == y.identity;
                 if twice {
                     self.logs[a].hold |= HOLD_CHUNK;
                     self.logs[b].hold |= HOLD_CHUNK;
@@ -338,7 +338,7 @@ impl<F: Format> Logs<F> {
     /// Judge every log by its prefix; opening's barrier is next.
     pub(crate) fn judged(&mut self) {
         for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
-            if self.logs[slot as usize].slot != Slot::Free {
+            if self.logs[slot as usize].slot() != Slot::Free {
                 self.judge(slot);
             }
         }
@@ -390,7 +390,7 @@ impl<F: Format> Logs<F> {
             self.alone_truncate(slot, prefix);
             return;
         } else {
-            l.slot = Slot::Held;
+            let _: bool = l.life(crate::life::Ev::Held);
             l.hold_prefix = if was == 0 {
                 prefix
             } else {

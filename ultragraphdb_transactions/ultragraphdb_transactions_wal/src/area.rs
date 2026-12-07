@@ -36,7 +36,7 @@ impl<F: Format> Logs<F> {
         let slot = self.live(log)?;
         let g = self.config.geometry;
         let l = &self.logs[slot as usize];
-        let taking = matches!(l.slot, Slot::Open | Slot::Held) && l.change != Change::Remove;
+        let taking = matches!(l.slot(), Slot::Open | Slot::Held) && l.change != Change::Remove;
         if !taking || l.area.writing || l.notes.record_set {
             return Err(Refused::Busy);
         }
