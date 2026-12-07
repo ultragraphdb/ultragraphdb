@@ -188,6 +188,11 @@ impl Run {
     /// the last opening reported: every log is found exactly as it was
     /// then (C7, *What opening makes durable before it reports*).
     pub fn reopen_checked(&mut self, same: bool) {
+        let _: Vec<Event> = self.reopen_judged(same);
+    }
+
+    /// `reopen_checked`, giving what the opening reported.
+    pub fn reopen_judged(&mut self, same: bool) -> Vec<Event> {
         let events = self.rig.open(Policy::Report);
         assert_eq!(
             events.last(),
@@ -218,6 +223,7 @@ impl Run {
         // The opening wrote again every copy it found damaged.
         self.flipped = false;
         self.torn = false;
+        events
     }
 
     /// What a reopening found of slot `s`, against the model.

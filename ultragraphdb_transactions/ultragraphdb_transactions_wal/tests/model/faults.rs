@@ -9,7 +9,7 @@
 //! effect; the process ended with its writes kept; and the power lost
 //! again while the pool is being opened.
 
-use super::rig::BLOCK;
+use super::rig::{opened, BLOCK};
 use super::run::Run;
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::{fail, must};
@@ -207,15 +207,46 @@ impl Run {
                 self.rig.io.outstanding()
             );
         }
+        let reported = self.reported_ready();
         if self.draw.below(2) == 0 {
             self.power_loss();
         } else {
             self.process_exit();
         }
-        self.reopen_checked(false);
+        let events = self.reopen_judged(false);
+        // What the cut-off opening reported was durable before it did
+        // (C7): the next finds each log to at least that prefix.
+        for &(slot, prefix) in &reported {
+            let (_, found) = opened(&events, slot);
+            if found.prefix() < prefix {
+                fail(format_args!(
+                    "{}: slot {slot} reported to {prefix} by an opening cut off after it was \
+                     ready, found to {} by the next (C7): {events:?}",
+                    self.what,
+                    found.prefix()
+                ));
+            }
+        }
         if self.draw.below(3) == 0 {
             self.power_loss();
             self.reopen_checked(true);
         }
+    }
+
+    /// The prefix each log was reported opened to, if the opening has
+    /// reported it is ready; none otherwise.
+    fn reported_ready(&self) -> Vec<(u32, u64)> {
+        let events = &self.rig.events;
+        if !events.contains(&Event::Ready) {
+            return Vec::new();
+        }
+        let opened = events.iter().filter_map(|e| {
+            if let Event::Opened { log, report } = *e {
+                Some((log.slot(), report.prefix()))
+            } else {
+                None
+            }
+        });
+        opened.collect()
     }
 }

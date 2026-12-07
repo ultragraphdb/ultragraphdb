@@ -12,7 +12,7 @@ use super::close;
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::{must, Kind};
 use longshore_wal::raw::{part_at, Part};
-use longshore_wal::{Event, Log, LogClass, Policy, WalSizes};
+use longshore_wal::{Event, Log, LogClass, Policy, Refused, WalSizes};
 
 fn two_classes() -> WalSizes {
     let class = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(2);
@@ -58,7 +58,6 @@ fn r3_a_conflict_found_in_the_first_pass_empties_both_chains() {
     assert_eq!(rig.logs.truncate(&mut rig.io, &mut rig.x, a, 4), Ok(()));
     let ev = rig.settle();
     assert_eq!(ev, vec![Event::Truncated { log: a }]);
-    eprintln!("R3 lost op: {:?}", rig.io.at(n).map(|s| s.describe()));
     // B: fills chunk 2, goes on in 3, trims 2 away, fills 3, and takes chunk 1.
     // identity 8 entries: Rig::entry seals with the log's identity on append.
     for fill in 1..=5 {
@@ -74,47 +73,36 @@ fn r3_a_conflict_found_in_the_first_pass_empties_both_chains() {
     assert_eq!(rig.logs.last(b), Ok(9));
     let _ = close(&mut rig);
     let events = rig.open(Policy::Report);
-    eprintln!("R3 open: {events:?}");
     let (a2, ra) = opened(&events, 0);
     let (b2, rb) = opened(&events, 1);
     assert!(ra.held() && ra.conflict() && rb.held() && rb.conflict());
-    eprintln!(
-        "R3 A prefix {} (contract: 4), B prefix {} (contract: 8)",
-        ra.prefix(),
-        rb.prefix()
-    );
     assert_eq!((ra.prefix(), rb.prefix()), (4, 8));
-    // quota leak: A accepted at its prefix, and what it can append
-    // counted. A truncation at or below the prefix ends a hold (C7).
-    let t = rig.logs.truncate(&mut rig.io, &mut rig.x, a2, 4);
-    eprintln!("R3 truncate(A, 4) = {t:?}");
-    assert_eq!(t, Ok(()));
-    assert_eq!(rig.settle(), [Event::Truncated { log: a2 }]);
+    // A held log is resolved by a truncation at its prefix: it is taken.
+    assert_eq!(rig.logs.truncate(&mut rig.io, &mut rig.x, a2, 4), Ok(()));
+    assert_eq!(rig.settle(), vec![Event::Truncated { log: a2 }]);
     assert_eq!(rig.logs.remove(&mut rig.io, &mut rig.x, b2), Ok(()));
-    let ev = rig.settle();
-    eprintln!("R3 remove B: {ev:?}");
-    // A's chain is its chunk 0, full with ops 1 to 4; its quota of two
-    // takes one chunk more, four entries of two blocks: ops 5 to 8, and
-    // then the quota is reached. The chunk named twice is no one's and
-    // counts in no quota (C7).
-    let mut taken = Vec::new();
-    let mut refusal = None;
-    for fill in 1..=8u8 {
+    assert_eq!(rig.settle(), vec![Event::Removed { log: b2 }]);
+    // No chunk of A's quota leaked to the conflict: emptied, A takes the
+    // whole quota again, two chunks of eight blocks, eight two-block
+    // entries, and not a ninth.
+    assert_eq!(rig.logs.reset(&mut rig.io, &mut rig.x, a2, 4, 0), Ok(()));
+    assert_eq!(rig.settle(), vec![Event::Reset { log: a2 }]);
+    let mut taken = 0;
+    let mut refused = None;
+    for fill in 1..=9u8 {
         let (extent, spans) = rig.entry(2 * BLOCK, fill);
-        let r = rig.logs.append(&mut rig.io, &mut rig.x, a2, &spans);
-        let _ = rig.x.release(extent);
+        let appended = rig.logs.append(&mut rig.io, &mut rig.x, a2, &spans);
+        let _: bool = must(rig.x.release(extent), "release");
         let _ = rig.settle();
-        match r {
-            Ok(op) => taken.push(op),
+        match appended {
+            Ok(_) => taken += 1,
             Err(e) => {
-                refusal = Some(e);
+                refused = Some(e);
                 break;
             }
         }
     }
-    eprintln!("R3 A appended {taken:?}, then {refusal:?}");
-    assert_eq!(taken, [5, 6, 7, 8]);
-    assert_eq!(refusal, Some(longshore_wal::Refused::Full));
+    assert_eq!((taken, refused), (8, Some(Refused::Full)));
 }
 
 /// The pool of R3 with the conflict made and found by one opening, and

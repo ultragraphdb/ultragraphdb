@@ -14,7 +14,7 @@
 use super::rig::{opened, sizes, Rig, BLOCK};
 use hegel::generators as gs;
 use hegel::TestCase;
-use longshore_common::io::Io;
+use longshore_common::io::{Io, Op};
 use longshore_file::check::{must, Kind};
 use longshore_wal::raw::{part_at, Part};
 use longshore_wal::{Event, Log, Policy, WalError};
@@ -108,6 +108,32 @@ impl History {
         }
     }
 
+    /// The chunks the log's entries lie in, as the set reads them.
+    fn chunks(&mut self) -> Vec<u32> {
+        let _: Vec<Event> = self.rig.settle();
+        let block = u64::from(BLOCK);
+        let mut chunks = Vec::new();
+        for (op, _, _) in self.entries.clone() {
+            let from = self.rig.submitted();
+            assert!(self.read(self.log, op).is_ok(), "op {op} reads back");
+            let reads = self.rig.io.since(from).filter_map(|sent| {
+                if let Op::FileRead { len, file_off, .. } = sent.op() {
+                    Some((file_off, u64::from(len)))
+                } else {
+                    None
+                }
+            });
+            for (off, len) in reads.collect::<Vec<_>>() {
+                for b in off / block..(off + len).div_ceil(block) {
+                    if let Some(Part::Chunk(chunk)) = part_at(&self.rig.config, b) {
+                        chunks.push(chunk);
+                    }
+                }
+            }
+        }
+        chunks
+    }
+
     /// Close the pool, with everything flushed.
     fn close(&mut self) {
         let _: Vec<Event> = self.rig.settle();
@@ -141,6 +167,7 @@ fn a_log_walked_on_a_damaged_disk_is_whole_or_held_at_what_reads(tc: TestCase) {
     for _ in 0..below(&tc, 40) {
         h.step(&tc);
     }
+    let chunks = h.chunks();
     h.close();
     // Bits flipped in the closed pool: none, one, or a few; each anywhere,
     // or in the first hundred bytes of an entry the history wrote, since
@@ -210,8 +237,29 @@ fn a_log_walked_on_a_damaged_disk_is_whole_or_held_at_what_reads(tc: TestCase) {
         }
         return;
     }
-    // Held: every entry of its prefix reads back as one appended with
-    // its op, through whichever copy of the table it was found (W4, W11).
+    // Held: for a bit flipped in its block of the table, or in a chunk
+    // its entries lie in; nothing else may hold it.
+    let holds = |p: &Option<Part>| {
+        matches!(p, Some(Part::Table(..)))
+            || matches!(*p, Some(Part::Chunk(chunk)) if chunks.contains(&chunk))
+    };
+    assert!(
+        hit.iter().any(holds),
+        "{hit:?}, chunks {chunks:?}: {report:?}"
+    );
+    // Every op through the log's last is in the prefix, or among those
+    // the report names missing or unjudged (W3).
+    let within =
+        |range: Option<(u64, u64)>, op: u64| range.is_some_and(|(a, b)| (a..=b).contains(&op));
+    for op in report.first()..=h.last() {
+        assert!(
+            op <= report.prefix() || within(report.missing(), op) || within(report.unjudged(), op),
+            "op {op} of {} is neither in the prefix nor reported: {report:?}, {hit:?}",
+            h.last()
+        );
+    }
+    // Every entry of its prefix reads back as one appended with its op,
+    // through whichever copy of the table it was found (W4, W11).
     for op in report.first()..=report.prefix() {
         let read = h.read(log, op);
         let appended = h

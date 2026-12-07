@@ -137,6 +137,14 @@ impl Run {
         let (io, x) = (&mut self.rig.io, &mut self.rig.x);
         if self.rig.logs.trim(io, x, log, through).is_ok() {
             self.change_taken(s, "a trim");
+            // A trim goes from the log's beginning to its `flushed`.
+            if through < now.first || through > now.flushed {
+                fail(format_args!(
+                    "{}: a trim of slot {s} through {through} accepted, the log \
+                     beginning at {} and flushed through {}",
+                    self.what, now.first, now.flushed
+                ));
+            }
             // A trim leaves the log's later entries, and appends go on:
             // both histories take them.
             let gone = usize::try_from(through + 1 - now.first).unwrap_or(0);

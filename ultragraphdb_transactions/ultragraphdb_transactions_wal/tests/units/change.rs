@@ -293,6 +293,23 @@ fn a_close_completes_what_is_in_flight_and_then_reports() {
 }
 
 #[test]
+fn a_trim_above_flushed_is_refused_though_the_log_holds_the_op() {
+    let (mut rig, log) = Rig::with_log();
+    let _: u64 = rig.append(log, 100, 1);
+    let _: Vec<Event> = rig.settle();
+    let _: u64 = rig.append(log, 100, 2);
+    assert_eq!((rig.logs.flushed(log), rig.logs.last(log)), (Ok(1), Ok(2)));
+    assert_eq!(
+        rig.logs.trim(&mut rig.io, &mut rig.x, log, 2),
+        Err(Refused::Range),
+        "op 2 is appended, not flushed"
+    );
+    assert_eq!(rig.logs.trim(&mut rig.io, &mut rig.x, log, 1), Ok(()));
+    let events = rig.settle();
+    assert!(events.contains(&Event::Trimmed { log }), "{events:?}");
+}
+
+#[test]
 fn a_failed_sync_poisons_every_log() {
     let (mut rig, a) = Rig::with_log();
     let b = rig.add(8);
