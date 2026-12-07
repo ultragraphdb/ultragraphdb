@@ -1,5 +1,16 @@
 # longshore_wal: appends, flushes and opening
 
+> **Superseded.** The review of `add-wal`'s group 5 found that the bench
+> these rows came from bounded most of them by a window of 64 entries,
+> took one latency a `Flushed` rather than one an entry and started its
+> clock after sealing, trimmed a log only once it was full, wrote zeros,
+> had no warm-up, and ran the Mac's 1 MiB row with 16 MiB chunks and its
+> sixteen-log row disturbed. Its ratios, its rule of sixteen times what
+> a log has in flight, and its opening rates are not established by
+> them. The comparisons are measured again with the fixed bench in
+> `wal-compared.md`, and how much a sync should cover in
+> `wal-batch-size.md`. The rows below are kept as they were measured.
+
 Measured with `longshore-bench`'s `wal_bench` (task 5.1 of `add-wal`),
 one thread, three seconds a row: on this Mac and in its Linux container
 on 2026-12-04 and 2026-12-05, one run a row, and on a DGX Spark's NVMe

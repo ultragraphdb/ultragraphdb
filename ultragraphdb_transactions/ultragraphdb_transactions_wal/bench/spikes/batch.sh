@@ -13,11 +13,13 @@
 # Parts: control (does the drive treat zeros as other bytes), drive (the
 # yardstick), wal-batch (the log, a sync for a batch of a chosen size),
 # wal-own (the log as it runs, a sync for what landed during the last) and
-# wal-top (the largest batches), and rounds (entries the size of
-# UltraGraphDB's rounds). The first four when none is named. One JSON line a row
+# wal-top (the largest batches), rounds (entries the size of
+# UltraGraphDB's rounds), compare (one sync for all logs against one a
+# log, and against durable writes) and opening (time to open by what the
+# pool holds). The first four when none is named. One JSON line a row
 # on stdout, each with the part and what the row was asked to be; SECS a
 # row (3), REST seconds before each (4): this drive is slower for a while
-# after a row that wrote much. The work dir is made, and removed at the
+# after a row that wrote much. BACKEND is uring (the default) or posix. The work dir is made, and removed at the
 # end.
 set -u
 bin=$1
@@ -33,7 +35,7 @@ trap 'rm -rf "$work"' EXIT
 # every $3 writes (0: none but the last).
 drive() {
     sleep "$rest"
-    "$bin/file_bench" --backend uring --api raw --phase write --direct \
+    "$bin/file_bench" --backend "${BACKEND:-uring}" --api raw --phase write --direct \
         --write-size "$1" --depth "$2" --sync-every "$3" \
         --file-size 2g --secs "$secs" --runs 1 --path "$work/drive.dat" |
         sed "s/^{/{\"part\":\"drive\",/"
@@ -46,7 +48,7 @@ wal() {
     sleep "$rest"
     logs=$1 entry=$2 depth=$3 window=$4 chunk=$5
     shift 5
-    "$bin/wal_bench" --backend uring --logs "$logs" --entry "$entry" \
+    "$bin/wal_bench" --backend "${BACKEND:-uring}" --logs "$logs" --entry "$entry" \
         --depth "$depth" --window "$window" --chunk "$chunk" --quota 4 \
         --secs "$secs" --runs 1 --dir "$work" "$@" |
         sed "s/^{/{\"part\":\"$part\",/"
@@ -135,6 +137,50 @@ for part in $parts; do
         wal 64 1m 64 16 16m
         wal 16 256k 16 16 4m
         wal 64 256k 64 16 4m
+        ;;
+    compare)
+        # One sync for every log against a set and a sync a log, and group
+        # syncs against durable writes, with a window and room that do not
+        # bind: what the first measurements could not separate.
+        for flags in "" "--per-log" "--dsync"; do
+            # $flags is a list of words.
+            # shellcheck disable=SC2086
+            {
+                wal 16 4k 256 1024 16m $flags
+                wal 100 4k 1000 256 4m $flags
+            }
+        done
+        for flags in "" "--dsync"; do
+            # shellcheck disable=SC2086
+            {
+                wal 1 4k 16 1024 16m $flags
+                wal 1 64k 16 1024 64m $flags
+            }
+        done
+        ;;
+    opening)
+        # How long an opening takes by what the pool holds: a log keeps
+        # about half its room, four chunks, so the chunk sets the entries
+        # held. One log, then sixteen walked four and sixteen at once.
+        for c in 1m 4m 16m 64m; do wal 1 4k 64 256 "$c"; done
+        for c in 4m 16m 64m 256m; do wal 1 64k 64 256 "$c"; done
+        for c in 64m 256m; do wal 1 1m 16 64 "$c"; done
+        wal 16 4k 256 80 16m --reads 4
+        wal 16 4k 256 80 16m --reads 16
+        ;;
+    compare-posix)
+        # The comparison on the portable backend, where durable writes are
+        # refused on macOS: one sync for every log against one a log.
+        for flags in "" "--per-log"; do
+            # shellcheck disable=SC2086
+            {
+                wal 16 4k 256 1024 16m $flags
+                wal 100 4k 1000 256 4m $flags
+            }
+        done
+        wal 1 4k 16 1024 16m
+        wal 1 64k 16 1024 64m
+        wal 1 1m 8 64 256m
         ;;
     *)
         echo "no part $part" >&2

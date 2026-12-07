@@ -140,19 +140,28 @@ block costs*.
 | `reads()` | Reads in flight, and reads done whose `Read` was not yet taken; at most `with_reads` |
 | `barriers()` | Barriers completed since the pool was created or opened, the opening's own among them; each is one sync of the pool, or none with durable writes |
 
-How large to make a log, from the measurements on an NVMe drive
-(`bench/results/wal-first-measurements.md`):
+How large to make a log, from the measurements in
+`bench/results/wal-compared.md` and `bench/results/wal-batch-size.md`
+(a DGX Spark's NVMe, whose sync costs a millisecond, and a laptop's SSD):
 
-- **Room, not chunk size, sets the speed.** A log that fills waits for a
-  trim's barrier. Give a log a quota, in bytes, of at least sixteen
-  times what it has in flight (entries in flight times their size);
-  with entries of 1 MiB the gain goes on to thirty-two times. Chunks of
-  1 MiB and of 16 MiB that give the same room append the same.
-- **Opening is paid by the entry.** Every entry a log holds is read and
-  verified, one read an entry, some 22,000 small entries a second over
-  four logs on that drive: a gibibyte of 4 KiB entries opens in about
-  twelve seconds, a quarter of one of 64 KiB entries in under one. A
-  log of small entries is kept short by trimming.
+- **A window that does not bind.** The window is what a log may have
+  appended and not yet flushed. Sixteen logs with a window of 80 entries
+  each appended 364,573 entries a second; with 1,024, 623,282, refused
+  nothing, and held some 165 each appended and not flushed: two to three
+  syncs' worth. Make the window a few syncs' worth of what a log
+  appends.
+- **Room for the window and more.** A log is trimmed through what it has
+  flushed; rows whose room (quota times chunk) was at least four times
+  the window were not refused for a full log.
+- **How much a sync covers** follows from the drive: the bytes a sync
+  covers that give half of what the drive takes are the drive's rate
+  times what a sync costs, some 19 MiB on that drive. With 1 MiB entries,
+  4 to 16 a sync gave 2.1 to 5.0 GB/s flushed in 1.9 to 2.9 ms at the
+  median.
+- **Opening is paid by the entry.** A log is walked one read after
+  another, some 5,000 entries a second whatever their size, and logs
+  walked at once (`with_reads`) add up. A log of many small entries is
+  kept short by trimming.
 
 ## The format
 
@@ -243,12 +252,16 @@ the next batch's barrier.
 
 With durable writes (`with_durable_writes`, `O_DSYNC`) each write is
 durable when it completes and the barrier is the table's writes alone.
-Which is faster is a property of the drive; the bench measures both. On
-an NVMe drive whose sync takes a good millisecond, group syncs appended
-three to four times as much as durable writes with sixteen and with a
-hundred logs, and the two were close with one log; on a laptop's drive,
-whose sync takes six, one sync for a hundred logs is the whole point.
-Group syncs are the default.
+Which is faster is a property of the drive. On an NVMe drive whose sync
+costs a millisecond (`bench/results/wal-compared.md`), group syncs
+appended more than durable writes in every row: 1.6 times as much with
+one log of 4 KiB entries, 3.6 to 4.6 times otherwise. Durable writes
+flushed sooner for one log of small entries alone (1.35 ms against 2.28
+ms at the median). One sync for every log appended about twice as much
+as a set and a sync a log, sixteen and a hundred logs alike, and
+flushed five to six times sooner. **Group syncs are the default**, and
+`with_durable_writes(true)` is for a set of one log of small entries
+that wants the lowest latency more than throughput.
 
 A failed sync, or a failed write of an entry, a record or a table block,
 **poisons** the set: nothing more is reported flushed, every operation in
@@ -529,7 +542,8 @@ A barrier that fails while a pool is being opened fails the opening:
 |---|---|---|
 | Contract suite | A log that keeps what it is given across a close and an opening, the refusals, two sets on one backend; on the simulator, `kqueue`/`epoll` with real files, and `io_uring` | `cargo test -p longshore_wal --test wal_contract`; `wal_uring` in `scripts/test-linux.sh` |
 | Unit tests | Each row of the contract's tables on the simulator: the plan and each of its refusals, the default format's bytes and a format of the user's, appending, the barrier, changes, events and their order, what each call refuses, the backend short of room, opening, holds, repairs | `cargo test -p longshore_wal --test wal_units` |
-| Model test | Seeded operations on two logs against a model of the histories a crash may leave; campaigns clean, power losses, failed syncs, flipped bits; a failure replays with `WAL_MODEL=Campaign:seed` | `cargo test --release -p longshore_wal --test wal_model` (`WAL_MODEL_SEEDS=n` for more seeds) |
+| Model test | Seeded operations on two logs against a model of the histories a crash may leave; nine campaigns (clean, power losses, failed syncs, flipped bits, silent faults, reported errors, process exits, crashes while opening, blocks torn within themselves); a failure replays with `WAL_MODEL=Campaign:seed` | `cargo test --release -p longshore_wal --test wal_model campaigns::` (`WAL_MODEL_SEEDS=n` for more seeds) |
+| Explorations | Every order of completions, every power loss and exit, and the faults each scenario names, within stated bounds, against the same model: thirteen scenarios of logs and one of creating a pool; twenty deliberate bugs, each of which one must find | `scripts/test-explore.sh` (`--mutants` for the bugs); also in the Linux container |
 | Allocation guard | Nothing allocated after build | `cargo test -p longshore_wal --test wal_alloc` |
 | Property tests | The on-disk codecs, the plan, a body fed in pieces, and the walk over drawn histories with bits flipped | `cargo test -p longshore_wal --test wal_props` |
 | Fuzz targets | `wal_blocks`: the parsers of what opening reads. `wal_open`: the opening of a pool whose blocks the fuzzer edited, checksums made right | `scripts/fuzz.sh wal_blocks`, `scripts/fuzz.sh wal_open` |
