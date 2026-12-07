@@ -20,7 +20,7 @@
 //! This module is test code shipped in the library, and the only part of
 //! the crate that panics: a check that fails unwinds through
 //! `longshore_file::check::fail`, as a failed assertion does. Nothing in
-//! [`Logs`] or the rest of the crate calls into it.
+//! [`Logs`](crate::Logs) or the rest of the crate calls into it.
 
 use crate::{Event, Log, LogClass, Policy, Refused, WalSizes};
 use longshore_common::io::{Io, Limits};
