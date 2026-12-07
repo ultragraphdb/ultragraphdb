@@ -5,10 +5,11 @@ replicated state machines, queues. It writes entries straight from the
 memory they are in, makes many logs durable with one sync, and tells you
 exactly what it found when it opens again after a crash.
 
-> **Status:** in development, not yet published on crates.io and not yet
-> part of the `longshore` crate. It is being built by the OpenSpec change
-> [`add-wal`](../../openspec/changes/add-wal/), whose `design.md` is its
-> contract.
+> **Status:** built, explored and measured on a real drive; not yet
+> published on crates.io and not yet part of the `longshore` crate. It
+> was built by the OpenSpec change
+> [`add-wal`](../../openspec/changes/archive/2026-12-07-add-wal/), whose
+> `design.md` is its contract.
 
 ## Features
 

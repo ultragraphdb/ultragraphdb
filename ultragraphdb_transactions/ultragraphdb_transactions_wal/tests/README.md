@@ -1,7 +1,7 @@
 # The tests of `longshore_wal`, against its contract
 
 This file maps the contract of the write-ahead log
-(`openspec/changes/add-wal/design.md`: C1 to C13, the invariants W1 to
+(`openspec/changes/archive/2026-12-07-add-wal/design.md`: C1 to C13, the invariants W1 to
 W12, the state tables, the table of `Files` outcomes, the bounds) to the
 tests that hold each part of it, and lists what no test reaches. It was
 made at commit `e4a37b7c` of branch `add-wal` by reading every test named
@@ -657,7 +657,7 @@ split by topic into `review/{opening,records,conflicts,holds,repairs}.rs`:
 
 ## 7. How this list was made
 
-Read, in full, at `e4a37b7c`: `openspec/changes/add-wal/design.md`
+Read, in full, at `e4a37b7c`: `openspec/changes/archive/2026-12-07-add-wal/design.md`
 (C1 to C13, the invariants, the state, outcome and bounds tables, the
 layouts); of `tasks.md`, group 4 in full and the other tasks by their
 first lines; the two spec deltas' requirement lists and the requirement

@@ -7,7 +7,7 @@ is `longshore_vsr`, which keeps a journal a replica group in it. This page
 describes the API, sizing, the format, the pool on disk, durability, what
 opening reports and what its user does with that, every refusal and
 every error with when it arises, and what the crate does not do. Its
-contract is `openspec/changes/add-wal/design.md`.
+contract is `openspec/changes/archive/2026-12-07-add-wal/design.md`.
 
 The crate is not published and not part of the `longshore` facade until
 its explorations pass and it has been measured on a real drive.
