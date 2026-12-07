@@ -116,11 +116,14 @@ impl Run {
     /// Close the pool, flip one bit of it on the medium, anywhere, and
     /// open it.
     fn flip(&mut self) {
-        self.close_for_flip();
         let bytes = self.rig.config.pool_bytes();
         let at = self.draw.below(bytes);
         let bit = u8::try_from(self.draw.below(8)).unwrap_or(0);
-        self.flip_closed(at, bit);
+        // Where the bit falls, asked of the open set.
+        self.settle();
+        let holdable = self.holdable_at(at);
+        self.close_for_flip();
+        self.flip_closed(at, bit, holdable);
     }
 
     fn run(&mut self, steps: u32) -> Ended {
@@ -169,6 +172,8 @@ impl Run {
                 _ => self.step(),
             }
             self.landings();
+            // What the set shows between two steps (W2).
+            self.check_step();
         }
         self.settle();
         self.settled();

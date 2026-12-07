@@ -58,6 +58,8 @@ mod faults;
 #[cfg(test)]
 mod invariants;
 #[cfg(test)]
+mod losses;
+#[cfg(test)]
 mod model;
 #[cfg(test)]
 mod ops;

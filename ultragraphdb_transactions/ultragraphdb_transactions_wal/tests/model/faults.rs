@@ -108,10 +108,13 @@ impl Run {
             return false;
         }
         assert_eq!(events.last(), Some(&Event::Ready), "{silent}: {events:?}");
+        // A misplaced write may have fallen on any log's entries.
         for s in 0..self.slots.len() {
-            self.flipped_slot(s, &events, &silent);
+            self.flipped_slot(s, &events, (&silent, u8::MAX));
         }
+        // The opening wrote again every copy it found damaged.
         self.clean = true;
+        self.flipped = false;
         self.restart();
         true
     }

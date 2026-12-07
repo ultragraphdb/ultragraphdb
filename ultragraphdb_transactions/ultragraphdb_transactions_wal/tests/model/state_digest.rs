@@ -27,13 +27,17 @@ impl Digest for Run {
             classes: _,
             clean,
             flipped,
+            // Only a campaign's, of a disk of small sectors: false in an
+            // explored run.
+            torn: _,
             explored,
             // Only a campaign's: an explored run places no such fault.
             landed: _,
             noted: _,
         } = self;
         // The spy's counts only grow; what decides is how many
-        // operations are out.
+        // operations are out. The rig's `synced`, a number of the spy's,
+        // decides only `torn`.
         rig.io.inner().digest_except(&[], d);
         d.add(&rig.io.outstanding());
         rig.logs.digest(d);

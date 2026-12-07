@@ -4,15 +4,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! A bit flipped on the medium of a closed pool: a log is whole as the
-//! model has it, or held; a held log's prefix reads without error and
-//! holds nothing that was never appended, and the log opens when its
-//! user truncates it there (W3, W4, W11, W12).
+//! model has it, or held, and only where the bit fell; a held log's
+//! prefix reads without error and holds nothing that was never appended,
+//! what it reported flushed lies in its prefix or in the ranges its
+//! report names, and the log opens when its user truncates it there
+//! (W3, W4, W11, W12).
 
 use super::model::{Held, Version};
 use super::rig::opened;
 use super::run::Run;
-use longshore_common::io::Io;
+use longshore_common::io::{Io, Op};
 use longshore_file::check::{fail, must};
+use longshore_wal::raw::{part_at, Part};
 use longshore_wal::{Copies, Event, Log, Policy, Report};
 
 impl Run {
@@ -24,11 +27,14 @@ impl Run {
             "close",
         );
         self.settle();
+        self.closed_reported();
     }
 
     /// Flip bit `bit` of byte `at` of the closed pool, open it, and hold
-    /// every slot to what one flipped bit may do to it.
-    pub fn flip_closed(&mut self, at: u64, bit: u8) {
+    /// every slot to what one flipped bit may do to it: only the logs of
+    /// the slots of `holdable`, one bit each, whose entries or table
+    /// block the byte lies in, may be held.
+    pub fn flip_closed(&mut self, at: u64, bit: u8, holdable: u8) {
         must(
             self.rig.io.inner_mut().corrupt_medium_bit("/pool", at, bit),
             "a bit",
@@ -41,15 +47,64 @@ impl Run {
             eprintln!("{flipped}: {events:?}");
         }
         for s in 0..self.slots.len() {
-            self.flipped_slot(s, &events, &flipped);
+            self.flipped_slot(s, &events, (&flipped, holdable));
         }
-        // Resolved, the pool is whole again.
+        // Resolved, the pool is whole again: the opening wrote the
+        // damaged copy again.
         self.clean = true;
+        self.flipped = false;
         self.restart();
     }
 
-    /// What a flip left of slot `s`, against the model.
-    pub fn flipped_slot(&mut self, s: usize, events: &[Event], flipped: &str) {
+    /// The slots whose logs a flip of byte `at` of the open pool may
+    /// hold: those of the table block it lies in, or the one whose entry
+    /// it lies in, as the set reads them; none for the header or a
+    /// record. One table block a class, as in every pool a run plans.
+    pub fn holdable_at(&mut self, at: u64) -> u8 {
+        let block = at / u64::from(self.rig.block);
+        let part = part_at(&self.rig.config, block);
+        if let Some(Part::Table(_, index)) = part {
+            let (first, count) = self.classes[index as usize];
+            return (first..first + count).fold(0, |mask, s| mask | 1 << s);
+        }
+        let mut mask = 0;
+        if matches!(part, Some(Part::Chunk(_))) {
+            for s in 0..self.slots.len() {
+                if self.entry_holds(s, at) {
+                    mask |= 1 << s;
+                }
+            }
+        }
+        mask
+    }
+
+    /// Whether byte `at` lies in an entry of slot `s`'s log, as the set
+    /// reads it.
+    fn entry_holds(&mut self, s: usize, at: u64) -> bool {
+        let (Some(log), now) = (self.slots[s].handle, self.slots[s].now().clone()) else {
+            return false;
+        };
+        let extent = self.reader();
+        let mut holds = false;
+        for op in now.first..=now.last() {
+            let from = self.rig.io.submitted();
+            let _: Option<u32> = self.read_now(log, op, extent);
+            let read = self.rig.io.since(from).find_map(|sent| {
+                if let Op::FileRead { len, file_off, .. } = sent.op() {
+                    Some((file_off, u64::from(len)))
+                } else {
+                    None
+                }
+            });
+            holds |= read.is_some_and(|(off, len)| (off..off + len).contains(&at));
+        }
+        self.reader_done(extent);
+        holds
+    }
+
+    /// What a flip left of slot `s`, against the model: the log held only
+    /// if its slot is of `holdable`.
+    pub fn flipped_slot(&mut self, s: usize, events: &[Event], (flipped, holdable): (&str, u8)) {
         let slot = u32::try_from(s).unwrap_or(u32::MAX);
         let there = events
             .iter()
@@ -82,6 +137,7 @@ impl Run {
             return;
         }
         if report.held() {
+            self.held_by_flip(s, &report, holdable, flipped);
             // What is found reads back, whatever version of the table
             // it was found through.
             let mut found = self.adopt(s, log, (report.first(), prefix), flipped);
@@ -126,6 +182,35 @@ impl Run {
             version.record = self.record_of(log);
             self.slots[s].found(Some(log), version, None);
         }
+    }
+
+    /// A log held after a flip: of a slot the flip may hold; and, found
+    /// through two copies of its table block and no chunk named twice, at
+    /// the beginning the model has, with every op it reported flushed in
+    /// its prefix or in the missing or unjudged range its report names
+    /// (W3).
+    fn held_by_flip(&self, s: usize, report: &Report, holdable: u8, flipped: &str) {
+        assert!(
+            holdable & (1 << s) != 0,
+            "{flipped}: slot {s} held, and nothing of it was damaged: {report:?}"
+        );
+        if report.table() != Copies::Two || report.conflict() {
+            return;
+        }
+        let named = |range: Option<(u64, u64)>, op: u64| {
+            range.is_some_and(|(from, to)| (from..=to).contains(&op))
+        };
+        let versions = &self.slots[s].versions;
+        let fits = versions.iter().any(|v| {
+            v.exists
+                && v.first == report.first()
+                && (report.prefix() + 1..=v.flushed)
+                    .all(|op| named(report.missing(), op) || named(report.unjudged(), op))
+        });
+        assert!(
+            fits,
+            "{flipped}: slot {s} held as {report:?}, which none of {versions:?} allows (W3)"
+        );
     }
 
     /// What a flip left of slot `s`'s record, against the model: the last

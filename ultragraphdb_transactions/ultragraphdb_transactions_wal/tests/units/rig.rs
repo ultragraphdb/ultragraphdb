@@ -7,7 +7,7 @@
 //! submits.
 
 use longshore_common::io::extents::Extent;
-use longshore_common::io::{Completions, Io};
+use longshore_common::io::{Completion, Completions, Io};
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
 use longshore_file::check::Kind;
 use longshore_file::check::{fail, must, Spy};
@@ -66,6 +66,9 @@ pub struct Rig<F: Format = Plain> {
     pub events: Vec<Event>,
     /// Bytes of a block of the pool.
     pub block: u32,
+    /// The number of the last sync [`Rig::turn`] told the set of: what
+    /// was written before it is durable.
+    pub synced: Option<u64>,
 }
 
 impl Rig {
@@ -107,6 +110,21 @@ impl<F: Format> Rig<F> {
             out: Completions::new(64),
             events: Vec::new(),
             block: limits.block_size(),
+            synced: None,
+        }
+    }
+
+    /// Note completion `c` if it is a sync's: the operation it answers is
+    /// the last one given under its token, which no other takes while it
+    /// is in flight.
+    fn note_sync(&mut self, c: Completion) {
+        let to = self.io.submitted();
+        let answered = (to.saturating_sub(256)..to)
+            .rev()
+            .filter_map(|n| self.io.at(n))
+            .find(|s| s.token() == c.token());
+        if let Some(sync) = answered.filter(|s| s.describe().0 == Kind::Sync) {
+            self.synced = Some(sync.number());
         }
     }
 
@@ -116,6 +134,7 @@ impl<F: Format> Rig<F> {
         let wait = self.io.outstanding() > 0;
         must(self.io.tick(wait, &mut self.out), "tick");
         while let Some(c) = self.out.pop() {
+            self.note_sync(c);
             let _: bool = self.logs.on_completion(&mut self.io, &mut self.x, c);
         }
         self.logs.poll(&mut self.io, &mut self.x);

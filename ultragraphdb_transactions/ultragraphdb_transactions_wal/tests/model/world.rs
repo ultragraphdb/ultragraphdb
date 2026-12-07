@@ -169,5 +169,6 @@ pub fn explored_rig(chooser: Chooser, wide: bool) -> Rig {
         out: Completions::new(64),
         events: Vec::with_capacity(16),
         block: BLOCK,
+        synced: None,
     }
 }

@@ -175,6 +175,7 @@ impl Run {
             classes: CLASSES.to_vec(),
             clean: true,
             flipped: false,
+            torn: false,
             explored: Some(explored),
             landed: Vec::new(),
             noted: 0,

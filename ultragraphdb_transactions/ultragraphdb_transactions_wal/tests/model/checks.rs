@@ -14,7 +14,6 @@ use super::run::Run;
 use super::world::Campaign;
 use longshore_common::io::extents::Extent;
 use longshore_common::io::Io;
-use longshore_common::sim::DiskFaults;
 use longshore_file::check::{fail, must};
 use longshore_wal::{Copies, Event, Log, Policy, Report};
 
@@ -105,15 +104,25 @@ impl Run {
     /// the one last reported durable (the rules of `model.rs`): from two
     /// copies, that one, or the one in flight or dropped; from one, also
     /// the one before it, which the copy that does not hold the newest
-    /// holds; from none, an empty area.
+    /// holds, if that copy may have been damaged; from none, an empty
+    /// area. A write torn within its block tears the copy it writes,
+    /// which does not hold the newest: the newest is read.
     pub fn record_allowed(&self, s: usize, copies: Copies, record: u8, durable: u8) -> bool {
         let slot = &self.slots[s];
         let set = record == durable || Some(record) == slot.recording;
         match copies {
             Copies::Two => set,
-            Copies::One => set || record == slot.prior,
+            Copies::One => set || (self.flipped && record == slot.prior),
             Copies::None => record == 0,
         }
+    }
+
+    /// Whether the last power loss may have torn a block of the table
+    /// within itself, on a disk of small sectors: one was being written,
+    /// and the opening that followed has not reported. Not after an
+    /// opening that reported nothing happened since (`strict`).
+    fn table_torn(&self, strict: bool) -> bool {
+        self.campaign == Campaign::Sectors && !strict && self.torn
     }
 
     /// The history among `candidates` of slot `s` that the log opened
@@ -176,12 +185,15 @@ impl Run {
                 // An entry of the slot's log was damaged on the medium,
                 // and the log is held for it: what is found of it reads
                 // back, and it ends there.
-                self.flipped_slot(s, &events, "an entry damaged");
+                self.flipped_slot(s, &events, ("an entry damaged", 1 << s));
             } else {
                 self.reopened_slot(s, &events, (strict, same));
             }
         }
         self.clean = true;
+        // The opening wrote again every copy it found damaged.
+        self.flipped = false;
+        self.torn = false;
     }
 
     /// What a reopening found of slot `s`, against the model.
@@ -198,7 +210,7 @@ impl Run {
             // its table block torn within itself, an empty slot of the
             // copy that was read is, since the other may have held a log.
             let unreadable = events.contains(&Event::Unreadable { slot });
-            let torn = self.campaign == Campaign::Sectors && !strict;
+            let torn = self.table_torn(strict);
             assert!(
                 candidates.iter().any(|v| !v.exists) && (self.flipped || torn || !unreadable),
                 "{}: slot {s} holds no log in {events:?}; the model: {candidates:?}",
@@ -267,25 +279,16 @@ impl Run {
     fn hold_allowed(&self, s: usize, report: &Report, was: Option<Held>, strict: bool) {
         let cut_tail = report.held() && report.unjudged().is_some() && !report.conflict();
         // On a disk whose sectors are smaller than a block, a power loss
-        // may tear the block of the table or the record that was being
-        // written: its other copy is read, and a log of that table block
-        // is held though nothing happened to it.
-        let torn = self.campaign == Campaign::Sectors && !strict;
-        let by_torn_table = torn && report.held() && report.table() == Copies::One;
+        // may tear the block of the table that was being written: its
+        // other copy is read, and a log of that table block is held
+        // though nothing happened to it.
+        let by_torn_table =
+            self.table_torn(strict) && report.held() && report.table() == Copies::One;
         let held_rightly =
             !report.held() || (cut_tail && !strict) || was.is_some() || by_torn_table;
-        // The record is read from as many copies as the model expects
-        // (`Slot::record_copies`): a write of it in flight that landed
-        // is one copy more, and one torn within its block on a disk of
-        // small sectors leaves the record that was durable in one copy.
-        let slot = &self.slots[s];
-        let (expected, landed) = (slot.record_copies, slot.recording.is_some());
-        let record = report.record() == expected
-            || (report.record() == Copies::One && (torn || (landed && expected == Copies::None)))
-            || (report.record() == Copies::Two && landed && expected == Copies::One);
         let whole = (report.missing().is_none() || was.is_some())
             && (report.table() == Copies::Two || by_torn_table)
-            && record;
+            && self.record_copies_allowed(s, report, strict);
         assert!(
             held_rightly && whole,
             "{}: slot {s}, with no fault of the disk, strict {strict}, held before {was:?}: {report:?} (W10)",
@@ -293,32 +296,32 @@ impl Run {
         );
         if let Some(h) = was {
             // Held only for ops missing or unjudged, and whole to its
-            // target, the log is whole; any other hold is its user's to end.
-            let ended_rightly = h.short_only && report.prefix() == report.target();
+            // target, the log is whole: it opens, unless its table block
+            // was read from one copy or a chunk of it is named twice now
+            // (C7). Any other hold is its user's to end.
+            let to_target = h.short_only && report.prefix() == report.target();
+            let opens = to_target && report.table() == Copies::Two && !report.conflict();
             assert!(
-                (report.held() || ended_rightly) && report.prefix() >= h.found,
-                "{}: slot {s} was held ({h:?}) and its user did not resolve it: {report:?} (W12)",
+                (report.held() || to_target)
+                    && !(opens && report.held())
+                    && report.prefix() >= h.found,
+                "{}: slot {s} was held ({h:?}): {report:?} (W12, C7)",
                 self.what
             );
         }
     }
 
-    /// Lose power and open again.
-    pub fn power_loss(&mut self) {
-        self.rig.power_loss();
-        self.poisoned = false;
-        self.clean = false;
-    }
-
-    /// Close, and open again.
-    pub fn restart(&mut self) {
-        must(
-            self.rig.logs.close(&mut self.rig.io, &mut self.rig.x),
-            "close",
-        );
-        self.settle();
-        self.poisoned = false;
-        self.rig.io.inner_mut().set_disk_faults(DiskFaults::NONE);
-        self.reopen_checked(false);
+    /// Whether slot `s`'s record was read from as many copies as the
+    /// model expects (`Slot::record_copies`): a write of it in flight that
+    /// landed is one copy more, and one in flight that the power loss tore
+    /// within its block, on a disk of small sectors, leaves the record
+    /// that was durable in one copy.
+    fn record_copies_allowed(&self, s: usize, report: &Report, strict: bool) -> bool {
+        let slot = &self.slots[s];
+        let (expected, landed) = (slot.record_copies, slot.recording.is_some());
+        let torn = self.campaign == Campaign::Sectors && !strict && landed;
+        report.record() == expected
+            || (report.record() == Copies::One && (torn || (landed && expected == Copies::None)))
+            || (report.record() == Copies::Two && landed && expected == Copies::One)
     }
 }

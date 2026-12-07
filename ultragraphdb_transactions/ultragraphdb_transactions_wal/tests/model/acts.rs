@@ -298,24 +298,26 @@ impl Run {
     /// Close the pool, flip one bit of what `aim` names, and open it.
     fn flip_explored(&mut self, aim: Aim) {
         // Where an entry lies is asked of the open set.
+        // So are the logs it may hold: of a header, a table block or a
+        // record, without a read.
         let at = match aim {
             Aim::Nothing => None,
-            Aim::Byte(at) => Some(at),
+            Aim::Byte(at) => Some((at, self.holdable_at(at))),
             Aim::Entry(s, op) => {
                 let log = some(self.slots[s].handle, "the slot's log");
-                self.entry_at(log, op).map(|at| at + 30)
+                self.entry_at(log, op).map(|at| (at + 30, 1 << s))
             }
         };
         self.close_for_flip();
         if let Some(explored) = self.explored.as_mut() {
             explored.flipped = true;
         }
-        let Some(at) = at else {
+        let Some((at, holdable)) = at else {
             return self.reopen_checked(false);
         };
         self.note(format_args!("a bit of byte {at} flipped ({aim:?})"));
         self.mark(FLIPPED);
-        self.flip_closed(at, 3);
+        self.flip_closed(at, 3, holdable);
     }
 
     /// One step of what a scenario does before its exploration.

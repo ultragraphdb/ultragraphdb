@@ -88,9 +88,14 @@ pub struct Run {
     /// No power loss, process exit or failed sync since the pool was last
     /// opened: no log may then be held for a tail (W10).
     pub clean: bool,
-    /// A bit of the pool was flipped: a copy of a block that no log's
-    /// hold had written again stays as it is, and is found so again.
+    /// A bit of the pool was flipped, or writes were misplaced, and no
+    /// opening has written the damaged copies again since: the next may
+    /// find a slot unreadable, or a record from one copy.
     pub flipped: bool,
+    /// A power loss on a disk of sectors smaller than a block came while
+    /// a write of a block of the table was not yet durable: the next
+    /// opening may find that block torn within itself (`Sectors`).
+    pub torn: bool,
     /// `Some` for a run an exploration drives.
     pub explored: Option<Explored>,
     /// Where the writes the disk put elsewhere and reported done have
@@ -123,6 +128,7 @@ impl Run {
             classes: vec![(0, 2)],
             clean: true,
             flipped: false,
+            torn: false,
             explored: None,
             landed: Vec::new(),
             noted: 0,
