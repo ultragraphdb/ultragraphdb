@@ -91,11 +91,20 @@ built from them, stay with the user.
 
 ## Impact
 - Affected specs: `write-ahead-log` (ADDED); `model-checking` (ADDED: the
-  log explored).
+  log explored); `simulated-disk` (requirements added to the spec
+  directly, after the archive: placed failure of a sync, misdirected
+  reads, misdirections noted by kind, power loss keeping any sectors).
 - Affected code: new `crates/longshore_wal`; the workspace `Cargo.toml`;
   `scripts/test-explore.sh`, `scripts/test-linux.sh`;
   `crates/longshore-bench` (a self-check and a bench); `docs/wal.md`;
   `openspec/project.md` (the crate list);
   `openspec/design/VSR Distribution Protocol.md` (*The write-ahead log*).
 - Builds on `longshore_file` (`file-io`) and the simulated disk
-  (`simulated-disk`), unchanged.
+  (`simulated-disk`), which its explorations and review changed: a
+  placed `PlacedFault::MisdirectedRead`; misdirected writes and reads
+  noted, and counted, by kind (`misdirected_write_count`,
+  `misdirected_read_count`); `DiskFaults::with_any_sectors`, a power
+  loss that keeps any of a write's unsynced sectors rather than a
+  prefix; and a sync failed by a placed fault losing the writes it
+  would have covered, as a failed sync by rate does. `simulated-disk`
+  gives them as requirements.

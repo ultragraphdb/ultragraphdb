@@ -34,7 +34,7 @@ in order, over a file written once before.
 | 64 KiB | 16 | as soon as the last is done | 1.78 | 815 | 2.1 | 1.08 ms | 2.49 ms |
 | 1 MiB | 8 | as soon as the last is done | 4.84 | 426 | 10.8 | 2.36 ms | 3.41 ms |
 | 1 MiB | 32 | as soon as the last is done | 6.80 | 176 | 36.8 | 5.50 ms | 12.85 ms |
-| 1 MiB | 16 | every 64 writes | 9.71 | 144 | 64.6 | 3.28 ms | 4.85 ms |
+| 1 MiB | 16 | every 64 writes | 9.71 | 143 | 64.6 | 3.28 ms | 4.85 ms |
 | 1 MiB | 16 | every 256 writes | 12.04 | 45 | 255 | 3.28 ms | 4.72 ms |
 | 1 MiB | 16 | every 1,024 writes | 12.85 | 12 | 1,022 | 3.47 ms | 4.59 ms |
 
@@ -156,11 +156,13 @@ sync.
 
 ## Opening
 
-Each row opened its pool again after a clean close. With entries of
-4 KiB it read some 20,000 entries a second (45,339 in 2.27 s); with
-entries of 64 KiB some 5,000 (8,192 in 1.64 s, 0.33 GB/s); with entries
-of 1 MiB 3,500 (4,096 in 1.18 s, 3.6 GB/s). The walk reads an entry at a
-time, so small entries open slowly.
+Each row opened its pool again after a clean close. One log of 4 KiB
+entries was read at some 5,000 entries a second (4,942 in 0.99 s), as
+`wal-compared.md` finds; sixteen such logs, four walked at once, at some
+20,000 (45,339 in 2.27 s), still some 1,250 a log. One log of 64 KiB
+entries was read at some 5,000 (8,192 in 1.64 s, 0.33 GB/s), one of
+1 MiB entries at 3,500 (4,096 in 1.18 s, 3.6 GB/s). The walk reads an
+entry at a time, so small entries open slowly.
 
 ## What this says, and what it does not
 

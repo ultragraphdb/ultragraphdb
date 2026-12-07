@@ -259,7 +259,7 @@ one log of 4 KiB entries, 3.6 to 4.6 times otherwise. Durable writes
 flushed sooner for one log of small entries alone (1.35 ms against 2.28
 ms at the median). One sync for every log appended about twice as much
 as a set and a sync a log, sixteen and a hundred logs alike, and
-flushed five to six times sooner. **Group syncs are the default**, and
+flushed 5.0 to 6.3 times sooner. **Group syncs are the default**, and
 `with_durable_writes(true)` is for a set of one log of small entries
 that wants the lowest latency more than throughput.
 

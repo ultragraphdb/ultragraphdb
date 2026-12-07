@@ -96,21 +96,25 @@ What these rows show:
 - **One sync for every log is ahead on both drives.** On the Spark it
   appends about twice as much as a set a log (623,282 against 316,260
   with sixteen logs, 737,423 against 344,617 with a hundred) and
-  flushes five to six times sooner at the median. On the Mac sixteen
+  flushes 5.0 to 6.3 times sooner at the median. On the Mac sixteen
   logs append 3.7 times as much in a quarter of the time.
 - **Group syncs append more than durable writes in every row**, by 1.6
   times with one log of 4 KiB entries and 3.6 to 4.6 times otherwise.
   Durable writes flush sooner in one case only: one log of small entries
   (1.35 ms against 2.28 ms), where a write is durable when it lands and
   no sync is waited for.
-- **The window must not bind.** A first run of these rows had windows
-  of 80 entries a log for sixteen logs, 64 for a hundred and 128 for one
-  (the lines whose part is `compare-first`). Its one-set rows were
-  refused by the window and appended less: 364,573 a second with sixteen
-  logs against 623,282 with a window of 1,024, and 41,941 with one log
-  against 44,864. With the larger windows nothing was refused, and what
-  each of sixteen logs had appended and not flushed at the end was some
-  165 entries, two to three syncs' worth.
+- **A window that binds costs, with sixteen logs and with one.** A
+  first run of these rows had windows of 80 entries a log for sixteen
+  logs, 64 for a hundred and 128 for one (the lines whose part is
+  `compare-first`). Its one-set rows were refused by the window. With
+  sixteen logs and with one they appended less: 364,573 a second with
+  sixteen logs against 623,282 with a window of 1,024, and 41,941 with
+  one log against 44,864. With a hundred logs they did not: the window
+  of 64 appended 776,757 a second, more than the 737,423 of the window
+  of 256, one run each, so these rows do not show what a window that
+  binds costs a hundred logs. With the larger windows nothing was
+  refused, and what each of sixteen logs had appended and not flushed
+  at the end was some 165 entries, two to three syncs' worth.
 
 ## Opening
 
@@ -130,7 +134,7 @@ time is from `open` to `Ready`.
 | 1 | 1 MiB | 1 | 77 | 81 MB | 19 ms | 4,030 |
 | 1 | 1 MiB | 1 | 372 | 390 MB | 89 ms | 4,170 |
 | 16 | 4 KiB | 4 | 97,131 | 398 MB | 4,873 ms | 19,930 |
-| 16 | 4 KiB | 16 | 108,361 | 444 MB | 340 ms | 318,700 |
+| 16 | 4 KiB | 16 | 108,361 | 444 MB | 340 ms | 318,520 |
 | 100 | 4 KiB | 4 | 157,062 | 643 MB | 7,867 ms | 19,960 |
 
 - **One log is walked at some 5,000 entries a second, whatever their
@@ -139,7 +143,7 @@ time is from `open` to `Ready`.
   4.4 GB/s at 1 MiB.
 - **Logs walked at once add up**: four at once give some 20,000 entries a
   second, four times one, with sixteen logs and with a hundred.
-- **Sixteen at once gave 318,700 entries a second, sixteen times what
+- **Sixteen at once gave 318,520 entries a second, sixteen times what
   four gave rather than four times.** One run; it is not explained, and
   is to be measured again before anything rests on it.
 - The walk reads one entry at a time and waits for it. A walk that kept
