@@ -9,8 +9,9 @@
 //! the disk gives.
 
 use super::rig::{opened, Rig, BLOCK};
-use longshore_file::check::must;
-use longshore_wal::{Copies, Event, Policy, Refused};
+use longshore_file::check::{must, Kind};
+use longshore_file::FileError;
+use longshore_wal::{Copies, Event, Policy, Refused, WalError};
 
 #[test]
 fn a_closed_pool_opens_with_every_log_whole() {
@@ -63,7 +64,9 @@ fn what_was_reported_flushed_is_found_after_a_power_loss() {
     }
     assert_eq!(rig.logs.flushed(log), Ok(5));
     // Two more are in flight when power is lost.
-    let _: u64 = rig.append(log, 100, 6);
+    assert_eq!(rig.append(log, 100, 6), 6);
+    assert_eq!(rig.append(log, 100, 7), 7);
+    assert_eq!(rig.io.outstanding(), 2, "both writes in flight");
     rig.power_loss();
     let events = rig.open(Policy::Report);
     let (again, report) = opened(&events, log.slot());
@@ -74,7 +77,7 @@ fn what_was_reported_flushed_is_found_after_a_power_loss() {
     assert_eq!(
         report.target(),
         5,
-        "op 6 was written after the last table block"
+        "ops 6 and 7 were written after the last table block"
     );
 }
 
@@ -280,7 +283,7 @@ fn trims_resets_and_removals_hold_across_a_restart() {
 }
 
 #[test]
-fn a_file_that_is_no_pool_is_refused() {
+fn a_path_with_no_file_is_refused() {
     let mut rig = Rig::new(super::rig::sizes());
     must(
         rig.logs
@@ -288,9 +291,43 @@ fn a_file_that_is_no_pool_is_refused() {
         "open",
     );
     let events = rig.settle();
-    assert!(matches!(events[..], [Event::Failed(_)]), "{events:?}");
+    let missing = Event::Failed(WalError::File(FileError::NotFound));
+    assert_eq!(events, vec![missing]);
     // The set is empty again, and makes a pool.
     must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
+    assert_eq!(rig.settle(), vec![Event::Ready]);
+}
+
+#[test]
+fn a_file_that_is_no_pool_is_refused() {
+    // A creation cut short by the process's end: the file is there, with
+    // what was written of it, and no header, which is written last (C4).
+    let mut rig = Rig::new(super::rig::sizes());
+    must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
+    for _ in 0..100 {
+        if rig.count(0, Kind::Write) > 0 {
+            break;
+        }
+        rig.turn();
+    }
+    assert!(
+        rig.count(0, Kind::Write) > 0,
+        "nothing of the pool was written"
+    );
+    // The header is written after the first sync of the file, and none
+    // has been asked.
+    assert_eq!(rig.count(0, Kind::Sync), 0);
+    rig.io.inner_mut().process_exit();
+    rig.io.lost();
+    rig.logs.lost(&mut rig.x);
+    rig.events.clear();
+    let events = rig.open(Policy::Report);
+    assert_eq!(events, vec![Event::Failed(WalError::NotAPool)]);
+    // The set is empty again, and makes a pool elsewhere.
+    must(
+        rig.logs.create(&mut rig.io, &mut rig.x, "/pool-2"),
+        "create",
+    );
     assert_eq!(rig.settle(), vec![Event::Ready]);
 }
 
