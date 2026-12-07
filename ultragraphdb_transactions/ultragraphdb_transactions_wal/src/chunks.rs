@@ -8,7 +8,7 @@
 //! log's entry without it has completed: only then can any log take it.
 
 /// What a chunk is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Chunk {
     /// No log's.
     Free,
@@ -86,6 +86,14 @@ impl Chunks {
             self.all[chunk as usize] == Chunk::Owned(slot),
             "not its chunk"
         );
+        // A deliberate bug the explorations must find: a dropped chunk
+        // free at once, before the barrier that writes its log's entry
+        // without it has completed.
+        if cfg!(longshore_mutant = "wal_dropped_chunk_free") {
+            self.all[chunk as usize] = Chunk::Free;
+            self.free += 1;
+            return;
+        }
         self.all[chunk as usize] = Chunk::Dropped { slot, barrier: 0 };
         self.dropped += 1;
     }
@@ -96,6 +104,18 @@ impl Chunks {
             self.free -= 1;
         }
         self.all[chunk as usize] = Chunk::Kept;
+    }
+
+    /// Everything of the table, for a model checker's digest.
+    #[cfg(feature = "sim")]
+    pub(crate) fn digest_parts(&self, d: &mut longshore_common::sim::digest::Digester) {
+        let Chunks {
+            all,
+            cursor,
+            free,
+            dropped,
+        } = self;
+        d.add(&(all, cursor, free, dropped));
     }
 
     /// Barrier `barrier` starts: it writes the entries without every chunk

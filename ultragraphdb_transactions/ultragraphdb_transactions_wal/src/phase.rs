@@ -6,7 +6,7 @@
 //! Where creating a pool is.
 
 /// The step creating a pool is at.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Make {
     /// Not creating.
     Idle,
@@ -37,7 +37,7 @@ pub(crate) enum Make {
 }
 
 /// The pool-level work in progress.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) struct Work {
     pub(crate) make: Make,
     /// Whether the step's operation is in flight.
@@ -57,7 +57,7 @@ impl Work {
 }
 
 /// Where a barrier is (contract C6).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Phase {
     /// None in flight.
     Idle,
@@ -68,7 +68,7 @@ pub(crate) enum Phase {
 }
 
 /// The barrier in flight, and the number of the next.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) struct Barrier {
     pub(crate) phase: Phase,
     /// The number of the barrier in flight.
@@ -89,7 +89,7 @@ impl Barrier {
 }
 
 /// A block of the table.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub(crate) struct TableBlock {
     /// The copy that holds its newest version.
     pub(crate) newest: u32,
@@ -107,7 +107,7 @@ pub(crate) struct TableBlock {
 }
 
 /// A read in flight.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) struct Reading {
     pub(crate) log: crate::Log,
     pub(crate) op: u64,
@@ -120,7 +120,7 @@ pub(crate) struct Reading {
 }
 
 /// The step opening a pool is at (contract C7).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Open {
     /// Not opening.
     Idle,
@@ -146,7 +146,7 @@ pub(crate) enum Open {
 }
 
 /// Opening's progress.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) struct Opening {
     pub(crate) step: Open,
     /// The policy for a log without peers.
@@ -180,7 +180,7 @@ impl Opening {
 }
 
 /// How far a log's walk is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Leg {
     /// Entry by entry up to `F`.
     ToFlushed,
@@ -191,7 +191,7 @@ pub(crate) enum Leg {
 }
 
 /// A log's walk.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) struct Walk {
     pub(crate) slot: u32,
     pub(crate) leg: Leg,
@@ -217,7 +217,7 @@ pub(crate) struct Walk {
 }
 
 /// What a scan buffer is doing for opening.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Job {
     Free,
     /// Reading copy `copy` of table block `index`, or of the header;

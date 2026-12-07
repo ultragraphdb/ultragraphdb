@@ -293,3 +293,42 @@ fn a_file_that_is_no_pool_is_refused() {
     must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
     assert_eq!(rig.settle(), vec![Event::Ready]);
 }
+
+#[test]
+fn a_log_added_where_a_held_log_was_removed_bears_no_mark_of_it() {
+    let (mut rig, a) = Rig::with_log();
+    let b = rig.add(8);
+    for fill in 1..=4 {
+        let _: u64 = rig.append(a, 100, fill);
+        let _: u64 = rig.append(b, 100, fill);
+    }
+    let _: Vec<Event> = rig.settle();
+    must(rig.logs.close(&mut rig.io, &mut rig.x), "close");
+    let _: Vec<Event> = rig.settle();
+    // Log a's first chunk is the pool's first: op 3 is its third block.
+    let at = (4 + 2) * u64::from(BLOCK) + 80;
+    must(
+        rig.io.inner_mut().corrupt_medium_bit("/pool", at, 1),
+        "a bit",
+    );
+    let events = rig.open(Policy::Report);
+    let (held, report) = opened(&events, a.slot());
+    assert!(report.held() && report.prefix() == 2, "{report:?}");
+    // Its user gives the log up, and adds one in its place.
+    assert_eq!(rig.logs.remove(&mut rig.io, &mut rig.x, held), Ok(()));
+    assert_eq!(rig.settle(), vec![Event::Removed { log: held }]);
+    let added = rig.add(9);
+    assert_eq!(added.slot(), a.slot());
+    // The block of the table both logs lie in verifies, the new log is
+    // whole, and so is the log beside it.
+    let next = rig.reopen(Policy::Report);
+    assert!(
+        !next.iter().any(|e| matches!(e, Event::Unreadable { .. })),
+        "{next:?}"
+    );
+    let (_, fresh) = opened(&next, added.slot());
+    assert_eq!((fresh.held(), fresh.prefix()), (false, 0), "{fresh:?}");
+    assert_eq!(fresh.table(), Copies::Two);
+    let (_, beside) = opened(&next, b.slot());
+    assert_eq!((beside.held(), beside.prefix()), (false, 4), "{beside:?}");
+}

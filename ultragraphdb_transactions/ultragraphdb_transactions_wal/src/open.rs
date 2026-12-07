@@ -322,9 +322,15 @@ impl<F: Format> Logs<F> {
             return false;
         };
         let b = &mut self.blocks[index as usize];
+        // A deliberate bug the explorations must find: the copy of a table
+        // block chosen by the lower number.
+        let higher = if cfg!(longshore_mutant = "wal_copy_by_lower_number") {
+            number < b.number
+        } else {
+            number > b.number
+        };
         // Of two with one number, as creating leaves them, copy 0.
-        let newer =
-            !b.valid[1 - copy as usize] || number > b.number || (number == b.number && copy == 0);
+        let newer = !b.valid[1 - copy as usize] || higher || (number == b.number && copy == 0);
         b.valid[copy as usize] = true;
         if !newer {
             return true;
@@ -360,9 +366,14 @@ impl<F: Format> Logs<F> {
         // Barrier numbers go on above every `born` found.
         self.opening.highest = self.opening.highest.max(record.born);
         let area = &mut self.logs[slot as usize].area;
-        let newer = !area.valid[1 - copy as usize]
-            || record.seq > area.seq
-            || (record.seq == area.seq && copy == 0);
+        // The deliberate bug of `table_copy`, for a record's copies.
+        let higher = if cfg!(longshore_mutant = "wal_copy_by_lower_number") {
+            record.seq < area.seq
+        } else {
+            record.seq > area.seq
+        };
+        let newer =
+            !area.valid[1 - copy as usize] || higher || (record.seq == area.seq && copy == 0);
         area.valid[copy as usize] = true;
         if !newer {
             return true;

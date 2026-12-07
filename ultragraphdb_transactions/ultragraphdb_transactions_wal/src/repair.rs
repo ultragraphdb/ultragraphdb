@@ -167,6 +167,12 @@ impl<F: Format> Logs<F> {
         log.change = Change::Mark;
         log.stage = Stage::Staged;
         log.repair = Repair::Marking { op };
+        // A deliberate bug the explorations must find: a repair of an
+        // open log written before its mark is durable.
+        if cfg!(longshore_mutant = "wal_repair_before_mark") {
+            log.repair = Repair::Marked { op };
+            self.repairs += 1;
+        }
         self.due = true;
         Ok(())
     }

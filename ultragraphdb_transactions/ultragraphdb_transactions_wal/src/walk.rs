@@ -19,6 +19,15 @@ use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
 use longshore_file::{File, FileError};
 
+/// Whether the walk goes on beyond its log's target: never, but for a
+/// deliberate bug the explorations must find (`wal_walk_past_target`).
+fn beyond(links: u32, walk: &Walk, g: &crate::geometry::Geometry) -> bool {
+    cfg!(longshore_mutant = "wal_walk_past_target")
+        && links > 0
+        && !walk.again
+        && walk.at.off < g.chunk_blocks
+}
+
 impl<F: Format> Logs<F> {
     /// Start the walks of logs not yet walked, as many at once as there
     /// are scan buffers, and go on with those that waited for room.
@@ -57,6 +66,11 @@ impl<F: Format> Logs<F> {
         }
         let walking = self.jobs.iter().any(|j| matches!(j, Job::Walk(_)));
         if !walking && self.opening.step == Open::Walks {
+            // A deliberate bug the explorations must find: an opening
+            // that reports before it has written again and synced.
+            if cfg!(longshore_mutant = "wal_open_reports_unsynced") {
+                return self.judged();
+            }
             self.opening.step = Open::Settle;
             self.opening.cursor = 0;
         }
@@ -108,12 +122,20 @@ impl<F: Format> Logs<F> {
         if walk.leg == Leg::ToFlushed && walk.op > l.flushed.op {
             walk.leg = Leg::ToTarget;
         }
-        if walk.leg == Leg::ToTarget && walk.op > l.landed.op {
+        // A deliberate bug the explorations must find: a walk reading
+        // beyond the target, while its chunk has room.
+        let past = walk.leg == Leg::ToTarget && walk.op > l.landed.op;
+        if past && !beyond(l.links, &walk, &g) {
             // Arrived at `t`: everything up to it is taken.
             let target = l.landed.op;
             return self.walk_end(n, &walk, target);
         }
-        let Some((at, room)) = self.walk_room(walk.slot, walk.at) else {
+        let place = if past {
+            Some((walk.at, g.chunk_blocks - walk.at.off))
+        } else {
+            self.walk_room(walk.slot, walk.at)
+        };
+        let Some((at, room)) = place else {
             let prefix = self.walk_short(&walk);
             return self.walk_end(n, &walk, prefix);
         };
@@ -205,6 +227,7 @@ impl<F: Format> Logs<F> {
         let Some(note) = taken else {
             return self.walk_narrow(io, x, pool, n, walk, whole);
         };
+        self.walk_past(&walk, &note);
         *self.logs[walk.slot as usize].note_mut(walk.op) = note;
         let again = walk.op > self.walk_sure(&walk);
         walk.op += 1;
@@ -222,7 +245,23 @@ impl<F: Format> Logs<F> {
         }
     }
 
-    /// A place did not verify: it is read once more before it is judged,
+    /// Only the walk of a deliberate bug the explorations must find
+    /// (`wal_walk_past_target`) does anything here: the log ends where it
+    /// found an entry beyond its target.
+    fn walk_past(&mut self, walk: &Walk, note: &Note) {
+        let l = &mut self.logs[walk.slot as usize];
+        if cfg!(longshore_mutant = "wal_walk_past_target") && walk.op > l.landed.op {
+            l.landed = crate::entry::End {
+                op: walk.op,
+                sum: note.sum,
+                at: Place {
+                    pos: note.at.pos,
+                    off: note.at.off + note.blocks,
+                },
+            };
+        }
+    }
+
     /// its first block alone, and then exactly the blocks its header
     /// names, so that a block beyond the entry cannot take the entry.
     fn walk_narrow<IO: Io>(
@@ -333,10 +372,15 @@ impl<F: Format> Logs<F> {
             pos: walk.at.pos,
             off: walk.at.off + blocks,
         };
+        // A deliberate bug the explorations must find: the entries
+        // between `flushed` and the target taken without arriving at
+        // the target's checksum.
+        let unanchored =
+            cfg!(longshore_mutant = "wal_tail_without_target") && walk.op > l.flushed.op;
         let anchored = [l.flushed, l.landed]
             .iter()
             .all(|e| e.op != walk.op || (e.sum == sum && e.at == end));
-        (F::body_holds(header, &body) && anchored).then_some(Note {
+        (F::body_holds(header, &body) && (anchored || unanchored)).then_some(Note {
             at: walk.at,
             blocks,
             size,

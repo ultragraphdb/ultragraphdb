@@ -1,0 +1,288 @@
+// Copyright 2026 Carver Automation Corporation.
+//
+// Licensed under the Apache License, Version 2.0 (the "License").
+// SPDX-License-Identifier: Apache-2.0
+
+//! What every reopening is held to: each log is one of the histories the
+//! model allows, holds every op it reported flushed, returns every entry
+//! as it was appended, and is held only where the contract says a log
+//! may be (W3, W4, W10, W12).
+
+use super::model::{Held, Version};
+use super::rig::opened;
+use super::run::Run;
+use longshore_common::io::extents::Extent;
+use longshore_common::io::Io;
+use longshore_common::sim::DiskFaults;
+use longshore_file::check::{fail, must};
+use longshore_wal::{Copies, Event, Log, Policy, Report};
+
+impl Run {
+    /// A buffer to read an entry into: an explored run's own, or a free
+    /// one.
+    pub fn reader(&mut self) -> Extent {
+        if let Some(explored) = &self.explored {
+            return explored.buffers[explored.buffers.len() - 2];
+        }
+        match self.rig.x.take() {
+            Some(extent) => extent,
+            None => fail(format_args!("no extent left to read into")),
+        }
+    }
+
+    /// The reader's buffer is done with.
+    pub fn reader_done(&mut self, extent: Extent) {
+        if self.explored.is_none() {
+            let _: bool = must(self.rig.x.release(extent), "release");
+        }
+    }
+
+    /// Read op `op` of `log` into `extent`, and wait for it: the size the
+    /// set reports of it, if it read and verified.
+    pub fn read_now(&mut self, log: Log, op: u64, extent: Extent) -> Option<u32> {
+        let into = (extent, 0, 2 * self.rig.block);
+        must(
+            self.rig
+                .logs
+                .read(&mut self.rig.io, &mut self.rig.x, log, op, into),
+            "read",
+        );
+        let events = self.rig.settle();
+        events.iter().find_map(|e| {
+            if let Event::Read {
+                op: o,
+                result: Ok(size),
+                ..
+            } = *e
+            {
+                (o == op).then_some(size)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// Read every op of `version` through `prefix` and compare it with
+    /// what was appended; whether all are as they were.
+    pub fn reads_as(&mut self, log: Log, version: &Version, prefix: u64) -> bool {
+        // The writes in flight hold the extents; let them land.
+        self.settle();
+        let extent = self.reader();
+        let mut same = true;
+        for op in version.first..=prefix {
+            let Some((size, fill)) = version.entry(op) else {
+                same = false;
+                break;
+            };
+            let read = self.read_now(log, op, extent) == Some(size);
+            let bytes = &self.rig.io.buf(extent.buf())[64..size as usize];
+            if !read || !bytes.iter().all(|&b| b == fill) {
+                same = false;
+                break;
+            }
+        }
+        self.reader_done(extent);
+        same
+    }
+
+    /// The byte the record of `log` is filled with as the set has it; 0
+    /// for an empty record.
+    pub fn record_of(&self, log: Log) -> u8 {
+        let record = must(self.rig.logs.record(log), "a record");
+        let fill = record.first().copied().unwrap_or(0);
+        assert!(
+            record.iter().all(|&b| b == fill),
+            "{}: a record of mixed bytes: {record:?}",
+            self.what
+        );
+        fill
+    }
+
+    /// The history among `candidates` that the log opened as: its
+    /// beginning, a prefix that holds what it reported flushed and no
+    /// more than was appended, every entry as it was appended, and its
+    /// record as it was reported durable, or as `recording` was writing
+    /// it.
+    fn history(
+        &mut self,
+        log: Log,
+        report: &Report,
+        candidates: &[Version],
+        recording: Option<u8>,
+    ) -> Option<Version> {
+        let prefix = report.prefix();
+        let record = self.record_of(log);
+        for v in candidates {
+            let fits = v.exists
+                && v.first == report.first()
+                && prefix >= v.flushed
+                && prefix + 1 >= v.first
+                && prefix <= v.last()
+                && (record == v.record || Some(record) == recording);
+            if fits && self.reads_as(log, v, prefix) {
+                let mut found = v.clone();
+                found.record = record;
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    /// Whether a hold a reopening finds is left for the run to resolve.
+    fn keeps_holds(&self) -> bool {
+        self.explored.as_ref().is_some_and(|e| e.how.keep_holds)
+    }
+
+    /// Open the pool and hold every log to the model: it is one of the
+    /// histories a crash could leave, holds what it reported flushed, and
+    /// reads back as it was appended. With `same`, nothing happened since
+    /// the last opening reported: every log is found exactly as it was
+    /// then (C7, *What opening makes durable before it reports*).
+    pub fn reopen_checked(&mut self, same: bool) {
+        let events = self.rig.open(Policy::Report);
+        assert_eq!(
+            events.last(),
+            Some(&Event::Ready),
+            "{}: {events:?}",
+            self.what
+        );
+        let strict = self.clean || same;
+        self.note(format_args!(
+            "opened, strict {strict}, same {same}: {events:?}"
+        ));
+        let damaged = self.explored.as_mut().and_then(|e| e.damaged.take());
+        for s in 0..self.slots.len() {
+            let slot = u32::try_from(s).unwrap_or(u32::MAX);
+            let held = events.iter().any(|e| {
+                matches!(e, Event::Opened { log, report } if log.slot() == slot && report.held())
+            });
+            if held && damaged.is_some_and(|(of, _)| of == s) {
+                // An entry of the slot's log was damaged on the medium,
+                // and the log is held for it: what is found of it reads
+                // back, and it ends there.
+                self.flipped_slot(s, &events, "an entry damaged");
+            } else {
+                self.reopened_slot(s, &events, (strict, same));
+            }
+        }
+        self.clean = true;
+    }
+
+    /// What a reopening found of slot `s`, against the model.
+    fn reopened_slot(&mut self, s: usize, events: &[Event], (strict, same): (bool, bool)) {
+        let slot = u32::try_from(s).unwrap_or(u32::MAX);
+        let there = events
+            .iter()
+            .any(|e| matches!(e, Event::Opened { log, .. } if log.slot() == slot));
+        let report = there.then(|| opened(events, slot));
+        let candidates = self.slots[s].versions.clone();
+        let (was, recording) = (self.slots[s].held, self.slots[s].recording);
+        let Some((log, report)) = report else {
+            // With no fault of the disk no slot is unreadable (W10).
+            let unreadable = events.contains(&Event::Unreadable { slot });
+            assert!(
+                candidates.iter().any(|v| !v.exists) && (self.flipped || !unreadable),
+                "{}: slot {s} holds no log in {events:?}; the model: {candidates:?}",
+                self.what
+            );
+            self.slots[s].found(None, Version::NONE, None);
+            return;
+        };
+        self.hold_allowed(s, &report, was, strict);
+        if report.held() {
+            self.mark(super::drive::HELD);
+        }
+        let prefix = report.prefix();
+        let keep = report.held() && self.keeps_holds();
+        if report.held() && !keep {
+            // Its user accepts the log as ending at its prefix.
+            let (io, x) = (&mut self.rig.io, &mut self.rig.x);
+            must(
+                self.rig.logs.truncate(io, x, log, prefix),
+                "truncate a held log",
+            );
+            let resolved = self.rig.settle();
+            assert!(
+                resolved.contains(&Event::Truncated { log }),
+                "{}: {resolved:?}",
+                self.what
+            );
+        }
+        let found = self.history(log, &report, &candidates, recording);
+        let Some(mut version) = found else {
+            fail(format_args!(
+                "{}: slot {s} opened as {report:?}, which is none of {candidates:?}",
+                self.what
+            ));
+        };
+        assert!(
+            !same || (prefix == version.last() && report.held() == was.is_some()),
+            "{}: slot {s} opened as {report:?} with nothing done since it was {version:?}, held {was:?}",
+            self.what
+        );
+        let keep_n = usize::try_from(prefix + 1 - version.first).unwrap_or(0);
+        version.entries.truncate(keep_n);
+        // A held log shows the `flushed` of its entry in the table until
+        // its user resolves it.
+        version.flushed = if keep {
+            prefix.min(report.flushed())
+        } else {
+            prefix
+        };
+        let held = keep.then(|| Held {
+            found: was.map_or(prefix, |h| h.found),
+            prefix,
+            target: report.target(),
+            short_only: was.is_none_or(|h| h.short_only)
+                && !report.conflict()
+                && report.table() == Copies::Two,
+        });
+        self.slots[s].found(Some(log), version, held);
+    }
+
+    /// With no fault of the disk a log is held only for a tail the power
+    /// loss, the process's exit or the failed sync cut: nothing is
+    /// missing, and its table block was read whole (W10). A hold its user
+    /// has not resolved is found again (W12).
+    fn hold_allowed(&self, s: usize, report: &Report, was: Option<Held>, strict: bool) {
+        let cut_tail = report.held() && report.unjudged().is_some() && !report.conflict();
+        let held_rightly = !report.held() || (cut_tail && !strict) || was.is_some();
+        let whole = (report.missing().is_none() || was.is_some())
+            && report.table() == Copies::Two
+            && report.record() == Copies::Two;
+        assert!(
+            held_rightly && whole,
+            "{}: slot {s}, with no fault of the disk, strict {strict}, held before {was:?}: {report:?} (W10)",
+            self.what
+        );
+        if let Some(h) = was {
+            // Held only for ops missing or unjudged, and whole to its
+            // target, the log is whole; any other hold is its user's to end.
+            let ended_rightly = h.short_only && report.prefix() == report.target();
+            assert!(
+                (report.held() || ended_rightly) && report.prefix() >= h.found,
+                "{}: slot {s} was held ({h:?}) and its user did not resolve it: {report:?} (W12)",
+                self.what
+            );
+        }
+    }
+
+    /// Lose power and open again.
+    pub fn power_loss(&mut self) {
+        self.rig.power_loss();
+        self.poisoned = false;
+        self.clean = false;
+    }
+
+    /// Close, and open again.
+    pub fn restart(&mut self) {
+        must(
+            self.rig.logs.close(&mut self.rig.io, &mut self.rig.x),
+            "close",
+        );
+        self.settle();
+        self.poisoned = false;
+        self.rig.io.inner_mut().set_disk_faults(DiskFaults::NONE);
+        self.reopen_checked(false);
+    }
+}

@@ -36,6 +36,21 @@ impl<F: Format> Logs<F> {
         self.polling = false;
     }
 
+    /// Whether a poll would do something now: start a barrier, or submit
+    /// what waited for room. For a driver under test, which explores
+    /// when the set is polled between its completions and skips the
+    /// polls that change nothing.
+    #[cfg(feature = "sim")]
+    #[doc(hidden)]
+    pub fn poll_due(&self) -> bool {
+        let taking = matches!(
+            self.state,
+            SetState::Ready | SetState::Closing | SetState::Opening
+        );
+        let barrier = taking && !self.poisoned && self.due && self.barrier.phase == Phase::Idle;
+        barrier || self.files.usage().waiting() > 0
+    }
+
     /// Close the pool; `Closed` reports it. Every call after this one is
     /// refused. The writes and reads in flight are waited for; then,
     /// unless the set is poisoned, a barrier covers everything written and

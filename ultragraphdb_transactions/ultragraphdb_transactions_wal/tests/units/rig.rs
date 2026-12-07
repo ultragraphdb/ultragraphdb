@@ -63,6 +63,8 @@ pub struct Rig {
     pub config: WalConfig,
     pub out: Completions,
     pub events: Vec<Event>,
+    /// Bytes of a block of the pool.
+    pub block: u32,
 }
 
 impl Rig {
@@ -94,6 +96,7 @@ impl Rig {
             config,
             out: Completions::new(64),
             events: Vec::new(),
+            block: BLOCK,
         }
     }
 
@@ -196,7 +199,7 @@ impl Rig {
             Some(e) => e,
             None => fail(format_args!("no extent left for an entry")),
         };
-        let len = size.div_ceil(BLOCK) * BLOCK;
+        let len = size.div_ceil(self.block) * self.block;
         let bytes = &mut self.io.buf(extent.buf())[..len as usize];
         bytes.fill(0);
         bytes[64..size as usize].fill(fill);

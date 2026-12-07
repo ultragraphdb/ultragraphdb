@@ -19,6 +19,8 @@ mod barrier;
 pub mod check;
 mod chunks;
 mod config;
+#[cfg(feature = "sim")]
+mod digest;
 mod disk;
 mod entry;
 mod error;

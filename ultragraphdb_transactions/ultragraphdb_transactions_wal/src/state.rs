@@ -17,7 +17,7 @@ use crate::{Log, LogClass};
 pub(crate) const NONE: u32 = u32::MAX;
 
 /// What a log slot is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Slot {
     /// No log.
     Free,
@@ -30,7 +30,7 @@ pub(crate) enum Slot {
 }
 
 /// The change of its table entry a log waits for, one at a time.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Change {
     None,
     Add,
@@ -56,7 +56,7 @@ pub(crate) enum Change {
 }
 
 /// How far a repair is (contract C7).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Repair {
     None,
     /// An open log's entry is marked for it; the entry is written when the
@@ -96,7 +96,7 @@ pub(crate) enum Repair {
 }
 
 /// How far a change is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) enum Stage {
     /// No change.
     Idle,
@@ -110,7 +110,7 @@ pub(crate) enum Stage {
 }
 
 /// An entry of the index: where it lies, how much, and its checksum.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub(crate) struct Note {
     pub(crate) at: Place,
     pub(crate) blocks: u32,
@@ -121,7 +121,7 @@ pub(crate) struct Note {
 }
 
 /// What a barrier in flight took of a log.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub(crate) struct Ride {
     /// The barrier's number.
     pub(crate) barrier: u64,
@@ -135,7 +135,7 @@ pub(crate) struct Ride {
 }
 
 /// What a log has to report, one of each kind (contract C12).
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub(crate) struct Notes {
     pub(crate) landed: Option<u64>,
     pub(crate) flushed: Option<u64>,
@@ -152,7 +152,7 @@ pub(crate) struct Notes {
 
 /// A log's record in memory: which copy is written next and with what
 /// number, and how far a `set_record` is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub(crate) struct Area {
     /// The highest number of a copy on disk.
     pub(crate) seq: u64,

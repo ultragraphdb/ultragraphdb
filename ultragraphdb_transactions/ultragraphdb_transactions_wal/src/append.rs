@@ -82,7 +82,12 @@ impl<F: Format> Logs<F> {
             l.change,
             Change::None | Change::Trim | Change::Opening | Change::Mark | Change::Unmark
         );
-        if !taking {
+        // A deliberate bug the explorations must find: appends taken
+        // again before a truncation's barrier has completed.
+        let early = cfg!(longshore_mutant = "wal_append_before_truncated")
+            && matches!(l.change, Change::Truncate { .. })
+            && l.stage != crate::state::Stage::Waiting;
+        if !taking && !early {
             return Err(Refused::Busy);
         }
         // The last op is never `u64::MAX`: the op after it is the next.
