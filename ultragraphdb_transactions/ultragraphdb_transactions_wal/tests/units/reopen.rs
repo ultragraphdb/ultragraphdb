@@ -70,14 +70,19 @@ fn what_was_reported_flushed_is_found_after_a_power_loss() {
     rig.power_loss();
     let events = rig.open(Policy::Report);
     let (again, report) = opened(&events, log.slot());
-    assert!(report.prefix() >= 5, "{report:?}");
-    assert!(!report.held() && report.missing().is_none(), "{report:?}");
-    // Nothing beyond the target is read: the log ends at or before it.
-    assert_eq!(rig.logs.last(again), Ok(report.target()));
+    // Ops 6 and 7 were written after the last table block, which shows op
+    // 5 flushed and confirmed: nothing beyond it is read, and the log
+    // ends there, whole.
     assert_eq!(
-        report.target(),
-        5,
-        "ops 6 and 7 were written after the last table block"
+        (report.flushed(), report.target(), report.prefix()),
+        (5, 5, 5),
+        "{report:?}"
+    );
+    assert!(!report.held(), "{report:?}");
+    assert_eq!((report.missing(), report.unjudged()), (None, None));
+    assert_eq!(
+        (rig.logs.last(again), rig.logs.flushed(again)),
+        (Ok(5), Ok(5))
     );
 }
 

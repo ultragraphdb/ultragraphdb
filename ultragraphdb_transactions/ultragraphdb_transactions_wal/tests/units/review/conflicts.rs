@@ -83,36 +83,38 @@ fn r3_a_conflict_found_in_the_first_pass_empties_both_chains() {
         ra.prefix(),
         rb.prefix()
     );
-    // quota leak: reset A and count what it can append
+    assert_eq!((ra.prefix(), rb.prefix()), (4, 8));
+    // quota leak: A accepted at its prefix, and what it can append
+    // counted. A truncation at or below the prefix ends a hold (C7).
     let t = rig.logs.truncate(&mut rig.io, &mut rig.x, a2, 4);
     eprintln!("R3 truncate(A, 4) = {t:?}");
-    if t.is_ok() {
-        let _ = rig.settle();
-    } else {
-        assert_eq!(rig.logs.reset(&mut rig.io, &mut rig.x, a2, 5, 0), Ok(()));
-        let ev = rig.settle();
-        eprintln!("R3 reset: {ev:?}");
-    }
+    assert_eq!(t, Ok(()));
+    assert_eq!(rig.settle(), [Event::Truncated { log: a2 }]);
     assert_eq!(rig.logs.remove(&mut rig.io, &mut rig.x, b2), Ok(()));
     let ev = rig.settle();
     eprintln!("R3 remove B: {ev:?}");
-    let mut taken = 0;
+    // A's chain is its chunk 0, full with ops 1 to 4; its quota of two
+    // takes one chunk more, four entries of two blocks: ops 5 to 8, and
+    // then the quota is reached. The chunk named twice is no one's and
+    // counts in no quota (C7).
+    let mut taken = Vec::new();
+    let mut refusal = None;
     for fill in 1..=8u8 {
         let (extent, spans) = rig.entry(2 * BLOCK, fill);
         let r = rig.logs.append(&mut rig.io, &mut rig.x, a2, &spans);
         let _ = rig.x.release(extent);
         let _ = rig.settle();
-        if r.is_ok() {
-            taken += 1
-        } else {
-            eprintln!("R3 append {fill}: {r:?}");
-            break;
+        match r {
+            Ok(op) => taken.push(op),
+            Err(e) => {
+                refusal = Some(e);
+                break;
+            }
         }
     }
-    eprintln!(
-        "R3 A appended {taken} two-block entries after its reset (a quota of 2 chunks holds 8)"
-    );
-    assert_eq!((ra.prefix(), rb.prefix()), (4, 8));
+    eprintln!("R3 A appended {taken:?}, then {refusal:?}");
+    assert_eq!(taken, [5, 6, 7, 8]);
+    assert_eq!(refusal, Some(longshore_wal::Refused::Full));
 }
 
 /// The pool of R3 with the conflict made and found by one opening, and

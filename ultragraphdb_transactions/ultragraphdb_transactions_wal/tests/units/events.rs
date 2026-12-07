@@ -7,7 +7,8 @@
 //! and as its own, none lost by not being pulled, none of an op its log
 //! no longer holds; and the edges the first review of this code found.
 
-use super::rig::{log_of, opened, sizes, Rig, BLOCK};
+use super::probe::{written, CHUNKS};
+use super::rig::{log_of, opened, sizes, Rig, BLOCK, CHUNK_BLOCKS};
 use longshore_file::check::{must, Kind};
 use longshore_wal::{Event, Policy, Refused, WalError};
 
@@ -63,8 +64,17 @@ fn a_removed_logs_events_are_its_own() {
     assert_eq!(rig.logs.remove(&mut rig.io, &mut rig.x, other), Ok(()));
     rig.drive();
     assert_eq!(rig.logs.next_event(), Some(Event::Removed { log: other }));
-    assert!(rig.logs.add(&mut rig.io, &mut rig.x, 0, 9).is_ok());
-    assert!(rig.logs.add(&mut rig.io, &mut rig.x, 0, 10).is_ok());
+    // Both slots of the class are free, and the two logs take them; a
+    // third finds none.
+    let nine = must(rig.logs.add(&mut rig.io, &mut rig.x, 0, 9), "add");
+    let ten = must(rig.logs.add(&mut rig.io, &mut rig.x, 0, 10), "add");
+    let mut slots = [nine.slot(), ten.slot()];
+    slots.sort_unstable();
+    assert_eq!(slots, [0, 1]);
+    assert_eq!(
+        rig.logs.add(&mut rig.io, &mut rig.x, 0, 11),
+        Err(Refused::Full)
+    );
 }
 
 #[test]
@@ -98,7 +108,12 @@ fn a_read_is_refused_while_as_many_wait_to_be_told() {
         Err(Refused::Busy)
     );
     let events = rig.drain();
-    assert_eq!(events.len(), 4, "{events:?}");
+    let read = Event::Read {
+        log,
+        op: 1,
+        result: Ok(100),
+    };
+    assert_eq!(events, [read; 4]);
     assert_eq!(rig.logs.read(&mut rig.io, &mut rig.x, log, 1, into), Ok(()));
     let _: Vec<Event> = rig.settle();
     let _: bool = must(rig.x.release(extent), "release");
@@ -178,31 +193,40 @@ fn an_entry_that_does_not_fit_its_chunks_end_opens_the_next() {
     let (mut rig, log) = Rig::with_log();
     // A chunk of eight blocks: three entries of two, one of one, and the
     // next of two does not fit the block that is left.
-    for (size, fill) in [
-        (2 * BLOCK, 1),
-        (2 * BLOCK, 2),
-        (2 * BLOCK, 3),
-        (100, 4),
-        (2 * BLOCK, 5),
-    ] {
+    let sizes = [2 * BLOCK, 2 * BLOCK, 2 * BLOCK, 100, 2 * BLOCK];
+    let from = rig.submitted();
+    for (fill, size) in (1..).zip(sizes) {
         let _: u64 = rig.append(log, size, fill);
         let _: Vec<Event> = rig.settle();
     }
+    // Ops 1 to 4 at blocks 0, 2, 4 and 6 of the log's first chunk; op 5
+    // at the start of another, the first chunk's last block left dead.
+    let blocks = u64::from(CHUNK_BLOCKS);
+    let at: Vec<(u64, u64)> = written(&rig, from, Kind::WriteSpans)
+        .iter()
+        .map(|b| ((b - CHUNKS.0) / blocks, (b - CHUNKS.0) % blocks))
+        .collect();
+    let offsets: Vec<u64> = at.iter().map(|a| a.1).collect();
+    assert_eq!(offsets, [0, 2, 4, 6, 0], "{at:?}");
+    assert!(at[..4].iter().all(|a| a.0 == at[0].0), "{at:?}");
+    assert_ne!(at[4].0, at[0].0, "{at:?}");
     let events = rig.reopen(Policy::Report);
     let (again, report) = opened(&events, log.slot());
     assert_eq!((report.prefix(), report.held()), (5, false));
     let (extent, _) = rig.entry(100, 0);
-    for op in 1..=5 {
+    for (op, size) in (1..).zip(sizes) {
         let into = (extent, 0, 2 * BLOCK);
         assert_eq!(
             rig.logs.read(&mut rig.io, &mut rig.x, again, op, into),
             Ok(())
         );
-        let read = rig.settle();
-        assert!(
-            matches!(read[..], [Event::Read { result: Ok(_), .. }]),
-            "op {op}: {read:?}"
-        );
+        let result = Ok(size);
+        let read = Event::Read {
+            log: again,
+            op,
+            result,
+        };
+        assert_eq!(rig.settle(), [read], "op {op}");
     }
     let _: bool = must(rig.x.release(extent), "release");
 }
@@ -226,7 +250,8 @@ fn a_read_of_an_entry_its_log_dropped_meanwhile_is_gone() {
         op: 2,
         result: Err(WalError::Gone),
     };
-    assert!(events.contains(&gone), "{events:?}");
+    // The read first (C12: the reads' events before the logs'), once.
+    assert_eq!(events, [gone, Event::Truncated { log }]);
     let _: bool = must(rig.x.release(extent), "release");
 }
 
@@ -243,7 +268,15 @@ fn a_log_trimmed_through_its_last_op_goes_on_in_a_new_chunk() {
         (rig.logs.beginning(log), rig.logs.last(log)),
         (Ok(4), Ok(3))
     );
+    // It owns no chunk: every one is free once the trim's barrier is done.
+    assert_eq!(rig.logs.usage().chunks_free(), 8);
+    let from = rig.submitted();
     assert_eq!(rig.append(log, 100, 4), 4);
+    // Its next entry opens a chunk, at the chunk's first block (C4).
+    let at = written(&rig, from, Kind::WriteSpans);
+    assert_eq!(at.len(), 1, "{at:?}");
+    assert_eq!((at[0] - CHUNKS.0) % u64::from(CHUNK_BLOCKS), 0, "{at:?}");
+    assert_eq!(rig.logs.usage().chunks_free(), 7);
     let _: Vec<Event> = rig.settle();
     let events = rig.reopen(Policy::Report);
     let (_, report) = opened(&events, log.slot());

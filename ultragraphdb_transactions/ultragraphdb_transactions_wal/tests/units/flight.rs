@@ -13,7 +13,7 @@
 //! change waits for the last one's event to be taken.
 
 use super::probe::fill;
-use super::rig::{opened, Rig, BLOCK};
+use super::rig::{of_log, opened, Rig, BLOCK};
 use longshore_common::io::{Completion, Io};
 use longshore_file::check::{fail, must, some, Kind, Submitted};
 use longshore_wal::{Event, Log, Policy, Refused, WalError};
@@ -73,10 +73,11 @@ fn token_of(rig: &Rig, n: u64, kind: Kind) -> longshore_common::io::Token {
 }
 
 /// A log with an entry whose write has completed in the backend and not
-/// been told to the set, then `change` asked of it: its event `done`
-/// comes only once the set is told of the write, and the log beside it,
-/// which then takes chunks, opens whole.
-fn waits_for_the_write(change: fn(&mut Rig, Log) -> Result<(), Refused>, done: fn(Log) -> Event) {
+/// been told to the set, then `change` asked of it: nothing of the log is
+/// reported before the set is told of the write, and the log beside it,
+/// which then takes chunks, opens whole. What the log reported once the
+/// set was told, and the log.
+fn waits_for_the_write(change: fn(&mut Rig, Log) -> Result<(), Refused>) -> (Vec<Event>, Log) {
     let (mut rig, log) = Rig::with_log();
     let other = rig.add(8);
     let from = rig.submitted();
@@ -87,34 +88,52 @@ fn waits_for_the_write(change: fn(&mut Rig, Log) -> Result<(), Refused>, done: f
     assert_eq!(change(&mut rig, log), Ok(()));
     let (before, none) = settle_keeping(&mut rig, |_| false);
     assert!(none.is_empty(), "{none:?}");
-    assert!(
-        !before.contains(&done(log)),
+    assert_eq!(
+        of_log(&before, log),
+        [],
         "reported with the log's write in flight: {before:?}"
     );
     let mut after = give(&mut rig, kept);
     after.extend(rig.settle());
-    assert!(after.contains(&done(log)), "{after:?}");
+    let own = of_log(&after, log);
     fill(&mut rig, other, 9);
     let events = rig.reopen(Policy::Report);
     let (_, report) = opened(&events, other.slot());
     assert_eq!((report.prefix(), report.held()), (9, false), "{report:?}");
+    (own, log)
 }
 
-// C10: a reset waits for the log's entry writes in flight.
+// C10: a reset waits for the log's entry writes in flight. Each reports
+// once and as its own (W7): op 1's write landed, then the reset, which
+// continues the log after op 1.
 #[test]
 fn a_reset_waits_for_the_logs_writes_in_flight() {
-    waits_for_the_write(
-        |rig, log| rig.logs.reset(&mut rig.io, &mut rig.x, log, 1, 0),
-        |log| Event::Reset { log },
-    );
+    let (events, log) =
+        waits_for_the_write(|rig, log| rig.logs.reset(&mut rig.io, &mut rig.x, log, 1, 0));
+    assert_eq!(events, [Event::Landed { log, op: 1 }, Event::Reset { log }]);
 }
 
-// C10: so does a removal.
+// C10: so does a removal; its change is reported once, and last.
 #[test]
 fn a_removal_waits_for_the_logs_writes_in_flight() {
-    waits_for_the_write(
-        |rig, log| rig.logs.remove(&mut rig.io, &mut rig.x, log),
-        |log| Event::Removed { log },
+    let (events, log) =
+        waits_for_the_write(|rig, log| rig.logs.remove(&mut rig.io, &mut rig.x, log));
+    let removed = events.iter().filter(|e| **e == Event::Removed { log });
+    assert_eq!(removed.count(), 1, "{events:?}");
+    assert_eq!(events.last(), Some(&Event::Removed { log }), "{events:?}");
+}
+
+// C5, C10: a removal waits for every write of the log in flight, "each
+// reporting as its own": op 1's write landed, and `Landed` names op 1, as
+// the holder of its span needs (C5). Ops start at 1: no event names op 0.
+#[test]
+#[ignore = "defect: a removal reports the write it waited for as `Landed { op: 0 }`"]
+fn a_removal_reports_the_write_it_waited_for_as_landed() {
+    let (events, log) =
+        waits_for_the_write(|rig, log| rig.logs.remove(&mut rig.io, &mut rig.x, log));
+    assert_eq!(
+        events,
+        [Event::Landed { log, op: 1 }, Event::Removed { log }]
     );
 }
 
@@ -141,14 +160,15 @@ fn a_read_of_an_op_truncated_and_appended_again_meanwhile_is_gone() {
             None
         }
     });
-    let body = rig.io.buf(extent.buf())[64];
     let _: bool = must(rig.x.release(extent), "release");
-    let good = match result {
-        Some(Err(WalError::Gone)) => true,
-        Some(Ok(size)) => size == 100 && body == 9,
-        Some(Err(_)) | None => false,
+    // The log dropped op 2 while the read was in flight: `Gone` (C9),
+    // whatever entry has its number since.
+    let gone = Event::Read {
+        log,
+        op: 2,
+        result: Err(WalError::Gone),
     };
-    assert!(good, "{result:?}, a body of {body}: {events:?}");
+    assert_eq!(events, [gone], "{result:?}");
 }
 
 // C6, C8: a record whose write was in flight when a barrier's sync was
@@ -171,14 +191,13 @@ fn a_record_landed_under_a_sync_waits_for_the_next() {
     // The record's write lands, the sync in flight.
     let landed = give(&mut rig, writes);
     assert!(landed.is_empty(), "{landed:?}");
+    // The sync flushes op 1 and no record: it was asked for before the
+    // record's write landed.
     let told = give(&mut rig, syncs);
-    assert!(told.contains(&Event::Flushed { log, op: 1 }), "{told:?}");
-    assert!(
-        !told.contains(&Event::RecordSet { log }),
-        "the sync was asked for before the record's write landed: {told:?}"
-    );
+    assert_eq!(of_log(&told, log), [Event::Flushed { log, op: 1 }]);
+    assert_eq!(rig.logs.record(log), Ok(&b""[..]), "not durable yet");
     let next = rig.settle();
-    assert!(next.contains(&Event::RecordSet { log }), "{next:?}");
+    assert_eq!(of_log(&next, log), [Event::RecordSet { log }]);
     assert_eq!(rig.logs.record(log), Ok(&b"new"[..]));
 }
 
@@ -193,14 +212,14 @@ fn flushed_rises_while_a_later_write_is_in_flight() {
     let second = token_of(&rig, from + 1, Kind::WriteSpans);
     let (events, kept) = settle_keeping(&mut rig, |s| s.token() == second);
     assert_eq!(kept.len(), 1, "op 2's write");
-    assert!(
-        events.contains(&Event::Flushed { log, op: 1 }),
-        "{events:?}"
-    );
+    // The target waits for the lowest write in flight: op 1, and no more.
+    let one = [Event::Landed { log, op: 1 }, Event::Flushed { log, op: 1 }];
+    assert_eq!(events, one);
     assert_eq!(rig.logs.flushed(log), Ok(1));
     let mut after = give(&mut rig, kept);
     after.extend(rig.settle());
-    assert!(after.contains(&Event::Flushed { log, op: 2 }), "{after:?}");
+    let two = [Event::Landed { log, op: 2 }, Event::Flushed { log, op: 2 }];
+    assert_eq!(after, two);
 }
 
 // C4: a chunk dropped after a barrier started is not freed by that
@@ -213,14 +232,15 @@ fn a_chunk_dropped_under_a_barrier_is_freed_by_the_next() {
     let _: u64 = rig.append(log, 100, 10);
     let (_, syncs) = settle_keeping(&mut rig, |s| s.describe().0 == Kind::Sync);
     assert_eq!(syncs.len(), 1, "the barrier's sync");
-    let free = rig.logs.usage().chunks_free();
+    // Two of the pool's eight chunks are the log's.
+    assert_eq!(rig.logs.usage().chunks_free(), 6);
     assert_eq!(rig.logs.trim(&mut rig.io, &mut rig.x, log, 8), Ok(()));
     let told = give(&mut rig, syncs);
-    assert!(told.contains(&Event::Flushed { log, op: 10 }), "{told:?}");
-    assert_eq!(rig.logs.usage().chunks_free(), free, "freed too early");
+    assert_eq!(told, [Event::Flushed { log, op: 10 }]);
+    assert_eq!(rig.logs.usage().chunks_free(), 6, "freed too early");
     let next = rig.settle();
-    assert!(next.contains(&Event::Trimmed { log }), "{next:?}");
-    assert_eq!(rig.logs.usage().chunks_free(), free + 1);
+    assert_eq!(next, [Event::Trimmed { log }]);
+    assert_eq!(rig.logs.usage().chunks_free(), 7);
 }
 
 // C12, W7: a change is refused while the last one's event waits to be

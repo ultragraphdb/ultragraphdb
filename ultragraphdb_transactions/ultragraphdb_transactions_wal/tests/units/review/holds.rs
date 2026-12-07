@@ -109,19 +109,17 @@ fn r14_a_resolved_hold_refuses_appends_with_window() {
         resolved.contains(&Event::Flushed { log: held, op: 3 }),
         "{resolved:?}"
     );
-    let mut last = None;
-    for _ in 0..5 {
+    // Every append after is taken, each the next op: the window is
+    // measured from the `flushed` the truncation left, at the prefix.
+    for op in 4..=8 {
         let (extent, spans) = rig.entry(2 * BLOCK, 9);
-        last = Some(rig.logs.append(&mut rig.io, &mut rig.x, held, &spans));
+        let taken = rig.logs.append(&mut rig.io, &mut rig.x, held, &spans);
         let _ = rig.x.release(extent);
         let ev = rig.settle();
         eprintln!(
-            "R14 append: {last:?} events {ev:?} flushed {:?}",
+            "R14 append: {taken:?} events {ev:?} flushed {:?}",
             rig.logs.flushed(held)
         );
+        assert_eq!(taken, Ok(op), "the log takes no append");
     }
-    assert!(
-        matches!(last, Some(Ok(_))),
-        "the log takes no append: {last:?}"
-    );
 }

@@ -68,12 +68,14 @@ fn r6a_a_close_after_a_held_logs_repair() {
         .map(|s| s.describe().0)
         .collect();
     eprintln!("R6a events after close: {events:?}; ops from the repair's write on: {kinds:?}");
-    assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, Event::Repaired { .. } | Event::Dropped { .. })),
-        "an accepted repair reports once: {events:?}"
-    );
+    // An accepted repair reports exactly once (W7): the close's barrier
+    // covers it, and ops 4 and 5 lie intact beyond it, so the prefix is
+    // the target; then the close.
+    let repaired = Event::Repaired {
+        log: held,
+        prefix: 5,
+    };
+    assert_eq!(events, [repaired, Event::Closed], "{events:?}");
 }
 
 /// R6b: close right after an open log's repair was accepted.
@@ -96,12 +98,11 @@ fn r6b_a_close_after_an_open_logs_repair() {
     let events = close(&mut rig);
     let kinds: Vec<_> = rig.io.since(n).map(|s| s.describe().0).collect();
     eprintln!("R6b events after close: {events:?}; ops: {kinds:?}; holds on the entry's extent: {:?}, free extents {}", rig.x.holds(copy), rig.x.free_count());
-    let reported = events
-        .iter()
-        .any(|e| matches!(e, Event::Repaired { .. } | Event::Dropped { .. }));
     let next = rig.open(Policy::Report);
     eprintln!("R6b next open: {next:?}; holds: {:?}", rig.x.holds(copy));
-    assert!(reported, "an accepted repair reports once: {events:?}");
+    // Exactly once (W7): the repair of an open log reports its op.
+    let repaired = Event::Repaired { log, prefix: 2 };
+    assert_eq!(events, [repaired, Event::Closed], "{events:?}");
 }
 
 fn tail_of_three() -> (Rig, Log) {

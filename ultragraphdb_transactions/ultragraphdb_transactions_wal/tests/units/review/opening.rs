@@ -285,7 +285,8 @@ fn r13_failed_opens_not_pulled() {
         .open(&mut rig.io, &mut rig.x, "/nothing", Policy::Report);
     assert_eq!(again, Err(longshore_wal::Refused::Busy));
     let events = rig.drain();
-    assert_eq!(events.len(), 1, "{events:?}");
+    let missing = Event::Failed(WalError::File(FileError::NotFound));
+    assert_eq!(events, [missing]);
     must(
         rig.logs
             .open(&mut rig.io, &mut rig.x, "/nothing", Policy::Report),

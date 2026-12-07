@@ -6,7 +6,7 @@
 //! Changes of a log's entry in the table (contract C10), records (C8),
 //! reads (C9), closing (C12) and poisoning (C11).
 
-use super::rig::{Rig, BLOCK};
+use super::rig::{of_log, Rig, BLOCK};
 use longshore_common::io::Io;
 use longshore_common::sim::DiskFaults;
 use longshore_file::check::{fail, must};
@@ -147,11 +147,16 @@ fn a_barrier_raises_nothing_for_a_log_truncated_under_it() {
     // under the barrier.
     assert_eq!(rig.logs.truncate(&mut rig.io, &mut rig.x, log, 1), Ok(()));
     let events = rig.settle();
-    assert!(
-        !events.contains(&Event::Flushed { log, op: 3 }),
-        "{events:?}"
-    );
-    assert!(events.contains(&Event::Truncated { log }), "{events:?}");
+    // The barrier under which the log changed raises nothing for it; the
+    // next writes it as it now is, and flushes op 1. Of ops 2 and 3,
+    // landed and not yet reported, nothing is: the truncation reports
+    // them (C6, C12). Op 1 is reported landed, then flushed.
+    let cut = [
+        Event::Landed { log, op: 1 },
+        Event::Flushed { log, op: 1 },
+        Event::Truncated { log },
+    ];
+    assert_eq!(events, cut);
     assert_eq!((rig.logs.last(log), rig.logs.flushed(log)), (Ok(1), Ok(1)));
 }
 
@@ -274,14 +279,17 @@ fn a_close_completes_what_is_in_flight_and_then_reports() {
     );
     let _: bool = must(rig.x.release(extent), "release");
     let events = rig.settle();
-    assert_eq!(events.last(), Some(&Event::Closed), "{events:?}");
-    for expected in [
+    // Every operation in flight reports exactly once, in the order of a
+    // log's events (C12: landed, flushed, its record, its change), and
+    // then the close.
+    let expected = [
+        Event::Landed { log, op: 3 },
         Event::Flushed { log, op: 3 },
-        Event::Trimmed { log },
         Event::RecordSet { log },
-    ] {
-        assert!(events.contains(&expected), "{expected:?} in {events:?}");
-    }
+        Event::Trimmed { log },
+        Event::Closed,
+    ];
+    assert_eq!(events, expected);
 }
 
 #[test]
@@ -298,19 +306,31 @@ fn a_failed_sync_poisons_every_log() {
         Ok(())
     );
     let events = rig.settle();
+    // `Poisoned` once, after what the logs had landed and before what
+    // was dropped; each log's appends and the record dropped by one
+    // `Dropped` of its log; nothing flushed (C11, C12, W7, W8).
+    let poisoned = events
+        .iter()
+        .filter(|e| matches!(e, Event::Poisoned(_)))
+        .collect::<Vec<_>>();
     assert!(
-        events.iter().any(|e| matches!(
-            e,
-            Event::Poisoned(WalError::File(FileError::SyncFailed { .. }))
-        )),
+        matches!(
+            poisoned[..],
+            [Event::Poisoned(WalError::File(
+                FileError::SyncFailed { .. }
+            ))]
+        ),
         "{events:?}"
     );
-    assert!(events.contains(&Event::Dropped { log: a }), "{events:?}");
-    assert!(events.contains(&Event::Dropped { log: b }), "{events:?}");
-    assert!(
-        !events.iter().any(|e| matches!(e, Event::Flushed { .. })),
-        "{events:?}"
-    );
+    let at = events.iter().position(|e| matches!(e, Event::Poisoned(_)));
+    for (log, op) in [(a, 1), (b, 1)] {
+        let own = [Event::Landed { log, op }, Event::Dropped { log }];
+        assert_eq!(of_log(&events, log), own, "{events:?}");
+        let dropped = events.iter().position(|e| *e == Event::Dropped { log });
+        let landed = events.iter().position(|e| *e == own[0]);
+        assert!(landed < at && at < dropped, "{events:?}");
+    }
+    assert_eq!(events.len(), 5, "{events:?}");
     assert_eq!((rig.logs.flushed(a), rig.logs.flushed(b)), (Ok(0), Ok(0)));
     let (extent, spans) = rig.entry(100, 3);
     assert_eq!(
