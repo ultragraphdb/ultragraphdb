@@ -55,9 +55,9 @@ impl Run {
     /// Note the writes the disk has put elsewhere since the last look:
     /// the simulator misplaces one when it carries the write out.
     pub fn landings(&mut self) {
-        let count = self.rig.io.inner().misdirected_count();
+        let count = self.rig.io.inner().misdirected_write_count();
         while self.noted < count {
-            let Some(landed) = self.rig.io.inner().misdirected(self.noted) else {
+            let Some(landed) = self.rig.io.inner().misdirected_write(self.noted) else {
                 fail(format_args!(
                     "{}: a misplaced write went unnoted",
                     self.what
