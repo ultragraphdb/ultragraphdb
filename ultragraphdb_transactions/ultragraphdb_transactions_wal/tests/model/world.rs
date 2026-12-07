@@ -44,6 +44,21 @@ pub enum Campaign {
     Sectors,
 }
 
+impl Campaign {
+    /// Every campaign, by the name `WAL_MODEL` gives it.
+    pub const ALL: [Campaign; 9] = [
+        Campaign::Clean,
+        Campaign::Power,
+        Campaign::Syncs,
+        Campaign::Bits,
+        Campaign::Silent,
+        Campaign::Errors,
+        Campaign::Exits,
+        Campaign::Opening,
+        Campaign::Sectors,
+    ];
+}
+
 /// Bytes of a block of an explored pool, and of a sector of its disk: a
 /// block is written whole or not at all (C1).
 pub const BLOCK: u32 = 4096;

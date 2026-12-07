@@ -27,6 +27,11 @@ const ALONE: &str = "WAL_COVER_RUN";
 
 #[test]
 fn the_campaigns_take_every_row_of_a_logs_life() {
+    // A replay runs one seed of one campaign: the coverage is not asked.
+    if let Ok(replay) = std::env::var("WAL_MODEL") {
+        println!("skipped: WAL_MODEL={replay} asks for a replay, not the coverage run");
+        return;
+    }
     let binary = std::env::current_exe().unwrap();
     let run = Command::new(binary)
         .args(["--exact", RUN, "--ignored", "--nocapture"])

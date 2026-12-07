@@ -11,7 +11,7 @@ use super::rig::BLOCK;
 use super::run::Run;
 use super::world::Campaign;
 use longshore_common::sim::{DiskFaults, PlacedFault};
-use longshore_file::check::{must, Kind};
+use longshore_file::check::{fail, must, some, Kind};
 use longshore_wal::Log;
 
 impl Run {
@@ -38,6 +38,9 @@ impl Run {
                 self.reset(s, log, &now, after);
             }
             17 => self.remove(s, log),
+            // Four bytes of a fill of the record's own (`ops.rs`), which
+            // every opening is held to (`model.rs` has the rules).
+            18 => self.record(s, log),
             _ => {}
         }
     }
@@ -120,8 +123,8 @@ impl Run {
         self.flip_closed(at, bit);
     }
 
-    fn run(&mut self, steps: u32) {
-        for _ in 0..steps {
+    fn run(&mut self, steps: u32) -> Ended {
+        for step in 0..steps {
             if self.poisoned {
                 // A poisoned set is closed and opened again to go on.
                 self.restart();
@@ -133,20 +136,22 @@ impl Run {
             match (self.campaign, self.draw.below(40)) {
                 (Campaign::Silent, 0) => {
                     if !self.silently() {
-                        return;
+                        return Ended::Unjudged { step };
                     }
                 }
                 (Campaign::Errors, 0) => {
                     if !self.erring() {
-                        return;
+                        return Ended::Unjudged { step };
                     }
                 }
                 (Campaign::Errors, 1) => self.crash(),
                 (Campaign::Exits, 0) => self.exit(),
                 (Campaign::Opening, 0) => self.crash_opening(),
                 (Campaign::Silent, 1) => {
+                    // A pool refused for want of a header ends the run,
+                    // judged.
                     if !self.found_out() {
-                        return;
+                        return Ended::Judged;
                     }
                 }
                 (Campaign::Clean, 0) => {
@@ -172,26 +177,67 @@ impl Run {
         } else {
             self.restart();
         }
+        Ended::Judged
     }
 }
 
+/// How a campaign's run ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ended {
+    /// It took every step and was judged at its end, or ended at a
+    /// judgment: a pool refused, as it must be, for want of a header.
+    Judged,
+    /// It stopped before step `step` was taken: a fault it placed waits
+    /// for an operation the run cannot name (`silently`, `erring`), so
+    /// what the fault does is judged by nothing.
+    Unjudged { step: u32 },
+}
+
 /// The campaign `campaign` over its seeds, or the one seed `WAL_MODEL`
-/// names for it.
+/// names for it. A campaign of more than 100 seeds fails if fewer than
+/// half its runs ended judged; `WAL_MODEL_TRACE` prints the counts.
 pub fn campaign(campaign: Campaign) {
     let name = format!("{campaign:?}");
     let replay = std::env::var("WAL_MODEL").ok();
-    if let Some((which, seed)) = replay.as_deref().and_then(|r| r.split_once(':')) {
+    if let Some(replay) = replay.as_deref() {
+        let (which, seed) = some(replay.split_once(':'), "WAL_MODEL=<Campaign>:<seed>");
+        let names = Campaign::ALL.map(|c| format!("{c:?}"));
+        if !names.iter().any(|n| n == which) {
+            fail(format_args!(
+                "WAL_MODEL names no campaign: {which:?}; there are {}",
+                names.join(", ")
+            ));
+        }
         if which == name {
             let seed = must(seed.parse::<u64>(), "a seed");
-            Run::new(campaign, seed).run(400);
+            let ended = Run::new(campaign, seed).run(400);
+            println!("{replay}: {ended:?}");
         }
         return;
     }
     let seeds = std::env::var("WAL_MODEL_SEEDS").ok();
     let seeds = seeds.and_then(|n| n.parse::<u64>().ok()).unwrap_or(40);
+    let mut judged = 0u64;
+    let mut steps = Vec::new();
     for seed in 1..=seeds {
-        Run::new(campaign, seed).run(400);
+        match Run::new(campaign, seed).run(400) {
+            Ended::Judged => judged += 1,
+            Ended::Unjudged { step } => steps.push(step),
+        }
     }
+    if std::env::var("WAL_MODEL_TRACE").is_ok() {
+        steps.sort_unstable();
+        let median = steps.get(steps.len() / 2);
+        println!(
+            "{name}: {seeds} runs, {judged} ended judged, {} unjudged (the median at step {median:?})",
+            steps.len()
+        );
+    }
+    assert!(
+        seeds <= 100 || 2 * judged >= seeds,
+        "{name}: {judged} of {seeds} runs ended judged, {} unjudged; fewer than half",
+        steps.len()
+    );
 }
 
 #[test]
