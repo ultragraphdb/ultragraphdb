@@ -109,6 +109,10 @@ fn a_hold_is_found_again_until_its_user_ends_it() {
 /// states in 26 s on an Apple M3 Max; at five, 2,175,836 in 9 minutes,
 /// also passing.
 #[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "an exploration: run in release by scripts/test-explore.sh"
+)]
 fn a_hold_made_before_a_crash_is_found_again_until_its_user_ends_it() {
     static CASES: [usize; 5] = [POWER, EXIT, POISONED, HELD, REPAIRED];
     static CASE_NAMES: [&str; 5] = [
