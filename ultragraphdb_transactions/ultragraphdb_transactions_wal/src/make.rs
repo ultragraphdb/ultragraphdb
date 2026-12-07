@@ -79,11 +79,11 @@ impl<F: Format> Logs<F> {
         file: Option<File>,
         result: Result<u64, FileError>,
     ) {
-        let moved = match result {
-            Ok(moved) => moved,
+        let got = match result {
+            Ok(got) => got,
             Err(e) => return self.fail(io, WalError::File(e)),
         };
-        if !self.made_whole(moved) {
+        if !self.made_whole(got) {
             return self.fail(io, WalError::Short);
         }
         self.work.sent = false;

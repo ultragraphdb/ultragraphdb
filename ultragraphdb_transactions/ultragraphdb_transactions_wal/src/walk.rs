@@ -108,7 +108,8 @@ impl<F: Format> Logs<F> {
     }
 
     /// Submit what the walk `walk` in scan buffer `n` does next: the read
-    /// of the entry it looks for, or its end.
+    /// of the entry it looks for, or its end; or the write that waited
+    /// for room.
     pub(crate) fn walk_next<IO: Io>(
         &mut self,
         io: &mut IO,
@@ -117,6 +118,9 @@ impl<F: Format> Logs<F> {
         n: usize,
         mut walk: Walk,
     ) {
+        if walk.leg == Leg::Writing {
+            return self.walk_write(io, x, pool, n, walk, walk.blocks);
+        }
         let g = self.config.geometry;
         let l = &self.logs[walk.slot as usize];
         if walk.leg == Leg::ToFlushed && walk.op > l.flushed.op {
@@ -311,7 +315,9 @@ impl<F: Format> Logs<F> {
     }
 
     /// Write the `blocks` blocks of the entry in scan buffer `n` again
-    /// where they were read.
+    /// where they were read. With no room now, the walk waits in its scan
+    /// buffer, the bytes kept, and `walk_next` writes them from a later
+    /// turn.
     fn walk_write<IO: Io>(
         &mut self,
         io: &mut IO,
@@ -325,12 +331,13 @@ impl<F: Format> Logs<F> {
         let l = &self.logs[walk.slot as usize];
         let off = g.offset(l.block_of(&g, walk.at));
         let range = (self.scan[n], 0, blocks * g.block);
-        walk.at.off += blocks;
         walk.blocks = blocks;
         walk.leg = Leg::Writing;
-        walk.sent = true;
+        walk.sent = false;
         match self.files.write_at(io, x, pool, range, off) {
             Ok(ticket) => {
+                walk.at.off += blocks;
+                walk.sent = true;
                 self.tag(
                     ticket,
                     Tag::Open {
@@ -341,6 +348,7 @@ impl<F: Format> Logs<F> {
                 self.opening.flying += 1;
                 self.busy += 1;
             }
+            Err(FileError::Full) => self.jobs[n] = Job::Walk(walk),
             Err(e) => self.broke(io, WalError::File(e)),
         }
     }

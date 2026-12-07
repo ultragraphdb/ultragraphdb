@@ -136,6 +136,7 @@ impl<F: Format> Logs<F> {
             SetState::Making => self.make_step(io, x),
             SetState::Opening => self.open_step(io, x),
             SetState::Ready => {
+                self.records_step(io, x);
                 self.repair_step(io, x);
                 self.barrier_step(io, x);
             }
@@ -182,12 +183,17 @@ impl<F: Format> Logs<F> {
     /// Closing: when nothing is in flight and no barrier is due, close the
     /// pool.
     fn close_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) {
-        // A repair under way is finished and reported first.
+        // A repair under way, and a record's copy that waits for room,
+        // are finished and reported first.
+        self.records_step(io, x);
         self.repair_step(io, x);
         self.barrier_step(io, x);
-        let repairing = self.logs.iter().any(|l| l.repair != Repair::None);
+        let waiting = self
+            .logs
+            .iter()
+            .any(|l| l.repair != Repair::None || l.area.second);
         let walking = self.jobs.iter().any(|j| *j != Job::Free);
-        let quiet = !self.due && self.barrier.phase == Phase::Idle && !repairing && !walking;
+        let quiet = !self.due && self.barrier.phase == Phase::Idle && !waiting && !walking;
         let settled = self.poisoned || quiet;
         // What is to report is reported before the set forgets it: an
         // opening's `Ready` too, which waits for every log's report.

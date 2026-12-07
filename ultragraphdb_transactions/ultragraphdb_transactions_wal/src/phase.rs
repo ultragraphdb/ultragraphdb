@@ -238,4 +238,11 @@ pub(crate) enum Job {
     },
     /// Walking a log.
     Walk(Walk),
+    /// A copy read once more that waits for room: of table block `index`
+    /// (`table`), or of the record of the log in slot `index`.
+    Again {
+        table: bool,
+        index: u32,
+        copy: u32,
+    },
 }

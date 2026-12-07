@@ -15,7 +15,7 @@ use crate::state::{Change, Slot};
 use crate::{Format, Log, Logs, Refused, WalError};
 use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
-use longshore_file::FileError;
+use longshore_file::{File, FileError};
 
 impl<F: Format> Logs<F> {
     /// Bytes of a log's record area.
@@ -92,15 +92,7 @@ impl<F: Format> Logs<F> {
                 &mut io.buf(extent.buf())[at as usize..(at + g.block) as usize],
                 1,
             );
-            let off = g.offset(g.record_at(slot, 1));
-            match self.files.write_at(io, x, pool, (extent, at, g.block), off) {
-                Ok(ticket) => {
-                    self.tag(ticket, Tag::Record { slot });
-                    self.busy += 1;
-                }
-                Err(e) => self.poison(WalError::File(e)),
-            }
-            return;
+            return self.record_second(io, x, pool, slot);
         }
         let l = &mut self.logs[slot as usize];
         l.area.valid = [true, true];
@@ -110,6 +102,40 @@ impl<F: Format> Logs<F> {
         self.due = true;
         // A removal waits for the record's write too.
         self.change_ready(slot);
+    }
+
+    /// Write copy 1 of the record staged for the log in `slot`, after
+    /// copy 0. With no room now, it waits, and `records_step` writes it
+    /// from a later turn.
+    fn record_second<IO: Io>(&mut self, io: &mut IO, x: &mut Extents, pool: File, slot: u32) {
+        let g = self.config.geometry;
+        let (extent, at) = self.staged(self.record_stage(slot));
+        let off = g.offset(g.record_at(slot, 1));
+        let waits = match self.files.write_at(io, x, pool, (extent, at, g.block), off) {
+            Ok(ticket) => {
+                self.tag(ticket, Tag::Record { slot });
+                self.busy += 1;
+                false
+            }
+            Err(FileError::Full) => true,
+            Err(e) => {
+                self.poison(WalError::File(e));
+                false
+            }
+        };
+        self.logs[slot as usize].area.second = waits;
+    }
+
+    /// Write the records' second copies that waited for room.
+    pub(crate) fn records_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) {
+        let Some(pool) = self.pool else {
+            return;
+        };
+        for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
+            if self.logs[slot as usize].area.second && !self.poisoned {
+                self.record_second(io, x, pool, slot);
+            }
+        }
     }
 
     /// The record of the log in `slot` is durable: keep what was written

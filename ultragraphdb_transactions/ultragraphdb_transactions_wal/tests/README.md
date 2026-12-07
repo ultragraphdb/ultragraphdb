@@ -279,7 +279,7 @@ general checks.
 
 | Operation of the set | `Files` outcome | Tests |
 |---|---|---|
-| Any call | `Full` → `Busy`, or the set's own step tried again | No test. No test brings the file set to its limit of operations |
+| Any call | `Full` → `Busy`, or the set's own step tried again | No test. No test brings the file set to its limit of operations. A walk's write again of what it took, a record's second copy and a copy read once more at opening wait and are tried again too, but cannot meet `Full`: each is submitted as the set routes the completion of the operation it follows, whose slot the file set freed as it gave that event |
 | Any call | another refusal → `Unaligned`, `TooLarge`, `BadPath`, `Extent` | `Unaligned` and `TooLarge` are asserted where the set refuses by its own checks: `log::spans_that_are_no_entry_are_refused`, `check::refusals`. `BadPath` and `Extent`: no test |
 | Entry write | done whole → Landed, a barrier due | Every append |
 | Entry, record, repair or table write | any error → Poisoned | An entry write and a table write: `campaigns::reported_errors`, by no test's name; a traced run of its 40 seeds had 43 entry writes and 83 table writes fail, each poisoning. *torn* for a torn entry write. A record write, a repair's write: no test |

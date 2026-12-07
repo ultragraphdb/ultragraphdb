@@ -170,6 +170,8 @@ pub(crate) struct Area {
     /// Which copies verify: as opening read them, both once the set wrote
     /// them.
     pub(crate) valid: [bool; 2],
+    /// The write of copy 1, after copy 0, waits for room.
+    pub(crate) second: bool,
 }
 
 /// The tables of a log slot, made once: its chain, its index, its entry as

@@ -189,6 +189,11 @@ impl<F: Format> Logs<F> {
         let g = self.config.geometry;
         let tables = self.opening.step == Open::Tables;
         let count = 2 * if tables { g.table_blocks } else { g.logs };
+        for n in 0..self.jobs.len() {
+            if let Job::Again { table, index, copy } = self.jobs[n] {
+                self.read_again(io, x, pool, n, (table, index, copy));
+            }
+        }
         while self.opening.cursor < count {
             let Some(n) = self.jobs.iter().position(|j| *j == Job::Free) else {
                 return;
@@ -215,7 +220,8 @@ impl<F: Format> Logs<F> {
             }
             self.opening.cursor += 1;
         }
-        if self.opening.flying > 0 {
+        let again = self.jobs.iter().any(|j| matches!(j, Job::Again { .. }));
+        if self.opening.flying > 0 || again {
             return;
         }
         self.opening.cursor = 0;
@@ -244,35 +250,57 @@ impl<F: Format> Logs<F> {
         let Some(pool) = self.pool else {
             return;
         };
-        let g = self.config.geometry;
         match (job, self.opening.step) {
             (Job::Table { copy, .. }, Open::Header(_)) => self.header_done(io, copy, whole),
             (Job::Table { index, copy, again }, _) => {
                 // A copy that does not verify is read once more before it
                 // is given up.
                 if !self.table_copy(io, n, index, copy, whole) && !again {
-                    let once_more = Job::Table {
-                        index,
-                        copy,
-                        again: true,
-                    };
-                    let at = (g.table_at(copy, index), 1);
-                    let _: bool = self.scan_read(io, x, pool, n, at, once_more);
+                    self.read_again(io, x, pool, n, (true, index, copy));
                 }
             }
             (Job::Record { slot, copy, again }, _) => {
                 if !self.record_copy(io, n, slot, copy, whole) && !again {
-                    let once_more = Job::Record {
-                        slot,
-                        copy,
-                        again: true,
-                    };
-                    let at = (g.record_at(slot, copy), 1);
-                    let _: bool = self.scan_read(io, x, pool, n, at, once_more);
+                    self.read_again(io, x, pool, n, (false, slot, copy));
                 }
             }
             (Job::Walk(walk), _) => self.walk_done(io, x, n, walk, result),
-            (Job::Free, _) => {}
+            (Job::Free | Job::Again { .. }, _) => {}
+        }
+    }
+
+    /// Read copy `copy` of table block `index` (`table`), or of the
+    /// record of the log in slot `index`, once more, in scan buffer `n`.
+    /// With no room now, it waits there, and `copies_read` reads it from
+    /// a later turn.
+    fn read_again<IO: Io>(
+        &mut self,
+        io: &mut IO,
+        x: &mut Extents,
+        pool: File,
+        n: usize,
+        (table, index, copy): (bool, u32, u32),
+    ) {
+        let g = self.config.geometry;
+        let (at, job) = if table {
+            let job = Job::Table {
+                index,
+                copy,
+                again: true,
+            };
+            (g.table_at(copy, index), job)
+        } else {
+            let job = Job::Record {
+                slot: index,
+                copy,
+                again: true,
+            };
+            (g.record_at(index, copy), job)
+        };
+        let sent = self.scan_read(io, x, pool, n, (at, 1), job);
+        // A refusal other than for room failed the opening.
+        if !sent && self.state == SetState::Opening {
+            self.jobs[n] = Job::Again { table, index, copy };
         }
     }
 }
