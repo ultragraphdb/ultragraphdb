@@ -96,6 +96,20 @@ promises. Nothing is lost where it is not; see *What a torn block costs*.
 `logs.usage()` says how many slots hold a log, how many chunks are free
 and what is in flight.
 
+How large to make a log, from the measurements on an NVMe drive
+(`bench/results/wal-first-measurements.md`):
+
+- **Room, not chunk size, sets the speed.** A log that fills waits for a
+  trim's barrier. Give a log a quota, in bytes, of at least sixteen
+  times what it has in flight (entries in flight times their size);
+  with entries of 1 MiB the gain goes on to thirty-two times. Chunks of
+  1 MiB and of 16 MiB that give the same room append the same.
+- **Opening is paid by the entry.** Every entry a log holds is read and
+  verified, one read an entry, some 22,000 small entries a second over
+  four logs on that drive: a gibibyte of 4 KiB entries opens in about
+  twelve seconds, a quarter of one of 64 KiB entries in under one. A
+  log of small entries is kept short by trimming.
+
 ## The format
 
 ```rust
@@ -164,7 +178,12 @@ the next batch's barrier.
 
 With durable writes (`with_durable_writes`, `O_DSYNC`) each write is
 durable when it completes and the barrier is the table's writes alone.
-Which is faster is a property of the drive; the bench measures both.
+Which is faster is a property of the drive; the bench measures both. On
+an NVMe drive whose sync takes a good millisecond, group syncs appended
+three to four times as much as durable writes with sixteen and with a
+hundred logs, and the two were close with one log; on a laptop's drive,
+whose sync takes six, one sync for a hundred logs is the whole point.
+Group syncs are the default.
 
 A failed sync, or a failed write of an entry, a record or a table block,
 **poisons** the set: nothing more is reported flushed, every operation in

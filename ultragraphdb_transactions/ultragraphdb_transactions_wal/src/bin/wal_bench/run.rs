@@ -342,13 +342,14 @@ pub(crate) fn run<IO: Io>(io: IO, o: &Opts, plan: (Limits, Vec<WalConfig>), n: u
     };
     let last = b.latencies.last().copied().unwrap_or(0);
     println!(
-        "{{\"bench\":\"wal\",\"backend\":\"{}\",\"run\":{n},\"logs\":{},\"sets\":{},\"entry\":{},\"depth\":{},\"chunk\":{},\"dsync\":{},\"secs\":{secs:.2},\"appends_s\":{:.0},\"mb_s\":{:.1},\"flush_p50_us\":{},\"flush_p99_us\":{},\"flush_max_us\":{last},\"barriers_s\":{:.0},\"entries_per_barrier\":{:.1},\"trims\":{},\"open_ms\":{open_ms:.1}}}",
+        "{{\"bench\":\"wal\",\"backend\":\"{}\",\"run\":{n},\"logs\":{},\"sets\":{},\"entry\":{},\"depth\":{},\"chunk\":{},\"quota\":{},\"dsync\":{},\"secs\":{secs:.2},\"appends_s\":{:.0},\"mb_s\":{:.1},\"flush_p50_us\":{},\"flush_p99_us\":{},\"flush_max_us\":{last},\"barriers_s\":{:.0},\"entries_per_barrier\":{:.1},\"trims\":{},\"open_ms\":{open_ms:.1}}}",
         o.backend,
         o.logs,
         o.sets(),
         o.entry,
         o.depth,
         o.chunk,
+        o.quota,
         o.dsync,
         b.appended as f64 / secs,
         b.appended as f64 * f64::from(o.entry_bytes()) / secs / 1e6,
