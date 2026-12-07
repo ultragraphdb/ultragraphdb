@@ -74,7 +74,7 @@ for part in $parts; do
             dd if="$src" of="$work/control.dat" bs=1M count=1024 \
                 oflag=direct conv=fdatasync 2>/dev/null
             t1=$(date +%s.%N)
-            echo "{\"part\":\"control\",\"source\":\"$(basename "$src")\",\"secs\":$(echo "$t1 - $t0" | bc -l | cut -c1-6)}"
+            echo "{\"part\":\"control\",\"source\":\"$(basename "$src")\",\"secs\":$(echo "$t0 $t1" | awk '{printf "%.3f", $2 - $1}')}"
         done
         rm -f "$work/random.src" "$work/control.dat"
         ;;
