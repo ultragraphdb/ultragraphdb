@@ -100,6 +100,8 @@ impl<F: Format> Logs<F> {
         self.due = false;
         self.poisoned = false;
         self.closing_sent = false;
+        self.fail_error = None;
+        self.fail_closing = 0;
         self.polling = false;
         self.ready_pending = false;
         self.opening = Opening::IDLE;
@@ -141,6 +143,7 @@ impl<F: Format> Logs<F> {
                 self.barrier_step(io, x);
             }
             SetState::Closing => self.close_step(io, x),
+            SetState::Failing => self.fail_step(io),
             SetState::Empty | SetState::Poisoned => {}
         }
     }
@@ -156,6 +159,19 @@ impl<F: Format> Logs<F> {
     ) {
         if !matches!(tag, Tag::None | Tag::Pool) {
             self.busy = self.busy.saturating_sub(1);
+        }
+        if self.state == SetState::Failing {
+            if matches!(tag, Tag::Pool) {
+                if self.work.make == crate::phase::Make::Zero && self.work.flying > 0 {
+                    self.work.flying = self.work.flying.saturating_sub(1);
+                    self.writes_flying = self.writes_flying.saturating_sub(1);
+                } else {
+                    self.fail_closing = self.fail_closing.saturating_sub(1);
+                }
+            } else if matches!(tag, Tag::Entry { .. }) {
+                self.writes_flying = self.writes_flying.saturating_sub(1);
+            }
+            return;
         }
         // What a poisoned set had in flight ends without effect, but for
         // its reads.
@@ -238,9 +254,12 @@ impl<F: Format> Logs<F> {
         }
         self.barrier.phase = Phase::Idle;
         self.due = false;
+        self.jobs.fill(Job::Free);
+        self.repairs = 0;
         self.report(Event::Poisoned(error));
         for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
             let l = &mut self.logs[slot as usize];
+            l.area.second = false;
             let waiting = l.stage != Stage::Idle
                 || l.area.writing
                 || l.repair != Repair::None
@@ -274,7 +293,7 @@ impl<F: Format> Logs<F> {
                 self.forget();
                 self.report(Event::Closed);
             }
-            SetState::Empty | SetState::Ready | SetState::Poisoned => {}
+            SetState::Empty | SetState::Ready | SetState::Poisoned | SetState::Failing => {}
         }
     }
 

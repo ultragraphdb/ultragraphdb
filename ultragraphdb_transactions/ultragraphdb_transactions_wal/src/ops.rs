@@ -195,7 +195,13 @@ impl<F: Format> Logs<F> {
         }
         match l.change {
             Change::Truncate { after } => self.truncate_now(slot, after),
-            Change::Reset { after, parent } => self.empty_now(slot, after, parent),
+            Change::Reset { after, parent } => {
+                // C10/W7: writes the reset waited for report as their own
+                // before `Reset`.
+                let landed = l.notes.landed;
+                self.empty_now(slot, after, parent);
+                self.logs[slot as usize].notes.landed = landed;
+            }
             Change::Remove => {
                 // At its own `flushed`: a removal raises nothing. The
                 // writes it waited for report as their own (C10), each
@@ -290,7 +296,9 @@ impl<F: Format> Logs<F> {
             let from = l.first_pos;
             self.drop_chunks(slot, from, begin.pos);
             let log = &mut self.logs[slot as usize];
-            log.links -= begin.pos.wrapping_sub(from);
+            let dropped = begin.pos.wrapping_sub(from);
+            log.links -= dropped;
+            log.ring_head = (log.ring_head + dropped as usize) % log.chain.len().max(1);
             log.first_pos = begin.pos;
             log.begin_op = through + 1;
             log.begin_parent = parent;

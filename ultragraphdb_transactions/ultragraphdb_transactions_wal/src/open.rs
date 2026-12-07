@@ -190,11 +190,14 @@ impl<F: Format> Logs<F> {
         let tables = self.opening.step == Open::Tables;
         let count = 2 * if tables { g.table_blocks } else { g.logs };
         for n in 0..self.jobs.len() {
+            if self.state != SetState::Opening {
+                return;
+            }
             if let Job::Again { table, index, copy } = self.jobs[n] {
                 self.read_again(io, x, pool, n, (table, index, copy));
             }
         }
-        while self.opening.cursor < count {
+        while self.state == SetState::Opening && self.opening.cursor < count {
             let Some(n) = self.jobs.iter().position(|j| *j == Job::Free) else {
                 return;
             };

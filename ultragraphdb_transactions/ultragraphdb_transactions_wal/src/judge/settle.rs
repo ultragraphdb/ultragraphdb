@@ -57,7 +57,10 @@ impl<F: Format> Logs<F> {
         if self.opening.step == Open::Heal {
             self.heal_step(io, x, pool);
         }
-        if self.opening.flying > 0 || self.opening.step != Open::Heal {
+        if self.opening.flying > 0
+            || self.opening.step != Open::Heal
+            || self.opening.cursor <= g.logs
+        {
             return;
         }
         match self.files.sync(io, pool, true) {
@@ -121,8 +124,12 @@ impl<F: Format> Logs<F> {
     /// A write of what was read, or the sync after them, finished.
     pub(crate) fn settle_done<IO: Io>(&mut self, io: &mut IO, result: Result<u64, FileError>) {
         self.opening.flying = self.opening.flying.saturating_sub(1);
-        if let Err(e) = result {
-            return self.fail(io, WalError::File(e));
+        let got = match result {
+            Ok(got) => got,
+            Err(e) => return self.fail(io, WalError::File(e)),
+        };
+        if self.opening.step != Open::Sync && got != u64::from(self.config.geometry.block) {
+            return self.fail(io, WalError::Short);
         }
         if self.opening.step == Open::Sync {
             // Everything read is durable: judge it.

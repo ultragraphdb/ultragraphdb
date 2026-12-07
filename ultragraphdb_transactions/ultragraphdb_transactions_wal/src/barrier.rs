@@ -80,9 +80,10 @@ impl<F: Format> Logs<F> {
         let g = self.config.geometry;
         self.due = false;
         let number = self.barrier.next;
-        // Not reached by counting (the design's bounds); a number found
-        // on the disk may be near the end, and then it stays there.
-        self.barrier.next = number.saturating_add(1);
+        if number >= crate::copies::NUMBER_LIMIT {
+            return self.poison(WalError::Short);
+        }
+        self.barrier.next = number + 1;
         self.barrier.number = number;
         self.barrier.flying = 0;
         self.barrier.phase = Phase::Tables;

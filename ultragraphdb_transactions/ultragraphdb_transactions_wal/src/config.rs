@@ -103,8 +103,11 @@ impl WalConfig {
         let geometry = Geometry::new(block, chunk_blocks, &sizes).ok_or(ConfigError::Quota)?;
         let table_blocks = geometry.table_blocks;
         let area = u64::from(sizes.chunks) * u64::from(chunk_blocks);
-        if u32::try_from(area).is_err() {
+        if u32::try_from(area).is_err() || geometry.bytes() > i64::MAX as u64 {
             return Err(ConfigError::Blocks);
+        }
+        if logs.checked_mul(2).is_none() || table_blocks.checked_mul(2).is_none() {
+            return Err(ConfigError::Tokens);
         }
         let (limits, files) = plan_files(limits, &sizes, logs, table_blocks)?;
         let staging_blocks = staging_blocks(table_blocks, logs).ok_or(ConfigError::Tokens)?;
@@ -176,7 +179,7 @@ fn check_blocks(block: u32, aligned: u32, sizes: &WalSizes) -> Result<u32, Confi
     if !block.is_power_of_two() || block < BLOCK_LEAST {
         return Err(ConfigError::Blocks);
     }
-    if aligned < block || !aligned.is_multiple_of(block) {
+    if aligned < block || !aligned.is_multiple_of(block) || aligned > i32::MAX as u32 {
         return Err(ConfigError::Blocks);
     }
     if !sizes.chunk_bytes.is_multiple_of(u64::from(block)) {
