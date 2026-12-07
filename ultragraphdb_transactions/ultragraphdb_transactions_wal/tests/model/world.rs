@@ -31,6 +31,17 @@ pub enum Campaign {
     /// Entry writes that the disk loses, tears or puts elsewhere, and
     /// reports done (W11).
     Silent,
+    /// Operations the disk reports failed, before or after they took
+    /// effect, cut short, torn or lost; and power losses.
+    Errors,
+    /// The process ended with what it wrote kept.
+    Exits,
+    /// The power lost, and lost again while the pool is being opened.
+    Opening,
+    /// Power losses on a disk whose sectors are an eighth of the pool's
+    /// block, so that a block can be torn within itself (*What a torn
+    /// block costs*).
+    Sectors,
 }
 
 /// Bytes of a block of an explored pool, and of a sector of its disk: a

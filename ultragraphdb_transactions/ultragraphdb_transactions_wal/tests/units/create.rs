@@ -6,9 +6,9 @@
 //! Creating a pool (contract C4).
 
 use super::rig::{sizes, Rig, BLOCK};
-use longshore_file::check::Kind;
+use longshore_file::check::{must, Kind};
 use longshore_file::FileError;
-use longshore_wal::{Event, Refused, WalError};
+use longshore_wal::{Event, LogClass, Policy, Refused, WalError, WalSizes};
 
 #[test]
 fn a_pool_is_created_and_closed() {
@@ -121,4 +121,22 @@ fn power_lost_while_creating_leaves_an_empty_set() {
     // Nothing of the lost creation is held: the next one has every slot.
     assert_eq!(rig.logs.create(&mut rig.io, &mut rig.x, "/pool-2"), Ok(()));
     assert_eq!(rig.settle(), vec![Event::Ready]);
+}
+
+// C4: a pool is made whole or not at all; a disk with no room for it
+// refuses the reservation, and what is left is no pool.
+#[test]
+fn a_pool_the_disk_has_no_room_for_is_not_created() {
+    // The simulated disk holds files of up to 1 MiB; this pool is 2 MiB.
+    let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(4);
+    let large = WalSizes::new(8 * u64::from(BLOCK), 64).with_class(class);
+    let mut rig = Rig::new(large);
+    assert!(rig.config.pool_bytes() > 1 << 20);
+    must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
+    let events = rig.settle();
+    let no_room = Event::Failed(WalError::File(FileError::NoSpace));
+    assert_eq!(events, vec![no_room]);
+    // Whatever the attempt left of the file, it has no header.
+    let opened = rig.open(Policy::Report);
+    assert_eq!(opened, vec![Event::Failed(WalError::NotAPool)]);
 }

@@ -54,6 +54,8 @@ mod drive;
 #[cfg(test)]
 mod explored;
 #[cfg(test)]
+mod faults;
+#[cfg(test)]
 mod invariants;
 #[cfg(test)]
 mod model;

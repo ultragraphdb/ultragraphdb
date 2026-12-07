@@ -103,8 +103,14 @@ pub struct Run {
 
 impl Run {
     pub fn new(campaign: Campaign, seed: u64) -> Run {
-        // A block of the pool is the disk's unit of atomic write (C1).
-        let mut rig = Rig::on_disk(tight(), seed, BLOCK);
+        // A block of the pool is the disk's unit of atomic write (C1),
+        // but in the campaign that is about a disk on which it is not.
+        let sector = if campaign == Campaign::Sectors {
+            BLOCK / 8
+        } else {
+            BLOCK
+        };
+        let mut rig = Rig::on_disk(tight(), seed, sector);
         must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
         assert_eq!(rig.settle(), vec![Event::Ready]);
         Run {

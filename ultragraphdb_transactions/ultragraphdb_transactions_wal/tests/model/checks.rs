@@ -11,6 +11,7 @@
 use super::model::{Held, Version};
 use super::rig::opened;
 use super::run::Run;
+use super::world::Campaign;
 use longshore_common::io::extents::Extent;
 use longshore_common::io::Io;
 use longshore_common::sim::DiskFaults;
@@ -178,10 +179,13 @@ impl Run {
         let candidates = self.slots[s].versions.clone();
         let (was, recording) = (self.slots[s].held, self.slots[s].recording);
         let Some((log, report)) = report else {
-            // With no fault of the disk no slot is unreadable (W10).
+            // With no fault of the disk no slot is unreadable (W10); with
+            // its table block torn within itself, an empty slot of the
+            // copy that was read is, since the other may have held a log.
             let unreadable = events.contains(&Event::Unreadable { slot });
+            let torn = self.campaign == Campaign::Sectors && !strict;
             assert!(
-                candidates.iter().any(|v| !v.exists) && (self.flipped || !unreadable),
+                candidates.iter().any(|v| !v.exists) && (self.flipped || torn || !unreadable),
                 "{}: slot {s} holds no log in {events:?}; the model: {candidates:?}",
                 self.what
             );
@@ -246,12 +250,20 @@ impl Run {
     /// has not resolved is found again (W12).
     fn hold_allowed(&self, s: usize, report: &Report, was: Option<Held>, strict: bool) {
         let cut_tail = report.held() && report.unjudged().is_some() && !report.conflict();
-        let held_rightly = !report.held() || (cut_tail && !strict) || was.is_some();
+        // On a disk whose sectors are smaller than a block, a power loss
+        // may tear the block of the table or the record that was being
+        // written: its other copy is read, and a log of that table block
+        // is held though nothing happened to it.
+        let torn = self.campaign == Campaign::Sectors && !strict;
+        let by_torn_table = torn && report.held() && report.table() == Copies::One;
+        let held_rightly =
+            !report.held() || (cut_tail && !strict) || was.is_some() || by_torn_table;
         // A record lost in both its copies stays lost until one is set.
         let record = report.record() == Copies::Two
-            || (self.slots[s].record_gone && report.record() == Copies::None);
+            || (self.slots[s].record_gone && report.record() == Copies::None)
+            || (torn && report.record() == Copies::One);
         let whole = (report.missing().is_none() || was.is_some())
-            && report.table() == Copies::Two
+            && (report.table() == Copies::Two || by_torn_table)
             && record;
         assert!(
             held_rightly && whole,
