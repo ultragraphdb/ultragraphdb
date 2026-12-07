@@ -8,6 +8,7 @@
 mod area;
 mod change;
 mod chunks;
+mod copies;
 mod create;
 mod events;
 mod format;
@@ -22,6 +23,7 @@ mod numbers;
 mod order;
 mod plan;
 mod probe;
+mod records;
 mod refuse;
 mod reopen;
 mod repair;

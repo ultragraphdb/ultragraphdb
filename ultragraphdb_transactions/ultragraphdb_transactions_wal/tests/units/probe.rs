@@ -14,6 +14,7 @@ use longshore_common::io::{BufId, Io, Op};
 use longshore_common::sim::DiskFaults;
 use longshore_crc::crc64_nvme;
 use longshore_file::check::{fail, must, Kind};
+use longshore_wal::raw::{part_at, Part};
 use longshore_wal::{Event, Format, Log, LogClass, Plain, Refused, WalSizes};
 
 /// The first block of the chunks, and the block after their last: the
@@ -233,6 +234,16 @@ pub fn flip(rig: &mut Rig, block: u64, at: usize, bit: u8) {
         rig.io.inner_mut().corrupt_medium_bit("/pool", off, bit),
         "a bit",
     );
+}
+
+/// The block of the pool `rig` plans that is `part`.
+pub fn place_of(rig: &Rig, part: Part) -> u64 {
+    let blocks = rig.config.pool_bytes() / u64::from(BLOCK);
+    let found = (0..blocks).find(|&b| part_at(&rig.config, b) == Some(part));
+    match found {
+        Some(block) => block,
+        None => fail(format_args!("no block of the pool is {part:?}")),
+    }
 }
 
 /// Make the block of op `op` of `log` unreadable: a read of it fails, and
