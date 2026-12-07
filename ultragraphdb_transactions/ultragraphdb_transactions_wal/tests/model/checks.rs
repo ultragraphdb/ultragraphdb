@@ -87,29 +87,44 @@ impl Run {
     }
 
     /// The byte the record of `log` is filled with as the set has it; 0
-    /// for an empty record.
+    /// for an empty record. A run sets records of four bytes of one fill:
+    /// any other is a mix of two, or one never set (W5).
     pub fn record_of(&self, log: Log) -> u8 {
         let record = must(self.rig.logs.record(log), "a record");
         let fill = record.first().copied().unwrap_or(0);
         assert!(
-            record.iter().all(|&b| b == fill),
+            matches!(record.len(), 0 | 4) && record.iter().all(|&b| b == fill),
             "{}: a record of mixed bytes: {record:?}",
             self.what
         );
         fill
     }
 
-    /// The history among `candidates` that the log opened as: its
-    /// beginning, a prefix that holds what it reported flushed and no
-    /// more than was appended, every entry as it was appended, and its
-    /// record as it was reported durable, or as `recording` was writing
-    /// it.
+    /// Whether slot `s`'s log may open with the record filled with
+    /// `record`, read from `copies`, where its history `durable` holds
+    /// the one last reported durable (the rules of `model.rs`): from two
+    /// copies, that one, or the one in flight or dropped; from one, also
+    /// the one before it, which the copy that does not hold the newest
+    /// holds; from none, an empty area.
+    pub fn record_allowed(&self, s: usize, copies: Copies, record: u8, durable: u8) -> bool {
+        let slot = &self.slots[s];
+        let set = record == durable || Some(record) == slot.recording;
+        match copies {
+            Copies::Two => set,
+            Copies::One => set || record == slot.prior,
+            Copies::None => record == 0,
+        }
+    }
+
+    /// The history among `candidates` of slot `s` that the log opened
+    /// as: its beginning, a prefix that holds what it reported flushed
+    /// and no more than was appended, every entry as it was appended, and
+    /// its record one the history allows.
     fn history(
         &mut self,
-        log: Log,
+        (s, log): (usize, Log),
         report: &Report,
         candidates: &[Version],
-        recording: Option<u8>,
     ) -> Option<Version> {
         let prefix = report.prefix();
         let record = self.record_of(log);
@@ -119,7 +134,7 @@ impl Run {
                 && prefix >= v.flushed
                 && prefix + 1 >= v.first
                 && prefix <= v.last()
-                && (record == v.record || Some(record) == recording);
+                && self.record_allowed(s, report.record(), record, v.record);
             if fits && self.reads_as(log, v, prefix) {
                 let mut found = v.clone();
                 found.record = record;
@@ -177,7 +192,7 @@ impl Run {
             .any(|e| matches!(e, Event::Opened { log, .. } if log.slot() == slot));
         let report = there.then(|| opened(events, slot));
         let candidates = self.slots[s].versions.clone();
-        let (was, recording) = (self.slots[s].held, self.slots[s].recording);
+        let was = self.slots[s].held;
         let Some((log, report)) = report else {
             // With no fault of the disk no slot is unreadable (W10); with
             // its table block torn within itself, an empty slot of the
@@ -212,7 +227,7 @@ impl Run {
                 self.what
             );
         }
-        let found = self.history(log, &report, &candidates, recording);
+        let found = self.history((s, log), &report, &candidates);
         let Some(mut version) = found else {
             fail(format_args!(
                 "{}: slot {s} opened as {report:?}, which is none of {candidates:?}",
@@ -241,6 +256,7 @@ impl Run {
                 && !report.conflict()
                 && report.table() == Copies::Two,
         });
+        self.slots[s].record_found(report.record(), version.record);
         self.slots[s].found(Some(log), version, held);
     }
 
@@ -258,10 +274,15 @@ impl Run {
         let by_torn_table = torn && report.held() && report.table() == Copies::One;
         let held_rightly =
             !report.held() || (cut_tail && !strict) || was.is_some() || by_torn_table;
-        // A record lost in both its copies stays lost until one is set.
-        let record = report.record() == Copies::Two
-            || (self.slots[s].record_gone && report.record() == Copies::None)
-            || (torn && report.record() == Copies::One);
+        // The record is read from as many copies as the model expects
+        // (`Slot::record_copies`): a write of it in flight that landed
+        // is one copy more, and one torn within its block on a disk of
+        // small sectors leaves the record that was durable in one copy.
+        let slot = &self.slots[s];
+        let (expected, landed) = (slot.record_copies, slot.recording.is_some());
+        let record = report.record() == expected
+            || (report.record() == Copies::One && (torn || (landed && expected == Copies::None)))
+            || (report.record() == Copies::Two && landed && expected == Copies::One);
         let whole = (report.missing().is_none() || was.is_some())
             && (report.table() == Copies::Two || by_torn_table)
             && record;

@@ -13,7 +13,7 @@ use super::rig::opened;
 use super::run::Run;
 use longshore_common::io::Io;
 use longshore_file::check::{fail, must};
-use longshore_wal::{Copies, Event, Log, Policy};
+use longshore_wal::{Copies, Event, Log, Policy, Report};
 
 impl Run {
     /// Close the pool, ready for a bit of it to be flipped.
@@ -64,8 +64,8 @@ impl Run {
             return;
         }
         let (log, report) = opened(events, slot);
-        self.slots[s].record_gone = report.record() == Copies::None;
         let prefix = report.prefix();
+        self.record_flipped(s, log, &report, flipped);
         if !now.exists {
             // A log the newer copy of the table had removed: held, and
             // removed again.
@@ -122,12 +122,28 @@ impl Run {
                 self.reads_as(log, &now, prefix),
                 "{flipped}: slot {s} reads otherwise"
             );
-            // A record read from one copy may be the one before the last.
-            let record = self.record_of(log);
             let mut version = now;
-            version.record = record;
+            version.record = self.record_of(log);
             self.slots[s].found(Some(log), version, None);
         }
+    }
+
+    /// What a flip left of slot `s`'s record, against the model: the last
+    /// reported durable, or, read from one copy, the one before it; from
+    /// none, empty (W11). A log found through one copy of its table block
+    /// may be a version behind, one since removed among them (C7), whose
+    /// record is its own.
+    fn record_flipped(&mut self, s: usize, log: Log, report: &Report, flipped: &str) {
+        let record = self.record_of(log);
+        let now = self.slots[s].now();
+        let behind = !now.exists || report.table() != Copies::Two;
+        assert!(
+            behind || self.record_allowed(s, report.record(), record, now.record),
+            "{flipped}: slot {s}'s record {record} from {:?}; {now:?}, before it {}",
+            report.record(),
+            self.slots[s].prior
+        );
+        self.slots[s].record_found(report.record(), record);
     }
 
     /// The entries of `log` from `first` through `prefix`, as they read

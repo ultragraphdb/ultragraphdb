@@ -48,6 +48,8 @@ impl Run {
         let added = &mut self.slots[s];
         added.handle = Some(log);
         added.identity = identity;
+        // Its record's copies are of another `born`: empty, both.
+        added.prior = 0;
         added.change(
             Version {
                 exists: true,
@@ -170,23 +172,30 @@ impl Run {
         }
     }
 
-    /// Write a record of the log, filled with a byte of its own.
+    /// Write a record of the log, filled with a byte of its own: not that
+    /// of the record durable or of the one before it, so that what an
+    /// opening finds names the record it is.
     pub fn record(&mut self, s: usize, log: Log) {
-        let fill = u8::try_from(self.slots[s].made % 250).unwrap_or(0) + 1;
+        let slot = &self.slots[s];
+        let taken = [slot.versions[0].record, slot.now().record, slot.prior];
+        let mut fill = u8::try_from(slot.made % 250).unwrap_or(0) + 1;
+        while taken.contains(&fill) {
+            fill = fill % 250 + 1;
+        }
         let area = [fill; 4];
         let (io, x) = (&mut self.rig.io, &mut self.rig.x);
         if self.rig.logs.set_record(io, x, log, &area).is_ok() {
-            let slot = &mut self.slots[s];
+            let setting = &mut self.slots[s];
             // One is in flight for a log at a time (C8); a log being
             // removed takes nothing but reads (C10).
-            if slot.recording.is_some() || slot.doing == Doing::Remove {
+            if setting.recording.is_some() || setting.doing == Doing::Remove {
                 fail(format_args!(
                     "{}: a record of slot {s} taken with {:?} in flight, {:?} being written",
-                    self.what, slot.doing, slot.recording
+                    self.what, setting.doing, setting.recording
                 ));
             }
-            slot.recording = Some(fill);
-            slot.made += 1;
+            setting.recording = Some(fill);
+            setting.made += 1;
         }
     }
 

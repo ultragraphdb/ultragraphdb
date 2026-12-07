@@ -8,8 +8,41 @@
 //! then a crash leaves the log as it was, or changed: both histories are
 //! candidates. An event that no accepted operation accounts for, or that
 //! comes a second time, breaks W7.
+//!
+//! A log's record, as the model holds it (C6, C8, W5, W11), each rule
+//! checked at every opening (`checks.rs`, `record_allowed`, and
+//! `hold_allowed`) and between steps (`invariants.rs`):
+//!
+//! - A record whose `RecordSet` was reported is durable: until another is
+//!   set, every opening finds it, from two copies (C8: the operation
+//!   completes once a barrier's sync has covered its write; C6).
+//! - A `set_record` in flight, or dropped by a poisoning (C11), when the
+//!   power is lost, the process ends or the set is closed: the opening
+//!   finds the record that was durable or the new one, each whole and
+//!   never a mix, from two copies (W5). It writes the copy that does not
+//!   hold the newest (C8), so the copy holding the old record is not
+//!   touched; a write a failed sync left readable is made durable by the
+//!   opening that reports it, or not reported (C7, C11). On a disk whose
+//!   sectors are smaller than the block the write may be torn within its
+//!   block; that copy does not verify, and the old record is read from
+//!   one copy (C8, *A block is replaced whole*).
+//! - Between two steps the set shows the record last reported durable,
+//!   not one in flight (`Logs::record`).
+//! - A copy damaged on the medium: the record is read from the other, the
+//!   newest or the one before it, and reported from one copy (C8: "the
+//!   copy read may be older than the last its user was told was
+//!   durable"); that opening writes the damaged copy again from it, so
+//!   the next finds two (C7, C8).
+//! - Both copies damaged: the area is empty, reported from no copy, at
+//!   every opening until its user sets a record (W11). The set then
+//!   writes one copy (C8 says copy 0; the set writes copy 1, which
+//!   `tests/README.md` notes), so the next opening reads one copy and
+//!   writes the other again; the one after reads two.
+//! - A log added to a slot has an empty record: the copies there are of
+//!   another `born` (C8, C10). A reset keeps the record; a removal takes
+//!   it with the log.
 
-use longshore_wal::{Event, Log};
+use longshore_wal::{Copies, Event, Log};
 
 /// An entry as it was appended: its size and the byte its body is filled
 /// with.
@@ -111,10 +144,16 @@ pub struct Slot {
     pub archive: Vec<Sealed>,
     /// The identity of the slot's log.
     pub identity: u64,
-    /// An opening read the log's record from no copy, and none has been
-    /// set since: it is found so again, since nothing but its user
-    /// writes a record anew.
-    pub record_gone: bool,
+    /// From how many copies the next opening with no fault of the disk
+    /// reads the slot's record: two; none, when an opening read it from
+    /// no copy and nothing has set it since (nothing but its user writes
+    /// a record anew); one, when a record was set since, into one copy.
+    /// The slot's, not its log's: a log added keeps it.
+    pub record_copies: Copies,
+    /// The byte the record before the durable one was filled with: what
+    /// the copy that does not hold the newest holds, and a read from one
+    /// copy may give (C8).
+    pub prior: u8,
 }
 
 impl Slot {
@@ -131,13 +170,22 @@ impl Slot {
             made: 0,
             archive: Vec::new(),
             identity: 0,
-            record_gone: false,
+            record_copies: Copies::Two,
+            prior: 0,
         }
     }
 
     /// The slot as an opening found it: one history, nothing in flight.
     /// What was ever appended to it is kept.
     pub fn found(&mut self, handle: Option<Log>, version: Version, held: Option<Held>) {
+        if handle.is_none() {
+            // An opening writes again a record copy that did not verify,
+            // of a slot with a log or not.
+            if self.record_copies == Copies::One {
+                self.record_copies = Copies::Two;
+            }
+            self.prior = 0;
+        }
         self.handle = handle;
         self.versions.clear();
         self.versions.push(version);
@@ -147,6 +195,28 @@ impl Slot {
         self.recording = None;
         self.repairing = false;
         self.held = held;
+    }
+
+    /// An opening found the log's record filled with `record`, read from
+    /// `copies`: what a later read from one copy may give in its place,
+    /// and from how many copies the next opening reads it. Called before
+    /// [`Slot::found`], while the model has what was durable before.
+    pub fn record_found(&mut self, copies: Copies, record: u8) {
+        let last = self.versions[0].record;
+        self.prior = match copies {
+            // The copy that did not verify is written again from the one
+            // read.
+            Copies::One | Copies::None => record,
+            // The other copy holds the record before the newest: the one
+            // it held, or, if a record in flight landed, the one that was
+            // durable.
+            Copies::Two if record == last => self.prior,
+            Copies::Two => last,
+        };
+        self.record_copies = match copies {
+            Copies::None => Copies::None,
+            Copies::One | Copies::Two => Copies::Two,
+        };
     }
 
     pub fn now(&self) -> &Version {
@@ -264,18 +334,26 @@ impl Slot {
                 }
                 self.done(Doing::Remove)
             }
-            // A dropped change may or may not have reached the disk.
+            // A dropped change may or may not have reached the disk; so
+            // may a record's write, which stays in `recording` for the
+            // next opening to find or not.
             Event::Dropped { .. } => {
                 self.changing = false;
                 self.doing = Doing::Nothing;
-                self.recording = None;
                 self.repairing = false;
                 Ok(())
             }
             Event::RecordSet { .. } => {
-                self.record_gone = false;
                 let Some(fill) = self.recording.take() else {
                     return Err("a record reported set that was not being written (W7)");
+                };
+                // The copy written held the record before the durable
+                // one; it now holds the newest. Over two copies lost, the
+                // set wrote one of them; over one, the other.
+                self.prior = self.versions[0].record;
+                self.record_copies = match self.record_copies {
+                    Copies::None => Copies::One,
+                    Copies::One | Copies::Two => Copies::Two,
                 };
                 for v in &mut self.versions {
                     if v.exists {
