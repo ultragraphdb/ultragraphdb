@@ -57,6 +57,52 @@ fn the_plan_adds_the_sets_own_buffers_and_file() {
     assert_eq!(config.token_base(), 0);
 }
 
+// C2's table: an operation for each entry write and each read in flight,
+// a record write a log, a barrier's table writes and its sync.
+#[test]
+fn the_plan_adds_an_operation_for_everything_in_flight_at_once() {
+    let (after, config) = planned(sizes());
+    // By default 64 writes and 4 reads; two logs' records, the one table
+    // block, and two of the set's own: 73 operations of the pool. The
+    // file set under it shares all but one of them, and has a slot of
+    // its own for each of its two files and for a path: 75, with a token
+    // each and one a file.
+    assert_eq!(after.ops_max() - limits().ops_max(), 75);
+    assert_eq!(config.tokens(), 77);
+    // An entry lies in up to four spans by default; the file set is
+    // planned with one more.
+    assert_eq!(after.gather_spans(), 5);
+    let least = sizes().with_writes(1).with_reads(1).with_spans(1);
+    let (small, one) = planned(least);
+    // 1 + 1 + (2 + 1 + 2) of the pool.
+    assert_eq!(small.ops_max() - limits().ops_max(), 9);
+    assert_eq!(one.tokens(), 11);
+    assert_eq!(small.gather_spans(), 2);
+    // A class more: three logs in a table block of their own.
+    let wider = WalSizes::new(8 * u64::from(BLOCK), 16)
+        .with_class(class())
+        .with_class(LogClass::new(3, 4096, 2 * u64::from(BLOCK)));
+    let (more, _) = planned(wider);
+    assert_eq!(more.ops_max() - limits().ops_max(), 75 + 3 + 1);
+}
+
+#[test]
+fn a_class_and_the_sizes_give_what_they_were_made_with() {
+    let made = LogClass::new(3, 8192, 5 * u64::from(BLOCK));
+    assert_eq!(
+        (made.logs(), made.entry_max(), made.window_bytes()),
+        (3, 8192, 5 * u64::from(BLOCK))
+    );
+    // The defaults: two chunks and 1,024 entries a log.
+    assert_eq!((made.chunks(), made.entries()), (2, 1024));
+    let other = made.with_chunks(7).with_entries(9);
+    assert_eq!((other.chunks(), other.entries()), (7, 9));
+    let two = sizes().with_class(made);
+    assert_eq!(two.classes(), [class(), made]);
+    assert_eq!(two.logs(), 2 + 3);
+    assert_eq!(WalSizes::new(4096, 1).logs(), 0);
+}
+
 #[test]
 fn sizes_off_a_block_are_refused() {
     let chunk = WalSizes::new(8 * u64::from(BLOCK) + 1, 8).with_class(class());

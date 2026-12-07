@@ -55,10 +55,11 @@ fn disk(sector: u32) -> DiskConfig {
         .with_sector_size(sector)
 }
 
-/// The set, its backend and its buffers.
-pub struct Rig {
+/// The set, its backend and its buffers; of the default format unless
+/// another is named.
+pub struct Rig<F: Format = Plain> {
     pub io: Spy<SimIo>,
-    pub logs: Logs<Plain>,
+    pub logs: Logs<F>,
     pub x: Extents,
     pub config: WalConfig,
     pub out: Completions,
@@ -83,7 +84,16 @@ impl Rig {
     /// bytes: with the pool's block, a block is written whole or not at
     /// all, as on a drive whose atomic unit it is.
     pub fn on_disk(sizes: WalSizes, seed: u64, sector: u32) -> Rig {
-        let (limits, config) = must(WalConfig::plan(limits(), sizes), "the plan");
+        Rig::built(limits(), sizes, seed, sector)
+    }
+}
+
+impl<F: Format> Rig<F> {
+    /// A set of `sizes` and of the format `F`, planned on top of `base`,
+    /// on a fresh simulated disk of sectors of `sector` bytes whose
+    /// choices follow `seed`.
+    pub fn built(base: Limits, sizes: WalSizes, seed: u64, sector: u32) -> Rig<F> {
+        let (limits, config) = must(WalConfig::plan(base, sizes), "the plan");
         let mut sim = SimIo::new(limits, seed, Faults::NONE);
         sim.setup_disk(disk(sector));
         let io = Spy::new(sim, 4096);
@@ -96,7 +106,7 @@ impl Rig {
             config,
             out: Completions::new(64),
             events: Vec::new(),
-            block: BLOCK,
+            block: limits.block_size(),
         }
     }
 
@@ -176,59 +186,11 @@ impl Rig {
         fail(format_args!("the set did not settle"))
     }
 
-    /// A set whose pool is made, with one log of identity 7 added.
-    pub fn with_log() -> (Rig, Log) {
-        let mut rig = Rig::new(sizes());
-        must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
-        assert_eq!(rig.settle(), vec![Event::Ready]);
-        let log = rig.add(7);
-        (rig, log)
-    }
-
-    /// Add a log of the one class with `identity`, and wait for it.
+    /// Add a log of the first class with `identity`, and wait for it.
     pub fn add(&mut self, identity: u64) -> Log {
         let log = must(self.logs.add(&mut self.io, &mut self.x, 0, identity), "add");
         assert_eq!(self.settle(), vec![Event::Added { log }]);
         log
-    }
-
-    /// An entry of `size` bytes, header and body, in an extent of its own,
-    /// its body filled with `fill`; unsealed.
-    pub fn entry(&mut self, size: u32, fill: u8) -> (Extent, [Span; 1]) {
-        let extent = match self.x.take() {
-            Some(e) => e,
-            None => fail(format_args!("no extent left for an entry")),
-        };
-        let len = size.div_ceil(self.block) * self.block;
-        let bytes = &mut self.io.buf(extent.buf())[..len as usize];
-        bytes.fill(0);
-        bytes[64..size as usize].fill(fill);
-        bytes[40..44].copy_from_slice(&size.to_le_bytes());
-        (extent, [Span::Extent { extent, at: 0, len }])
-    }
-
-    /// An entry as [`Rig::entry`] makes it, sealed with `op`, `parent` and
-    /// the identity 7, as the log of [`Rig::with_log`] seals its own.
-    pub fn sealed(&mut self, size: u32, fill: u8, op: u64, parent: u128) -> (Extent, [Span; 1]) {
-        let (extent, spans) = self.entry(size, fill);
-        let bytes = &mut self.io.buf(extent.buf())[..size as usize];
-        let (header, rest) = bytes.split_at_mut(64);
-        let mut body = PlainBody::default();
-        Plain::body_add(&mut body, rest);
-        Plain::seal(header, &body, op, parent, 7);
-        (extent, spans)
-    }
-
-    /// Append an entry of `size` bytes filled with `fill`; its op. The
-    /// extent goes back when its write has completed.
-    pub fn append(&mut self, log: Log, size: u32, fill: u8) -> u64 {
-        let (extent, spans) = self.entry(size, fill);
-        let op = must(
-            self.logs.append(&mut self.io, &mut self.x, log, &spans),
-            "append",
-        );
-        let _: bool = must(self.x.release(extent), "release");
-        op
     }
 
     /// How many operations of `kind` the set has submitted since the
@@ -269,6 +231,56 @@ impl Rig {
         let closed = self.settle();
         assert_eq!(closed.last(), Some(&Event::Closed), "{closed:?}");
         self.open(policy)
+    }
+}
+
+impl Rig {
+    /// A set whose pool is made, with one log of identity 7 added.
+    pub fn with_log() -> (Rig, Log) {
+        let mut rig = Rig::new(sizes());
+        must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
+        assert_eq!(rig.settle(), vec![Event::Ready]);
+        let log = rig.add(7);
+        (rig, log)
+    }
+
+    /// An entry of `size` bytes, header and body, in an extent of its own,
+    /// its body filled with `fill`; unsealed.
+    pub fn entry(&mut self, size: u32, fill: u8) -> (Extent, [Span; 1]) {
+        let extent = match self.x.take() {
+            Some(e) => e,
+            None => fail(format_args!("no extent left for an entry")),
+        };
+        let len = size.div_ceil(self.block) * self.block;
+        let bytes = &mut self.io.buf(extent.buf())[..len as usize];
+        bytes.fill(0);
+        bytes[64..size as usize].fill(fill);
+        bytes[40..44].copy_from_slice(&size.to_le_bytes());
+        (extent, [Span::Extent { extent, at: 0, len }])
+    }
+
+    /// An entry as [`Rig::entry`] makes it, sealed with `op`, `parent` and
+    /// the identity 7, as the log of [`Rig::with_log`] seals its own.
+    pub fn sealed(&mut self, size: u32, fill: u8, op: u64, parent: u128) -> (Extent, [Span; 1]) {
+        let (extent, spans) = self.entry(size, fill);
+        let bytes = &mut self.io.buf(extent.buf())[..size as usize];
+        let (header, rest) = bytes.split_at_mut(64);
+        let mut body = PlainBody::default();
+        Plain::body_add(&mut body, rest);
+        Plain::seal(header, &body, op, parent, 7);
+        (extent, spans)
+    }
+
+    /// Append an entry of `size` bytes filled with `fill`; its op. The
+    /// extent goes back when its write has completed.
+    pub fn append(&mut self, log: Log, size: u32, fill: u8) -> u64 {
+        let (extent, spans) = self.entry(size, fill);
+        let op = must(
+            self.logs.append(&mut self.io, &mut self.x, log, &spans),
+            "append",
+        );
+        let _: bool = must(self.x.release(extent), "release");
+        op
     }
 }
 

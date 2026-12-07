@@ -5,18 +5,24 @@
 
 //! Focused cases of the set's parts.
 
+mod area;
 mod change;
 mod chunks;
 mod create;
 mod events;
 mod format;
+mod formats;
+mod golden;
 mod holds;
 mod life;
 mod log;
 mod marks;
 mod misread;
+mod numbers;
+mod order;
 mod plan;
 mod probe;
+mod refuse;
 mod reopen;
 mod repair;
 #[expect(
@@ -29,4 +35,7 @@ mod repair;
 )]
 mod review;
 mod rig;
+mod room;
+mod surface;
+mod usage;
 mod walk;

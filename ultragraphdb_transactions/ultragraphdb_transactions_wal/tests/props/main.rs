@@ -9,6 +9,9 @@
 mod blocks;
 
 #[cfg(test)]
+mod plain;
+
+#[cfg(test)]
 mod plan;
 
 #[cfg(test)]
