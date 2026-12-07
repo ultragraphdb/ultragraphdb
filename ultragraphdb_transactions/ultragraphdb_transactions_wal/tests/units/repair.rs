@@ -8,6 +8,7 @@
 //! lost one refused; a corrupt entry of an open log repaired in place; a
 //! hold for a table block surviving the block's rewriting.
 
+use super::probe::{forge, newest_table, repair_with, unconfirmed, ENTRY_AT};
 use super::rig::{opened, Rig, BLOCK};
 use longshore_common::io::Io;
 use longshore_file::check::{fail, must};
@@ -298,4 +299,25 @@ fn a_held_log_truncated_above_its_tables_flushed_is_flushed_to_its_end() {
         assert_eq!(reported, report.flushed() < 1, "copy {copy}: {events:?}");
     }
     assert_eq!(below, 1, "one copy shows the entry as its target alone");
+}
+
+// C7: a repair at `t` is the entry the table names by its `sum` and by its
+// place: with the right `sum`, one that would end elsewhere is refused.
+#[test]
+fn a_repair_at_the_target_that_would_end_elsewhere_is_refused() {
+    let (mut rig, log) = unconfirmed(4, 1);
+    rig.power_loss();
+    // `t`'s place, block 5 of the first chunk, made block 6: op 5 ends
+    // where the table no longer says it does.
+    let newest = newest_table(&rig);
+    forge(&mut rig, newest, &[(ENTRY_AT + 112, 0x03)]);
+    let events = rig.open(Policy::Report);
+    let (held, report) = opened(&events, log.slot());
+    assert!(report.held(), "{report:?}");
+    assert_eq!((report.prefix(), report.flushed()), (4, 4), "{report:?}");
+    assert_eq!(report.unjudged(), Some((5, 5)), "{report:?}");
+    let parent = sum_of(&mut rig, held, 4);
+    // Op 5 as it was appended: its `sum` is `t`'s.
+    let same = repair_with(&mut rig, held, (100, 5), 5, parent);
+    assert_eq!(same, Err(Refused::Chain));
 }

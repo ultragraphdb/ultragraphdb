@@ -13,9 +13,14 @@ use longshore_common::sim::PlacedFault;
 use longshore_file::check::{must, Kind};
 use longshore_wal::{Copies, Event, Policy};
 
-/// R1: barrier numbers do not go on above a record's born.
+/// R1: a log added to a slot found unreadable has an empty record, then
+/// and at the next opening. The defect the reviewer suspected, barrier
+/// numbers that do not go on above a record's `born`, this does not
+/// reach: the table copy read holds a number above that `born`.
+/// `numbers::barriers_go_on_above_a_records_born` loses both copies of
+/// the table and brings a new log's `born` to the record's.
 #[test]
-fn r1_born_collision_gives_a_new_log_an_old_record() {
+fn r1_a_log_added_to_an_unreadable_slot_has_an_empty_record() {
     let (mut rig, log) = Rig::with_log();
     assert_eq!(
         rig.logs.set_record(&mut rig.io, &mut rig.x, log, b"old"),

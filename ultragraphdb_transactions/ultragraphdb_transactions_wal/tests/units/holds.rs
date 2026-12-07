@@ -178,3 +178,43 @@ fn the_entry_of_a_slot_whose_held_log_was_removed_is_all_zero() {
     let beside = entry_written(&mut rig, from, b.slot());
     assert_eq!(beside[..4], [1, 0, 0, 0], "the log beside it is there");
 }
+
+// C7, W12: a log marked only for missing ops, and found whole to its
+// target, opens: the first reading was at fault.
+#[test]
+fn a_log_marked_short_and_found_whole_opens() {
+    let (mut rig, log) = closed(3);
+    flip(&mut rig, block_of(2), 90, 2);
+    let first = rig.open(Policy::Report);
+    let (_, held) = opened(&first, log.slot());
+    assert!(held.held(), "{held:?}");
+    assert_eq!(held.prefix(), 1, "{held:?}");
+    close(&mut rig);
+    // The bit flipped back: the entry is whole again.
+    flip(&mut rig, block_of(2), 90, 2);
+    let again = rig.open(Policy::Report);
+    let (_, whole) = opened(&again, log.slot());
+    assert_eq!((whole.held(), whole.prefix()), (false, 3), "{whole:?}");
+}
+
+// C7, C10: a held log is given up by a reset only at or above its target,
+// and takes no trim.
+#[test]
+fn a_held_log_is_reset_only_from_its_target_and_not_trimmed() {
+    let (mut rig, log) = closed(5);
+    flip(&mut rig, block_of(3), 90, 2);
+    let events = rig.open(Policy::Report);
+    let (held, report) = opened(&events, log.slot());
+    assert!(report.held(), "{report:?}");
+    assert_eq!((report.prefix(), report.target()), (2, 5), "{report:?}");
+    let trim = rig.logs.trim(&mut rig.io, &mut rig.x, held, 1);
+    assert_eq!(trim, Err(Refused::Held));
+    for after in [2, 4] {
+        let reset = rig.logs.reset(&mut rig.io, &mut rig.x, held, after, 0);
+        assert_eq!(reset, Err(Refused::Range), "after {after}");
+    }
+    let reset = rig.logs.reset(&mut rig.io, &mut rig.x, held, 5, 0);
+    assert_eq!(reset, Ok(()));
+    assert_eq!(rig.settle(), vec![Event::Reset { log: held }]);
+    assert_eq!(try_append(&mut rig, held, 9), Ok(6));
+}

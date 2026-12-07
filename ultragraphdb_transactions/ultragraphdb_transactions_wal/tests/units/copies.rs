@@ -11,7 +11,7 @@
 //! other blocks' logs; a record lost in both is reported with the log, its
 //! area empty, until its user sets one again.
 
-use super::probe::{close, closed, flip, place_of, written};
+use super::probe::{close, closed, flip, forge, newest_table, place_of, written, ENTRY_AT};
 use super::rig::{opened, Rig, BLOCK};
 use longshore_file::check::{must, Kind};
 use longshore_wal::raw::Part;
@@ -212,4 +212,24 @@ fn a_record_copy_damaged_is_written_again_by_the_opening() {
         assert_eq!(healed.record(), Copies::Two, "{healed:?}");
         assert_eq!(rig.logs.record(now), Ok(area), "copy {copy}");
     }
+}
+
+// C7, Layouts: an entry of the table whose numbers do not keep the plan's
+// bounds makes its copy one that does not verify, though its checksum
+// holds: the log is read from the other copy, and held for it.
+#[test]
+fn a_table_copy_with_an_entry_out_of_bounds_does_not_verify() {
+    let (mut rig, log) = closed(3);
+    let newest = newest_table(&rig);
+    // The beginning's op, 1, made 0; the block's checksum made to hold.
+    forge(&mut rig, newest, &[(ENTRY_AT + 24, 0x01)]);
+    let events = rig.open(Policy::Report);
+    assert_eq!(events.last(), Some(&Event::Ready), "{events:?}");
+    let there = events
+        .iter()
+        .any(|e| matches!(e, Event::Opened { log: l, .. } if l.slot() == log.slot()));
+    assert!(there, "the log vanished without a report: {events:?}");
+    let (_, report) = opened(&events, log.slot());
+    assert_eq!(report.table(), Copies::One, "{report:?}");
+    assert!(report.held(), "{report:?}");
 }

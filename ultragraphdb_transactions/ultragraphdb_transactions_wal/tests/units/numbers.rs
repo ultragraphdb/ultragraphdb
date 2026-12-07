@@ -13,7 +13,7 @@ use super::probe::{self, forge, TABLE_AT};
 use super::rig::{opened, Rig, BLOCK};
 use longshore_common::io::{Io, Op};
 use longshore_file::check::{fail, must};
-use longshore_wal::{Copies, Event, Policy};
+use longshore_wal::{Copies, Event, Log, Policy};
 
 /// The first block of slot 0's record, in copy 0 and in copy 1: after the
 /// header and the table's one block, on either side of the chunks.
@@ -148,4 +148,68 @@ fn a_record_numbered_with_the_highest_number_does_not_verify() {
         assert_eq!(found.record(), Copies::Two, "{found:?}");
         assert_eq!(rig.logs.record(last), Ok(&b"anew"[..]));
     }
+}
+
+/// The `born` of the log in `slot` as the last table block written since
+/// the `from`-th operation has it.
+fn born_of(rig: &mut Rig, from: u64, slot: u32) -> u64 {
+    let entry = probe::entry_written(rig, from, slot);
+    let mut born = [0u8; 8];
+    born.copy_from_slice(&entry[16..24]);
+    u64::from_le_bytes(born)
+}
+
+// C7, C8: the set's barrier numbers go on above every record's `born`.
+// With both copies of the table lost, nothing else holds the numbers up:
+// a log added to the slot again is born above the earlier log's, and an
+// opening does not take that log's record for its own.
+#[test]
+fn barriers_go_on_above_a_records_born() {
+    let (mut rig, first) = Rig::with_log();
+    // Barriers enough that the numbers of a set that forgot them would
+    // come to the `born` of the slot's next log.
+    probe::fill(&mut rig, first, 4);
+    assert_eq!(rig.logs.remove(&mut rig.io, &mut rig.x, first), Ok(()));
+    let _: Vec<Event> = rig.settle();
+    let log = rig.add(8);
+    assert_eq!(log.slot(), 0);
+    must(
+        rig.logs.set_record(&mut rig.io, &mut rig.x, log, b"old"),
+        "record",
+    );
+    assert_eq!(rig.settle(), vec![Event::RecordSet { log }]);
+    probe::close(&mut rig);
+    let (born, _) = last_written(&mut rig, RECORD_AT, 24);
+    for block in TABLE_AT {
+        probe::flip(&mut rig, block, 200, 3);
+    }
+    let events = rig.open(Policy::Report);
+    assert!(
+        events.contains(&Event::Unreadable { slot: 0 }),
+        "{events:?}"
+    );
+    // Logs added to the slot and removed, until one is born at or above
+    // the record's `born`; one more barrier, once, if the numbers would
+    // step over it.
+    let mut stepped = false;
+    for round in 0..64 {
+        let from = rig.submitted();
+        let fresh = rig.add(100 + round);
+        assert_eq!(fresh.slot(), 0);
+        let now = born_of(&mut rig, from, 0);
+        if now >= born {
+            let again = rig.reopen(Policy::Report);
+            let (found, _) = opened(&again, 0);
+            assert_eq!(rig.logs.record(found), Ok(&b""[..]), "born {now}");
+            return;
+        }
+        if (born - now) % 2 == 1 && !stepped {
+            // A log of the other slot.
+            let _: Log = rig.add(200);
+            stepped = true;
+        }
+        assert_eq!(rig.logs.remove(&mut rig.io, &mut rig.x, fresh), Ok(()));
+        let _: Vec<Event> = rig.settle();
+    }
+    fail(format_args!("no log was born at {born}"));
 }
