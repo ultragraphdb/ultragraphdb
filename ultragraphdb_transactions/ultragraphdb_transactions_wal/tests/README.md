@@ -40,7 +40,7 @@ How tests are named here:
 | Target | What it is | Command | Time |
 |---|---|---|---|
 | Everything a plain test run takes | The five targets below, in debug | `cargo test -p longshore_wal --all-features` | 15.5 s wall with its build; the tests themselves under 4 s |
-| `wal_units` | 174 focused cases on the simulator, turned by hand, with a spy on what the set submits (`units/rig.rs`, `units/probe.rs`); those of `units/flight.rs` keep a completion back from the set while the disk has carried the operation out | `cargo test -p longshore_wal --test wal_units` | 0.13 s |
+| `wal_units` | 193 focused cases on the simulator, and one ignored for a defect (section 6), turned by hand, with a spy on what the set submits (`units/rig.rs`, `units/probe.rs`); those of `units/flight.rs` keep a completion back from the set while the disk has carried the operation out | `cargo test -p longshore_wal --test wal_units` | 0.13 s |
 | `wal_props` | Twelve tests, eleven Hegel properties and one case: the block codecs, `Plain`'s sum of a body fed in pieces, a log walked on a damaged disk, and the plan | `cargo test -p longshore_wal --test wal_props` | 0.05 s |
 | `wal_model`, in debug | Nine campaigns of 40 seeds and 400 steps each, the coverage run of a log's life, and one test of the explorer's digest; 37 tests are ignored: the thirteen explorations, the twenty-one deliberate bugs, `measure`, `replay`, and the coverage run itself, which its test starts in a process of its own | `cargo test -p longshore_wal --test wal_model` | 3.2 s; with `WAL_MODEL_SEEDS=400`, the campaigns alone 10.6 s |
 | `wal_alloc` | Three runs under the allocation guard: a log's life, a close and an opening, a power loss (`nothing_is_allocated_after_build`); a held log found and repaired (`nothing_is_allocated_by_a_hold_and_its_repair`); an opening that fails, refusals (`BadPath` among them), events left over many turns, a failed sync and the poisoning, and a poisoned set's read and close (`nothing_is_allocated_by_failures_refusals_and_a_poisoned_set`) | `cargo test -p longshore_wal --test wal_alloc` | 0.01 s |
@@ -303,13 +303,13 @@ general checks.
 |---|---|
 | Free chunks → `Full` | No test; the contract says it is not reachable while quotas fit the pool |
 | A log's chunk quota → `Full`, until a trim's barrier | `log::a_log_at_its_quota_is_full_until_it_trims`; *quota* must reach a full log |
-| A log's entries quota → `Full`, until a trim | No test. The quota is 1,024 by default and 8 in the explored pool and in `chunks.rs`, and in every pool tested a log's chunks fill first |
-| A log's window → `Window`, until a `Flushed` | `log::an_append_is_refused_beyond_the_window_and_taken_after_a_flush`, `check::refusals`, `review::holds::r14_a_resolved_hold_refuses_appends_with_window` |
-| Entry writes in flight (`with_writes`) → `Busy` | No test: 64 by default, 4 in the explored pool, and no run has as many in flight |
+| A log's entries quota → `Full`, until a trim | `limits::a_log_at_its_entries_quota_is_full_until_it_trims`: quotas of 1 and 4 entries, the chunk with room left, nothing submitted |
+| A log's window → `Window`, until a `Flushed` | `log::an_append_is_refused_beyond_the_window_and_taken_after_a_flush` (exactly at it, and one entry beyond), `log::the_window_counts_the_dead_space_a_chunks_end_leaves`, `check::refusals`, `review::holds::r14_a_resolved_hold_refuses_appends_with_window` |
+| Entry writes in flight (`with_writes`) → `Busy` | `limits::entry_writes_in_flight_are_at_most_those_planned` (two planned, over two logs), `room::everything_the_plan_names_is_in_flight_at_once` |
 | `Files` operation slots → `Busy` | No test |
 | Reads in flight (`with_reads`) → `Busy` | `events::a_read_is_refused_while_as_many_wait_to_be_told`: four reads done and their events not taken, the fifth refused. As many in flight at once: no test |
 | Reads: opening walks as many logs at once | Three logs with two reads planned: the explorations with three logs (*bits*, *stale*, *quota*, *three*). No test asserts how many walks run at once |
-| Record's user area → `TooLarge` | `change::a_record_is_durable_by_a_barrier_and_reads_back`, `props blocks::a_record_takes_no_area_larger_than_its_block_leaves` |
+| Record's user area → `TooLarge` | `limits::a_record_takes_an_area_from_empty_to_what_a_block_leaves` (0, 1, 4,047 and 4,048 bytes taken; 4,049 refused), `area::a_record_of_the_whole_area_is_kept_across_a_close`, `change::a_record_is_durable_by_a_barrier_and_reads_back`, `props blocks::a_record_takes_no_area_larger_than_its_block_leaves` |
 | Ops at `u64::MAX` → `Full` | `events::the_last_op_is_never_the_highest_number`, `props blocks::an_entry_with_ops_at_the_edge_is_parsed_without_a_panic`, `props blocks::an_entry_with_an_op_no_append_makes_is_no_entry` |
 | Barrier numbers | No test; not reached |
 
@@ -455,13 +455,13 @@ the gaps seem to matter; that order is a judgement.
    write, a write while opening, a write or sync while creating, a
    directory sync, a failing close: none is made to fail. (The record
    tests fail the sync after a record's write, not the write.)
-5. **Three bounds.** A log's entries quota, the entry writes in flight,
-   and the file set's operation slots (`Files` answering `Full`) are
-   never reached, so `Full` and `Busy` there are untested, and so is the
-   set trying its own step again.
-6. **A poisoned set beyond one append.** That every call but `close` is
-   refused is asserted for `append` alone. `lost` on a poisoned or a
-   closing set has no test.
+5. **One bound.** The file set's operation slots (`Files` answering
+   `Full`) are reached only for the set's own steps (`room::*`); a call
+   of its user's refused `Busy` for it is in no test. (A log's entries
+   quota and the entry writes in flight: `limits::*`.)
+6. **A closing set lost.** `lost` on a closing set has no test. A
+   poisoned set: every call but `close` and `read` refused, and `lost`
+   from it, `poisoned::*`.
 7. **Rows of the log slot's table.** On a held log: `set_record`, a read
    beyond the prefix. A read asked during a change or a removal. `Busy`
    for a second change while the first is in flight, by name (while its
@@ -483,15 +483,18 @@ the gaps seem to matter; that order is a judgement.
     it.
 11. **W6 has no check of its own**: seven of the deliberate bugs are
     found only by the broad assertion of W10 and of holds (section 1).
-    W7's "no hold leaked" has no assertion, W9 no run off the simulator,
+    W7's "no hold leaked" is asserted of the caller's extent after
+    refusals of `append`, `append_sealed` and `read` (`log`, `limits`,
+    `sealed`, `surface`) and of no other call; W9 no run off the simulator,
     W10's narrower condition no check in the model (section 2).
-12. **Parts of the API no test takes.** A `Format` other than `Plain`;
-    an `append_sealed` that is taken; a span of a page of the receive
-    area, and `Landed` as its holder needs it; a read into too small a
-    buffer; `WalError::Mismatch`, `Format` and `Short`; the plan's
-    refusals for durable writes on macOS, overflow, the format and too
-    few buffers. At run time: blocks other than 4,096 bytes, two classes
-    of different sizes.
+12. **Parts of the API no test takes.** A span of a page of the receive
+    area, and `Landed` as its holder needs it (a removal reports the
+    write it waited for as `Landed { op: 0 }`, section 6);
+    `WalError::Short`; the plan's refusal of durable writes on macOS.
+    (`append_sealed` taken: `sealed::*`; a read into too small a buffer:
+    `limits::a_read_takes_the_ops_from_the_beginning_to_the_last`;
+    `WalError::Mismatch` of another plan and another format:
+    `create::a_pool_of_another_plan_or_format_is_a_mismatch`.)
 13. **Deliberate bugs for the newer faults.** None is found through a
     torn write, a silent fault, a reported error, a read error, a read
     from the wrong place, a block torn within itself or a crash during
@@ -609,6 +612,14 @@ Nothing here was changed.
   C7 the same for a table block healed by opening's barrier;
   `review::unread` reproduces both, and `copies::a_record_lost_in_both_copies_is_reported_until_one_is_set`
   asserts the two writes and both copies verifying at the next opening.
+- C10 has a removal wait for every write of its log in flight, "each
+  reporting as its own", and C5 has the holder of a span keep it until
+  `Landed { log, op }` names the op. A removal that waited for op 1's
+  write reports it as `Landed { op: 0 }`: the removal empties the log
+  at its own `flushed`, 0, and caps what it has yet to report there
+  (`src/ops.rs`, `change_ready`; `src/state.rs`, `cap_notes`).
+  `flight::a_removal_reports_the_write_it_waited_for_as_landed` holds
+  the contract, and is ignored as a defect; the code was not changed.
 
 **Tests whose name promised more than their body checked**
 

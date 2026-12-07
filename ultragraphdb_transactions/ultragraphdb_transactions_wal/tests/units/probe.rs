@@ -18,13 +18,18 @@ use longshore_wal::raw::{part_at, Part};
 use longshore_wal::{Event, Format, Log, LogClass, Plain, Refused, WalSizes};
 
 /// The first block of the chunks, and the block after their last: the
-/// header, the table's one block and two records lie on either side.
+/// header, the table's one block and two records lie on either side
+/// (C4): 1 + 1 + 2 = 4 blocks before eight chunks of eight blocks, 64.
 pub const CHUNKS: (u64, u64) = (4, 68);
-/// The table's one block, in copy 0 and in copy 1.
+/// The table's one block, in copy 0 and in copy 1: after the header, on
+/// either side of the chunks (C4). Two entries of 160 bytes fit one
+/// block's 4,056.
 pub const TABLE_AT: [u64; 2] = [1, 69];
-/// Where the entry of slot 0 begins in a table block.
+/// Where the entry of slot 0 begins in a table block: after its 32 bytes
+/// of head (*Layouts*).
 pub const ENTRY_AT: usize = 32;
-/// Bytes of an entry of a class of four chunks.
+/// Bytes of an entry of a class of four chunks: 128, and 8 a chunk of the
+/// quota (C8).
 const ENTRY_BYTES: usize = 160;
 
 /// The block of op `op`, of the eight one-block entries that fill the
