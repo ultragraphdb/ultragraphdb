@@ -29,6 +29,7 @@ longshore_common = { workspace = true, features = ["sim"] }
 # The spy the tests watch the backend through.
 longshore_file = { workspace = true, features = ["sim"] }
 hegeltest.workspace = true
+ephyra.workspace = true
 # The machine's counters and its drawing, for the coverage run.
 longshore_statechart = { workspace = true, features = ["cover", "draw"] }
 # The explorer the log model's explorations run in.
@@ -53,6 +54,10 @@ path = "tests/alloc/main.rs"
 [[test]]
 name = "wal_contract"
 path = "tests/contract/main.rs"
+
+[[test]]
+name = "wal_ephyra"
+path = "tests/ephyra/main.rs"
 
 [lints]
 workspace = true
