@@ -10,6 +10,7 @@ mod chunks;
 mod create;
 mod events;
 mod format;
+mod life;
 mod log;
 mod plan;
 mod reopen;

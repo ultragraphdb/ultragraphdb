@@ -46,6 +46,8 @@ mod campaigns;
 #[cfg(test)]
 mod checks;
 #[cfg(test)]
+mod cover;
+#[cfg(test)]
 mod creating;
 #[cfg(test)]
 mod drive;

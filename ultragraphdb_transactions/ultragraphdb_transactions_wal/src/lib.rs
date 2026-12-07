@@ -47,6 +47,12 @@ mod state;
 mod table;
 mod walk;
 
+/// A log's life as data: the machine's graph, for its drawing, and its
+/// counters, for a coverage run (`longshore_statechart`).
+pub mod machine {
+    pub use crate::life::{COVER, GRAPH};
+}
+
 pub use config::{ConfigError, WalConfig};
 pub use error::{Refused, WalError};
 pub use event::Event;

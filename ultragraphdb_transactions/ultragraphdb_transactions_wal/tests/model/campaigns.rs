@@ -124,7 +124,9 @@ impl Run {
     }
 }
 
-fn campaign(campaign: Campaign) {
+/// The campaign `campaign` over its seeds, or the one seed `WAL_MODEL`
+/// names for it.
+pub fn campaign(campaign: Campaign) {
     let name = format!("{campaign:?}");
     let replay = std::env::var("WAL_MODEL").ok();
     if let Some((which, seed)) = replay.as_deref().and_then(|r| r.split_once(':')) {
