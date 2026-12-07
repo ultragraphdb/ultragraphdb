@@ -488,9 +488,7 @@ the gaps seem to matter; that order is a judgement.
     `sealed`, `surface`) and of no other call; W9 no run off the simulator,
     W10's narrower condition no check in the model (section 2).
 12. **Parts of the API no test takes.** A span of a page of the receive
-    area, and `Landed` as its holder needs it (a removal reports the
-    write it waited for as `Landed { op: 0 }`, section 6);
-    `WalError::Short`; the plan's refusal of durable writes on macOS.
+    area; `WalError::Short`; the plan's refusal of durable writes on macOS.
     (`append_sealed` taken: `sealed::*`; a read into too small a buffer:
     `limits::a_read_takes_the_ops_from_the_beginning_to_the_last`;
     `WalError::Mismatch` of another plan and another format:
@@ -615,8 +613,8 @@ Nothing here was changed.
 - C10 has a removal wait for every write of its log in flight, "each
   reporting as its own", and C5 has the holder of a span keep it until
   `Landed { log, op }` names the op. A removal that waited for op 1's
-  write reports it as `Landed { op: 0 }`: the removal empties the log
-  at its own `flushed`, 0, and caps what it has yet to report there
+  write reported it as `Landed { op: 0 }`: the removal emptied the log
+  at its own `flushed`, 0, and capped what it had yet to report there
   (`src/ops.rs`, `change_ready`; `src/state.rs`, `cap_notes`).
   `flight::a_removal_reports_the_write_it_waited_for_as_landed` holds
   the contract; it found the defect, and the removal now keeps what the
