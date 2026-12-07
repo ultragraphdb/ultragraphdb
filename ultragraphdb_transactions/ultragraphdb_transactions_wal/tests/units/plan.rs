@@ -53,7 +53,7 @@ fn the_plan_adds_the_sets_own_buffers_and_file() {
     // On either side of the eight chunks of eight blocks: a header block,
     // a copy of the one table block and a record a log.
     assert_eq!(config.pool_bytes(), u64::from(BLOCK) * (2 + 2 + 4 + 64));
-    assert!(config.tokens() > 0);
+    // Tokens from 0 by default; how many is the next test's.
     assert_eq!(config.token_base(), 0);
 }
 
@@ -137,10 +137,25 @@ fn an_entry_must_fit_a_buffer_and_a_chunk() {
     let wide = LogClass::new(1, EXTENT + 1, 1 << 30);
     let over_buffer = WalSizes::new(64 * u64::from(BLOCK), 8).with_class(wide);
     assert_eq!(refused(over_buffer), Some(ConfigError::EntryMax));
-    // A chunk of two blocks holds an entry of two, and none of three.
+    // The largest entry a buffer of sixteen blocks holds, in chunks of as
+    // many.
+    let most = LogClass::new(1, EXTENT, 2 * u64::from(EXTENT));
+    let roomy = WalSizes::new(u64::from(EXTENT), 8).with_class(most);
+    assert_eq!(refused(roomy), None);
+    // The least entry the plan takes; a format's header is `Logs::new`'s.
+    let least = LogClass::new(1, 1, 2 * u64::from(BLOCK));
+    assert_eq!(
+        refused(WalSizes::new(8 * u64::from(BLOCK), 8).with_class(least)),
+        None
+    );
+    // A chunk of two blocks holds an entry of two, and none of three, nor
+    // of two blocks and a byte, which fills three.
     let tight = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK));
     let fits = WalSizes::new(2 * u64::from(BLOCK), 8).with_class(tight);
-    assert!(WalConfig::plan(limits(), fits).is_ok());
+    assert_eq!(refused(fits), None);
+    let byte = LogClass::new(1, 2 * BLOCK + 1, 6 * u64::from(BLOCK));
+    let over_by_one = WalSizes::new(2 * u64::from(BLOCK), 8).with_class(byte);
+    assert_eq!(refused(over_by_one), Some(ConfigError::EntryMax));
     let wider = LogClass::new(1, 3 * BLOCK, 6 * u64::from(BLOCK));
     let over_chunk = WalSizes::new(2 * u64::from(BLOCK), 8).with_class(wider);
     assert_eq!(refused(over_chunk), Some(ConfigError::EntryMax));
@@ -150,7 +165,7 @@ fn an_entry_must_fit_a_buffer_and_a_chunk() {
 fn a_window_holds_dead_space_and_an_entry() {
     let least = 2 * 8192;
     let ok = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(LogClass::new(2, 8192, least));
-    assert!(WalConfig::plan(limits(), ok).is_ok());
+    assert_eq!(refused(ok), None);
     let short = LogClass::new(2, 8192, least - u64::from(BLOCK));
     let below = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(short);
     assert_eq!(refused(below), Some(ConfigError::Window));
@@ -160,22 +175,37 @@ fn a_window_holds_dead_space_and_an_entry() {
 
 #[test]
 fn quotas_fit_the_pool() {
+    let none = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(0));
+    assert_eq!(refused(none), Some(ConfigError::Quota));
     let one = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(1));
     assert_eq!(refused(one), Some(ConfigError::Quota));
+    // Two, the least, for each of the two logs.
+    let two = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(2));
+    assert_eq!(refused(two), None);
     // Two logs of five chunks each in a pool of eight.
     let over = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(5));
     assert_eq!(refused(over), Some(ConfigError::Quota));
     let exact = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(4));
-    assert!(WalConfig::plan(limits(), exact).is_ok());
+    assert_eq!(refused(exact), None);
+    // Every class's logs together: two of four and one of three are nine.
+    let other = LogClass::new(1, 4096, 2 * u64::from(BLOCK)).with_chunks(3);
+    let classes = |chunks| {
+        WalSizes::new(8 * u64::from(BLOCK), chunks)
+            .with_class(class().with_chunks(4))
+            .with_class(other)
+    };
+    assert_eq!(refused(classes(8)), Some(ConfigError::Quota));
+    assert_eq!(refused(classes(11)), None);
 }
 
 #[test]
 fn a_logs_entry_in_the_table_fits_one_block() {
     // An entry is 128 bytes and 8 a chunk of the quota; a block of 4,096
-    // leaves it 4,056.
+    // leaves it 4,056 beside the block's head and checksum: (4,056 − 128)
+    // / 8 = 491 chunks, the most (C2, *Risks*).
     let one = LogClass::new(1, 8192, 5 * u64::from(BLOCK));
     let most = WalSizes::new(8 * u64::from(BLOCK), 2000).with_class(one.with_chunks(491));
-    assert!(WalConfig::plan(limits(), most).is_ok());
+    assert_eq!(refused(most), None);
     let over = WalSizes::new(8 * u64::from(BLOCK), 2000).with_class(one.with_chunks(492));
     assert_eq!(refused(over), Some(ConfigError::Quota));
 }
@@ -187,11 +217,17 @@ fn classes_are_one_to_four_and_not_empty() {
         Some(ConfigError::Classes)
     );
     let small = LogClass::new(1, 4096, 3 * u64::from(BLOCK));
-    let mut five = WalSizes::new(8 * u64::from(BLOCK), 16);
-    for _ in 0..5 {
-        five = five.with_class(small);
+    let mut four = WalSizes::new(8 * u64::from(BLOCK), 16);
+    for _ in 0..4 {
+        four = four.with_class(small);
     }
+    assert_eq!(four.classes().len(), 4);
+    assert_eq!(refused(four), None, "four, the most");
+    let five = four.with_class(small);
     assert_eq!(refused(five), Some(ConfigError::Classes));
+    // A class of one log and one entry is the least.
+    let single = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(small.with_entries(1));
+    assert_eq!(refused(single), None);
     let no_logs =
         WalSizes::new(8 * u64::from(BLOCK), 8).with_class(LogClass::new(0, 4096, 1 << 20));
     assert_eq!(refused(no_logs), Some(ConfigError::Classes));
@@ -204,6 +240,14 @@ fn counts_are_not_zero() {
     assert_eq!(refused(sizes().with_writes(0)), Some(ConfigError::Counts));
     assert_eq!(refused(sizes().with_reads(0)), Some(ConfigError::Counts));
     assert_eq!(refused(sizes().with_spans(0)), Some(ConfigError::Counts));
+    // One of each is the least.
+    for one in [
+        sizes().with_writes(1),
+        sizes().with_reads(1),
+        sizes().with_spans(1),
+    ] {
+        assert_eq!(refused(one), None);
+    }
 }
 
 #[test]

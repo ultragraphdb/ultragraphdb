@@ -5,11 +5,16 @@
 
 //! Creating a pool (contract C4).
 
-use super::rig::{sizes, Rig, BLOCK};
+use super::formats::Wide;
+use super::rig::{limits, sizes, Rig, BLOCK};
+use longshore_common::io::{Completions, Io};
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::{must, Kind};
 use longshore_file::FileError;
-use longshore_wal::{Event, LogClass, Policy, Refused, WalError, WalSizes};
+use longshore_wal::{
+    Event, Extents, Format, Limits, LogClass, Logs, Plain, Policy, Refused, WalConfig, WalError,
+    WalSizes,
+};
 
 #[test]
 fn a_pool_is_created_and_closed() {
@@ -187,4 +192,74 @@ fn a_write_of_creating_cut_short_is_finished_whole() {
     for at in writes {
         assert_eq!(created_then_opened(Some(at)), whole, "op {at} cut short");
     }
+}
+
+/// A pool of the rig's sizes, made and closed; and the backend's limits.
+fn made() -> (Rig, Limits) {
+    let mut rig = Rig::new(sizes());
+    must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
+    assert_eq!(rig.settle(), vec![Event::Ready]);
+    must(rig.logs.close(&mut rig.io, &mut rig.x), "close");
+    assert_eq!(rig.settle(), vec![Event::Closed]);
+    let (planned, _) = must(WalConfig::plan(limits(), sizes()), "the plan");
+    (rig, planned)
+}
+
+/// What a set of the format `F` and of `other` sizes reports when it
+/// opens the pool of `rig`, on the same backend, the rig's own set idle;
+/// closed again if it opened.
+fn opened_as<F: Format>(rig: &mut Rig, planned: Limits, other: WalSizes) -> Vec<Event> {
+    let (again, config) = must(WalConfig::plan(limits(), other), "the plan");
+    let shape = |l: &Limits| (l.aligned_buffers(), l.ops_max(), l.files_max());
+    assert_eq!(shape(&again), shape(&planned), "the same backend takes it");
+    let mut x = Extents::new(again.aligned(0), again.aligned_buffers());
+    let mut set = must(Logs::<F>::new(config, &again, &mut x), "the set");
+    must(
+        set.open(&mut rig.io, &mut x, "/pool", Policy::Report),
+        "open",
+    );
+    let mut events = Vec::new();
+    let mut out = Completions::new(64);
+    for _ in 0..10_000 {
+        let wait = rig.io.outstanding() > 0;
+        must(rig.io.tick(wait, &mut out), "tick");
+        while let Some(c) = out.pop() {
+            let _: bool = set.on_completion(&mut rig.io, &mut x, c);
+        }
+        set.poll(&mut rig.io, &mut x);
+        while let Some(e) = set.next_event() {
+            if e == Event::Ready {
+                must(set.close(&mut rig.io, &mut x), "close");
+            }
+            events.push(e);
+        }
+        let done = [Event::Closed, Event::Failed(WalError::Mismatch)];
+        let ended = events.last().is_some_and(|e| done.contains(e));
+        if ended && rig.io.outstanding() == 0 {
+            break;
+        }
+    }
+    events
+}
+
+// C7, C11: a pool whose header does not match the plan or the format of
+// the set that opens it fails to open with `Mismatch`, and is left as it
+// was: its own set opens it.
+#[test]
+fn a_pool_of_another_plan_or_format_is_a_mismatch() {
+    let (mut rig, planned) = made();
+    let mismatch = vec![Event::Failed(WalError::Mismatch)];
+    // Another window, another quota of entries: the header names both.
+    let class = LogClass::new(2, 2 * BLOCK, 8 * u64::from(BLOCK)).with_chunks(4);
+    let window = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class);
+    assert_eq!(opened_as::<Plain>(&mut rig, planned, window), mismatch);
+    let fewer = sizes().classes()[0].with_entries(1023);
+    let entries = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(fewer);
+    assert_eq!(opened_as::<Plain>(&mut rig, planned, entries), mismatch);
+    // Another format, with the same sizes.
+    assert_eq!(opened_as::<Wide>(&mut rig, planned, sizes()), mismatch);
+    // The same plan and format: opened, and closed.
+    let same = opened_as::<Plain>(&mut rig, planned, sizes());
+    assert_eq!(same, [Event::Ready, Event::Closed]);
+    assert_eq!(rig.open(Policy::Report), [Event::Ready]);
 }

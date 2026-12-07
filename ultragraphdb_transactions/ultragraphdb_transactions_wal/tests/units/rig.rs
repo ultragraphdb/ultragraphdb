@@ -318,6 +318,15 @@ pub fn opened(events: &[Event], slot: u32) -> (Log, Report) {
     }
 }
 
+/// The events of `log` among `events`, in their order.
+pub fn of_log(events: &[Event], log: Log) -> Vec<Event> {
+    events
+        .iter()
+        .filter(|e| log_of(e) == Some(log))
+        .copied()
+        .collect()
+}
+
 /// The log an event is of.
 pub fn log_of(event: &Event) -> Option<Log> {
     match *event {

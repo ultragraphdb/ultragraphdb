@@ -88,9 +88,19 @@ fn the_chunks_together_have_blocks_a_u32_counts() {
     assert_eq!(refused(limits(), over), Some(ConfigError::Blocks));
     let most = WalSizes::new(chunk, 4095).with_class(class);
     assert_eq!(refused(limits(), most), None);
-    // One chunk of 2^32 blocks.
+    // Exactly 2^32 − 1 blocks, the most C2 takes: 65,535 chunks of 65,537
+    // blocks, since 2^32 − 1 = (2^16 − 1)(2^16 + 1).
+    let exact = WalSizes::new(u64::from(BLOCK) * 65_537, 65_535).with_class(class);
+    assert_eq!(refused(limits(), exact), None);
+    // One chunk of 2^32 blocks, and of 2^32 − 1 in a pool of two.
     let huge = WalSizes::new(u64::from(BLOCK) << 32, 8).with_class(class);
     assert_eq!(refused(limits(), huge), Some(ConfigError::Blocks));
+    let one = WalSizes::new(u64::from(BLOCK) * u64::from(u32::MAX), 2).with_class(LogClass::new(
+        1,
+        2 * BLOCK,
+        6 * u64::from(BLOCK),
+    ));
+    assert_eq!(refused(limits(), one), Some(ConfigError::Blocks));
 }
 
 // The window is measured against the largest entry as it lies on disk, in
@@ -145,7 +155,11 @@ fn buffers_a_u32_cannot_name_are_refused() {
         "a plan with many reads",
     );
     planned.validate();
-    assert!(config.own_extents() > most);
+    // C2: staging for the one table block and the two records, three
+    // blocks of an extent of sixteen; a buffer of zeros; one to scan with
+    // a read.
+    assert_eq!(config.own_extents(), 1 + 1 + most);
+    assert_eq!(planned.aligned_buffers(), 8 + 2 + most);
 }
 
 #[test]
@@ -186,6 +200,6 @@ fn a_set_is_not_built_from_fewer_buffers_than_it_takes() {
     assert_eq!(short.free_count(), before, "what it took is given back");
     // With exactly its own it is built, and takes them all.
     let mut exact = Extents::new(planned.aligned(0), own);
-    assert!(Logs::<Plain>::new(config, &planned, &mut exact).is_ok());
+    let _: Logs<Plain> = must(Logs::new(config, &planned, &mut exact), "the set");
     assert_eq!(exact.free_count(), 0);
 }
