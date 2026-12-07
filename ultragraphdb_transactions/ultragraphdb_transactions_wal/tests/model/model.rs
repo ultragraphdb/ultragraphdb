@@ -289,8 +289,12 @@ impl Slot {
         }
         held.prefix = prefix;
         self.held = (!held.short_only || prefix < held.target).then_some(held);
-        if self.held.is_none() {
-            version.flushed = prefix;
+        // Above `F` a repair's progress holds across a restart only once
+        // it has reached the target: then the log is durable to it, held
+        // or not, and a truncation later keeps that; until then a restart
+        // finds the prefix at `F` again (C7).
+        if prefix >= held.target {
+            version.flushed = version.flushed.max(prefix);
         }
         Ok(())
     }

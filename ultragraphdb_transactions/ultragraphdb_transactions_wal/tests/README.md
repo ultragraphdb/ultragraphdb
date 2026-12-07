@@ -45,7 +45,7 @@ How tests are named here:
 | `wal_model`, in debug | Nine campaigns of 40 seeds and 400 steps each, the coverage run of a log's life, and one test of the explorer's digest; 36 tests are ignored: the thirteen explorations, the twenty deliberate bugs, `measure`, `replay`, and the coverage run itself, which its test starts in a process of its own | `cargo test -p longshore_wal --test wal_model` | 3.2 s; with `WAL_MODEL_SEEDS=400`, the campaigns alone 10.6 s |
 | `wal_alloc` | Three runs under the allocation guard: a log's life, a close and an opening, a power loss (`nothing_is_allocated_after_build`); a held log found and repaired (`nothing_is_allocated_by_a_hold_and_its_repair`); an opening that fails, refusals (`BadPath` among them), events left over many turns, a failed sync and the poisoning, and a poisoned set's read and close (`nothing_is_allocated_by_failures_refusals_and_a_poisoned_set`) | `cargo test -p longshore_wal --test wal_alloc` | 0.01 s |
 | `wal_contract` | `check::run_all` on the simulator and on the portable backend with real files | `cargo test -p longshore_wal --test wal_contract` | 0.2 s |
-| The explorations | Thirteen scenarios, every decision answered in every way within bounds; release, `--cfg longshore_explore` | `scripts/test-explore.sh` (every crate's), or the log's alone: `RUSTFLAGS="--cfg longshore_explore" cargo test -p longshore_wal --release --target-dir target/explore --test wal_model -- --nocapture explored:: creating::` | Measured here: *creating* 1.0 s, *reopened* 9.2 s, *stale* 12.4 s; the build and these three, 1 min 9 s. The others were not run; `model/explored/tests.rs` records 11 s to 135 s each, and two and a quarter minutes for the thirteen side by side |
+| The explorations | Fourteen scenarios, every decision answered in every way within bounds; release, `--cfg longshore_explore` | `scripts/test-explore.sh` (every crate's), or the log's alone: `RUSTFLAGS="--cfg longshore_explore" cargo test -p longshore_wal --release --target-dir target/explore --test wal_model -- --nocapture explored:: creating::` | Measured here: *creating* 1.0 s, *reopened* 9.2 s, *stale* 12.4 s; the build and these three, 1 min 9 s. The others were not run; `model/explored/tests.rs` records 11 s to 135 s each, and two and a quarter minutes for the thirteen side by side |
 | The deliberate bugs | Twenty builds, one a bug, each of which one exploration must find | `scripts/test-explore.sh --mutants` (`--part mutants` for them alone, `--shard K/N` for a share) | Not run here |
 | The fuzz targets | `wal_blocks`, `wal_open` | `scripts/fuzz.sh wal_blocks wal_open` (60 s each by default; needs nightly and cargo-fuzz) | Not run here |
 | On a real kernel | `check::run_all` on `io_uring`, and with `--posix` on `epoll` | `wal_uring [--dir P] [--posix]`, a binary of `longshore-bench`, Linux only; `scripts/test-linux.sh` builds it and `scripts/linux-checks.sh` runs it, `--posix`, beside the other crates' contract suites | Not run here |
@@ -80,11 +80,12 @@ faults, departures from the first order of completions.
 | Short name | Test in `model/explored/tests.rs` | The run | Kept | Cases it must reach |
 |---|---|---|---|---|
 | *flight* | `appends_and_truncations_in_flight_in_any_order_keep_the_contract` | One log: append, truncate, completions in any order | 5, 0, 4 | A change waited for writes; an append refused during a change |
-| *crashes* | `a_power_loss_or_an_exit_at_any_step_keeps_what_was_flushed` | One log: append, truncate, trim; the power lost or the process ended once, before any step | 4, 1, 1 | Power lost; process ended; a log found held |
+| *crashes* | `a_power_loss_or_an_exit_at_any_step_keeps_what_was_flushed` | One log: append, truncate, trim; the power lost or the process ended once, before any step | 4, 1, 2 | Power lost; process ended; a log found held |
 | *holds* | `a_hold_is_found_again_until_its_user_ends_it` | One log: append, truncate, repair, remove, add; the power lost once; a hold left to the run | 4, 1, 1 | Power lost; held; a repair reported |
+| *held* | `a_hold_made_before_a_crash_is_found_again_until_its_user_ends_it` | One log held short and for its table block before the run: repair, truncate, append; the power lost, the process ended or a sync failed once, anywhere | 4, 1, 2 | Power lost; process ended; poisoned; held; a repair reported |
 | *syncs* | `a_failed_sync_poisons_the_set_and_nothing_it_left_is_reported_unless_durable` | One log: append, truncate; one sync fails | 5, 1, 1 | Poisoned |
 | *torn* | `a_torn_write_poisons_the_set_and_a_write_torn_by_a_power_loss_is_not_taken` | One log of two-block entries: append, truncate; one write torn and reported, or the power lost once | 5, 1, 1 | Power lost; poisoned |
-| *changes* | `a_log_removed_added_reset_and_given_a_record_keeps_the_contract` | One slot: add, remove, record, reset, append; no fault | 4, 0, 3 | None named |
+| *changes* | `a_log_removed_added_reset_and_given_a_record_keeps_the_contract` | One slot: add, remove, record, reset, append; the power lost or the process ended once | 4, 1, 3 | Power lost; process ended |
 | *quota* | `a_dropped_chunk_is_taken_only_once_its_barrier_has_completed` | Every chunk owned; the first log trimmed and appended to; the power lost once | 5, 1, 1 | Power lost; a log full |
 | *bits* | `a_flipped_bit_anywhere_holds_a_log_or_leaves_it_whole` | Three logs, the pool closed, one bit flipped: byte 9 of a copy of the header, of a table block or of a record, or the `op` field of an entry; then truncate, remove, add, append on two logs; holds left to the run | 4, one bit, 0 | A bit flipped; held |
 | *stale* | `a_log_found_through_an_older_table_block_leaves_another_logs_chunk_alone` | A chunk one log trimmed away and another took; one bit flipped in a copy of a table block; repair, truncate, remove, append | 3, one bit, 0 | A bit flipped; held |
@@ -130,6 +131,7 @@ assertion of W10 and of holds at a reopening (`checks.rs`,
 | `wal_remove_before_record` | A removal does not wait for a write of the log's record | *changes* (3, 2) | `a_removal_that_does_not_wait_for_a_record_write_is_found` | A log removed with its record's write in flight (`model.rs`, `Removed`; C10) |
 | `wal_header_before_table` | The header written before the table and the records are synced | *creating* (2 departures) | `creating::tests::the_header_written_before_the_table_is_durable_is_found` | `WHOLE`, what a pool that opens must hold (`creating.rs`) |
 | `wal_append_into_others_chunk` | The chunks a log is found with not taken for it at opening | *reopened* (3, 1) | `an_append_into_a_chunk_another_log_owns_is_found` | W10 and holds (`hold_allowed`) |
+| `wal_target_past_in_flight` | A log's target moved past a write of it still in flight | *crashes* (3, 2) | `a_target_past_a_write_in_flight_is_found` | The histories (W3): an entry reported flushed that the power loss did not keep |
 
 No bug is found by *torn* or *three*. No campaign runs under a bug.
 
@@ -532,7 +534,7 @@ the gaps seem to matter; that order is a judgement.
   judged: *creating*. The unit test cuts it once and looks at the set
   alone.
 - A read in flight while its log is trimmed: *reopened*.
-- Every one of the twenty deliberate bugs: `--mutants`.
+- Every one of the twenty-one deliberate bugs: `--mutants`.
 
 ### Only one test
 

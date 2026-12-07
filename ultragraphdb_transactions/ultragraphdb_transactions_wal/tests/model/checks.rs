@@ -153,6 +153,30 @@ impl Run {
         None
     }
 
+    /// The histories slot `s` may be found with. A held log may also be
+    /// found further along, to its target: a repair writes the entries
+    /// last appended with their ops, and one cut by a power loss, an exit
+    /// or a failed sync after its write landed is found by the walk (C7,
+    /// W12).
+    fn candidates(&self, s: usize, was: Option<Held>) -> Vec<Version> {
+        let slot = &self.slots[s];
+        let mut candidates = slot.versions.clone();
+        if let Some(h) = was {
+            let mut further = slot.versions[0].clone();
+            while further.exists && further.last() < h.target {
+                let op = further.last() + 1;
+                let Some(sealed) = slot.archive.iter().rev().find(|e| e.op == op) else {
+                    break;
+                };
+                further.entries.push(sealed.kept);
+            }
+            if further != slot.versions[0] {
+                candidates.push(further);
+            }
+        }
+        candidates
+    }
+
     /// Whether a hold a reopening finds is left for the run to resolve.
     fn keeps_holds(&self) -> bool {
         self.explored.as_ref().is_some_and(|e| e.how.keep_holds)
@@ -203,8 +227,8 @@ impl Run {
             .iter()
             .any(|e| matches!(e, Event::Opened { log, .. } if log.slot() == slot));
         let report = there.then(|| opened(events, slot));
-        let candidates = self.slots[s].versions.clone();
         let was = self.slots[s].held;
+        let candidates = self.candidates(s, was);
         let Some((log, report)) = report else {
             // With no fault of the disk no slot is unreadable (W10); with
             // its table block torn within itself, an empty slot of the
@@ -298,13 +322,16 @@ impl Run {
             // Held only for ops missing or unjudged, and whole to its
             // target, the log is whole: it opens, unless its table block
             // was read from one copy or a chunk of it is named twice now
-            // (C7). Any other hold is its user's to end.
+            // (C7). Any other hold is its user's to end: by a change of
+            // the log, which may have reached the disk though the crash
+            // cut it before it was reported (C11).
             let to_target = h.short_only && report.prefix() == report.target();
             let opens = to_target && report.table() == Copies::Two && !report.conflict();
+            let changed = self.slots[s].versions.len() > 1;
             assert!(
-                (report.held() || to_target)
+                (report.held() || to_target || changed)
                     && !(opens && report.held())
-                    && report.prefix() >= h.found,
+                    && (report.prefix() >= h.found || changed),
                 "{}: slot {s} was held ({h:?}): {report:?} (W12, C7)",
                 self.what
             );

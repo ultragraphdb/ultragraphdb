@@ -51,7 +51,7 @@ const KEPT: [(&str, u32, u32); 13] = [
     ("flight", 5, 4),
     ("crashes", 4, 2),
     ("holds", 4, 1),
-    ("held", 3, 1),
+    ("held", 4, 2),
     ("syncs", 5, 1),
     ("torn", 5, 1),
     ("changes", 4, 3),
@@ -99,18 +99,16 @@ fn a_hold_is_found_again_until_its_user_ends_it() {
     assert!(report.states > 200_000, "{report}");
 }
 
-/// Not yet run: the model refuses two outcomes the contract allows (C7,
-/// C11, W12), which this exploration reaches at once. A crash after a
-/// held log's repair wrote its entry and before `Repaired`: the opening
-/// walks over that entry and finds the log through it, beyond the one
-/// history the model keeps of a held log (`replay` with
-/// `WAL_EXPLORE=held:0,0,0,0,1,1`; `checks.rs`, `history`). A truncation
-/// of a held log that a failed sync dropped, whose table write landed:
-/// the restart finds the log truncated and no longer held, which
-/// `hold_allowed` takes for a hold lost (`held:0,1,0,0,0,0,1` with `KEPT`
-/// giving `held` 1 op and 0 departures, once the first is taken).
+/// A log held short and for its table block before the exploration
+/// starts, then repaired, truncated and appended to with one power loss,
+/// exit or failed sync falling anywhere: the hold is found again until
+/// its user ends it, a repair cut after its write landed may be found
+/// further along, a repair below the target is redone after a restart,
+/// and a truncation a crash cut after its table write landed may end the
+/// hold (C7, C11, W12). At four operations and two departures: 140,129
+/// states in 26 s on an Apple M3 Max; at five, 2,175,836 in 9 minutes,
+/// also passing.
 #[test]
-#[ignore = "the model does not yet take a held log's repair, or its truncation, found by a crash"]
 fn a_hold_made_before_a_crash_is_found_again_until_its_user_ends_it() {
     static CASES: [usize; 5] = [POWER, EXIT, POISONED, HELD, REPAIRED];
     static CASE_NAMES: [&str; 5] = [
@@ -121,7 +119,7 @@ fn a_hold_made_before_a_crash_is_found_again_until_its_user_ends_it() {
         NAMES[REPAIRED],
     ];
     let report = explore(&kept("held").cases(&CASES, &CASE_NAMES));
-    assert!(report.states > 10_000, "{report}");
+    assert!(report.states > 100_000, "{report}");
 }
 
 #[test]
