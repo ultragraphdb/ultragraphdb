@@ -12,6 +12,17 @@ mod blocks;
 mod plan;
 
 #[cfg(test)]
+#[path = "../units/rig.rs"]
+#[expect(
+    dead_code,
+    reason = "the units' rig, of which the walk's property uses a part"
+)]
+mod rig;
+
+#[cfg(test)]
+mod walk;
+
+#[cfg(test)]
 mod common {
     use hegel::generators as gs;
     use hegel::TestCase;
