@@ -197,9 +197,13 @@ impl<F: Format> Logs<F> {
             Change::Truncate { after } => self.truncate_now(slot, after),
             Change::Reset { after, parent } => self.empty_now(slot, after, parent),
             Change::Remove => {
-                // At its own `flushed`: a removal raises nothing.
-                let flushed = l.flushed;
+                // At its own `flushed`: a removal raises nothing. The
+                // writes it waited for report as their own (C10), each
+                // `Landed` naming its op for the holder of its span (C5):
+                // emptying the log does not cap what they landed.
+                let (flushed, landed) = (l.flushed, l.notes.landed);
                 self.empty_now(slot, flushed.op, flushed.sum);
+                self.logs[slot as usize].notes.landed = landed;
             }
             Change::None
             | Change::Add

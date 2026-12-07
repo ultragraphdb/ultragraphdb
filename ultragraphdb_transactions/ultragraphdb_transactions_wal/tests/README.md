@@ -40,7 +40,7 @@ How tests are named here:
 | Target | What it is | Command | Time |
 |---|---|---|---|
 | Everything a plain test run takes | The five targets below, in debug | `cargo test -p longshore_wal --all-features` | 15.5 s wall with its build; the tests themselves under 4 s |
-| `wal_units` | 193 focused cases on the simulator, and one ignored for a defect (section 6), turned by hand, with a spy on what the set submits (`units/rig.rs`, `units/probe.rs`); those of `units/flight.rs` keep a completion back from the set while the disk has carried the operation out | `cargo test -p longshore_wal --test wal_units` | 0.13 s |
+| `wal_units` | 194 focused cases on the simulator, turned by hand, with a spy on what the set submits (`units/rig.rs`, `units/probe.rs`); those of `units/flight.rs` keep a completion back from the set while the disk has carried the operation out | `cargo test -p longshore_wal --test wal_units` | 0.13 s |
 | `wal_props` | Twelve tests, eleven Hegel properties and one case: the block codecs, `Plain`'s sum of a body fed in pieces, a log walked on a damaged disk, and the plan | `cargo test -p longshore_wal --test wal_props` | 0.05 s |
 | `wal_model`, in debug | Nine campaigns of 40 seeds and 400 steps each, the coverage run of a log's life, and one test of the explorer's digest; 37 tests are ignored: the thirteen explorations, the twenty-one deliberate bugs, `measure`, `replay`, and the coverage run itself, which its test starts in a process of its own | `cargo test -p longshore_wal --test wal_model` | 3.2 s; with `WAL_MODEL_SEEDS=400`, the campaigns alone 10.6 s |
 | `wal_alloc` | Three runs under the allocation guard: a log's life, a close and an opening, a power loss (`nothing_is_allocated_after_build`); a held log found and repaired (`nothing_is_allocated_by_a_hold_and_its_repair`); an opening that fails, refusals (`BadPath` among them), events left over many turns, a failed sync and the poisoning, and a poisoned set's read and close (`nothing_is_allocated_by_failures_refusals_and_a_poisoned_set`) | `cargo test -p longshore_wal --test wal_alloc` | 0.01 s |
@@ -619,7 +619,8 @@ Nothing here was changed.
   at its own `flushed`, 0, and caps what it has yet to report there
   (`src/ops.rs`, `change_ready`; `src/state.rs`, `cap_notes`).
   `flight::a_removal_reports_the_write_it_waited_for_as_landed` holds
-  the contract, and is ignored as a defect; the code was not changed.
+  the contract; it found the defect, and the removal now keeps what the
+  writes it waited for landed (`src/ops.rs`).
 
 **Tests whose name promised more than their body checked**
 

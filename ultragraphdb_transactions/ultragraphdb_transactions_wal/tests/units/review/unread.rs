@@ -11,7 +11,7 @@
 use super::super::rig::{opened, Rig, BLOCK};
 use super::close;
 use longshore_common::sim::PlacedFault;
-use longshore_file::check::{must, Kind};
+use longshore_file::check::{fail, must, Kind};
 use longshore_wal::{Copies, Event, Log, Policy};
 
 /// A pool made by `setup`, closed, then opened with every read of the
@@ -44,7 +44,7 @@ fn opened_unread(setup: fn() -> Rig, blocks: &[u64]) -> (Rig, Vec<Event>) {
             }
         }
     }
-    panic!("the reads of {blocks:?} were not all failed");
+    fail(format_args!("the reads of {blocks:?} were not all failed"))
 }
 
 /// A log whose record was set twice, "one" into copy 1 and "two" into

@@ -127,7 +127,6 @@ fn a_removal_waits_for_the_logs_writes_in_flight() {
 // reporting as its own": op 1's write landed, and `Landed` names op 1, as
 // the holder of its span needs (C5). Ops start at 1: no event names op 0.
 #[test]
-#[ignore = "defect: a removal reports the write it waited for as `Landed { op: 0 }`"]
 fn a_removal_reports_the_write_it_waited_for_as_landed() {
     let (events, log) =
         waits_for_the_write(|rig, log| rig.logs.remove(&mut rig.io, &mut rig.x, log));
