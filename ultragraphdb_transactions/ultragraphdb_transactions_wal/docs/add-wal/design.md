@@ -566,8 +566,8 @@ whichever durability mode wrote it.
   state that needs more is an entry or a file of its user's) and a
   CRC-64/NVME. `set_record`
   writes the copy that does not hold the higher number, whatever log
-  wrote it (copy 1 when the numbers are equal, or copy 0 when only copy
-  1 verifies or neither does), numbered one higher than the highest
+  wrote it (copy 1 when the numbers are equal or neither verifies, copy 0
+  when only copy 1 verifies), numbered one higher than the highest
   that verifies, or 1, and its operation completes only once a barrier
   has covered it (C6). Reading takes the copy that verifies with the higher number and
   the log's `born`; a record of another `born` is an earlier log's, and

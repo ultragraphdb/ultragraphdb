@@ -202,7 +202,8 @@ impl Run {
             println!("  {what}");
         }
         #[cfg(longshore_explore)]
-        let _: core::fmt::Arguments<'_> = what;
+        let _: (core::fmt::Arguments<'_>, bool) =
+            (what, self.explored.as_ref().is_some_and(|e| e.trace));
     }
 
     /// Run `f` as one outcome of the state it starts from: its draws from
