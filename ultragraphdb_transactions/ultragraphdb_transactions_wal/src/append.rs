@@ -321,6 +321,11 @@ impl<F: Format> Logs<F> {
         }
         l.note_mut(op).landed = true;
         let before = l.landed.op;
+        // A deliberate bug the explorations must find: the target passes
+        // a write still in flight, to the entry whose write just completed.
+        if cfg!(longshore_mutant = "wal_target_past_in_flight") && op > l.landed.op {
+            l.landed = l.end_of(op);
+        }
         while l.landed.op < l.last.op && l.note(l.landed.op + 1).landed {
             l.landed = l.end_of(l.landed.op + 1);
         }

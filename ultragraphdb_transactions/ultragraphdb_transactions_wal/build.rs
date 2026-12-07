@@ -10,7 +10,7 @@
 
 /// The deliberate bugs of the write-ahead log, as the requirement *Log
 /// explored* of `model-checking` lists them.
-const MUTANTS: [&str; 20] = [
+const MUTANTS: [&str; 21] = [
     "wal_flushed_past_durable",
     "wal_table_flushed_unsynced",
     "wal_sync_before_tables",
@@ -31,6 +31,7 @@ const MUTANTS: [&str; 20] = [
     "wal_remove_before_record",
     "wal_header_before_table",
     "wal_append_into_others_chunk",
+    "wal_target_past_in_flight",
 ];
 
 fn main() {

@@ -142,3 +142,8 @@ finds!(
     "wal_append_into_others_chunk",
     reopened(3, 1)
 );
+finds!(
+    a_target_past_a_write_in_flight_is_found,
+    "wal_target_past_in_flight",
+    crashes(3, 2)
+);
