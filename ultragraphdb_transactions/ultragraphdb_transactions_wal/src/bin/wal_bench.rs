@@ -4,18 +4,59 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Appends entries to the logs of `longshore_wal` on one thread and prints
-//! one JSON line a run: appends a second, MB/s, the latency from an append
-//! to its `Flushed` (median, p99, max), barriers a second, entries a
-//! barrier, and how long the pool takes to open again.
+//! one JSON line a run: appends a second, MB/s, the latency of an entry
+//! (median, p99, max), barriers a second, entries a barrier, and how long
+//! the pool takes to open again, with what it held.
 //!
 //!   wal_bench [--backend uring|posix] [--logs N] [--entry N] [--depth N]
-//!             [--chunk N] [--quota N] [--dsync] [--per-log] [--secs S]
+//!             [--window N] [--chunk N] [--quota N] [--reads N] [--dsync]
+//!             [--per-log] [--trim ahead|full] [--warm S] [--secs S]
 //!             [--runs N] [--dir P]
 //!
-//! Sizes take `k`, `m` or `g`. `--depth` is the entries in flight over all
-//! logs. `--per-log` gives each log a set and a pool of its own, so each
-//! has its own sync: what one sync for every log is compared with. A log
-//! at its quota is trimmed through what it has flushed. See `docs/wal.md`.
+//! Sizes take `k`, `m` or `g`. `--depth` is the entry writes in flight
+//! over all logs, and the buffers the entries are appended from.
+//! `--window` is a log's window in entries (64): what it may have appended
+//! and not flushed. A log appends at most about half its window a barrier,
+//! so the window, the depth or a log's room bounds a row: `refused_window`,
+//! `refused_busy` (a set's writes in flight at their bound) and
+//! `refused_full` count the appends refused for each, and with none
+//! refused it was the buffers, of which there are `--depth`, that ran out.
+//! `--reads` is the logs walked at once when the pool is opened (4).
+//! `--per-log` gives each log a set and a pool of its own, so each has its
+//! own sync: what one sync for every log is compared with. Each set then
+//! has its share of the depth (`set_depth`), so that the sets together ask
+//! of the one backend what one set would.
+//!
+//! **The latency** is an entry's own, of every entry: from before its
+//! header is started and the entry sealed (its body's checksum is in it)
+//! to the turn that takes the `Flushed` covering it. `Flushed` reports a
+//! log durable through an op, so each one is a sample for every entry of
+//! the log since the last; `samples` counts them. An entry appended in the
+//! measured window that its end finds not flushed has no latency and is
+//! counted in `unflushed`: `appends` is `samples` and `unflushed` together.
+//! Latencies are exact to the microsecond below 1.05 s and within a
+//! sixty-fourth above.
+//!
+//! **A run** is a warm-up of `--warm` seconds (1), whose samples and counts
+//! are thrown away, then the measured window of `--secs`, then the pool
+//! closed, opened (`open_ms`) and closed. `held_entries` and `held_bytes`
+//! are what the logs held when the pool was closed, which is what the
+//! opening read. Every entry's body is filled before the warm-up from a
+//! generator, a different one a buffer, and each entry carries its number
+//! in its header and its body's first bytes.
+//!
+//! **Trimming**: with `--trim ahead` (the default) a log is trimmed
+//! through what it has flushed as soon as it holds more than half of what
+//! its quota has room for and no trim of it is under way; with `--trim
+//! full` only when an append was refused because the log is full, which
+//! makes a row with little room a cycle of filling, waiting and trimming.
+//!
+//! `blocks_per_barrier` is the table blocks a barrier wrote: what the
+//! backend was given in the window that was neither an entry's write nor a
+//! barrier's sync, so it is off by a sync for each set whose barrier
+//! straddles the window's start or its end. Nothing is allocated from the
+//! warm-up's first append to the window's end; the run is aborted if
+//! something is. See `docs/wal.md`.
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn main() {
@@ -24,20 +65,36 @@ fn main() {
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+#[global_allocator]
+static ALLOC: longshore::io::alloc_guard::Guard = longshore::io::alloc_guard::Guard;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "../die.rs"]
 mod die;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "wal_bench/bench.rs"]
+mod bench;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "wal_bench/opts.rs"]
+mod opts;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "wal_bench/run.rs"]
 mod run;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "wal_bench/sample.rs"]
+mod sample;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn main() {
     use die::OrDie;
     use longshore::io::posix::PosixIo;
-    let o = run::Opts::parse(std::env::args().skip(1));
+    let o = opts::Opts::parse(std::env::args().skip(1));
     for n in 0..o.runs {
-        let limits = run::limits(&o);
+        let limits = opts::limits(&o);
         match o.backend.as_str() {
             #[cfg(target_os = "linux")]
             "uring" => {
