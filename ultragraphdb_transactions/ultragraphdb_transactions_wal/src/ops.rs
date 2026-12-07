@@ -91,7 +91,11 @@ impl<F: Format> Logs<F> {
     }
 
     /// Empty the log and continue it after op `after`, at or above its
-    /// last, with `parent` as the parent of its first entry.
+    /// last, with `parent` as the parent of its first entry. `Range` for
+    /// an `after` below the last op or with no op left after it, and for
+    /// a `parent` wider than the format's checksum
+    /// ([`Format::SUM_BITS`]): the entry sealed after it could not hold
+    /// it, and an opening would not find that entry again.
     pub fn reset<IO: Io>(
         &mut self,
         io: &mut IO,
@@ -105,6 +109,9 @@ impl<F: Format> Logs<F> {
         // A held log is given up from its target on.
         // The last op is never `u64::MAX`: the op after it is the next.
         if after < l.last.op.max(l.landed.op) || after >= u64::MAX - 1 {
+            return Err(Refused::Range);
+        }
+        if !crate::format::fits::<F>(parent) {
             return Err(Refused::Range);
         }
         self.change(io, x, slot, Change::Reset { after, parent });

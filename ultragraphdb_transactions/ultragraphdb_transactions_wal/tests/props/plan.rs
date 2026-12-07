@@ -95,11 +95,12 @@ const WRONGS: [Wrong; 15] = [
 
 /// Sizes that C2 takes, each at its least or a little above it, with one
 /// thing put wrong, or nothing: so each of C2's limits is met from both
-/// sides, alone.
+/// sides, alone. The blocks are ones a backend takes, of 4,096 bytes and
+/// of 8,192, and what is planned is what a backend is built from.
 #[hegel::test(derandomize = true, database = None::<String>, test_cases = 400)]
 fn the_plan_refuses_or_plans_what_c2_says(tc: TestCase) {
     let wrong = tc.draw(gs::sampled_from(WRONGS.to_vec()));
-    let block = tc.draw(gs::sampled_from(vec![512u32, 4096]));
+    let block = tc.draw(gs::sampled_from(vec![4096u32, 8192]));
     let b = u64::from(block);
     let per = if wrong == Wrong::BufferOfOneBlock {
         1
@@ -218,6 +219,8 @@ fn the_plan_refuses_or_plans_what_c2_says(tc: TestCase) {
             let own = staged.div_ceil(u64::from(per)) + 1 + 4;
             assert_eq!(u64::from(config.own_extents()), own);
             assert_eq!(planned.aligned_buffers(), 3 + config.own_extents());
+            // The backend's own check of the `Limits` it is built from.
+            planned.validate();
         }
     }
 }

@@ -40,6 +40,9 @@ impl<F: Format> Digest for Logs<F> {
             chunks,
             blocks,
             barrier,
+            // A count for `usage()`: it records how many barriers ran, and
+            // nothing the set does next depends on it.
+            barriers_done: _,
             due,
             eventful,
             reads,

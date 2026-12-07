@@ -16,13 +16,34 @@ use longshore_crc::{crc64_nvme, Crc64Nvme};
 /// entry's identity and the parent of its successor. A body is fed in
 /// pieces, since an entry may lie in several spans of memory.
 ///
-/// Every function is given at least `HEADER` bytes of the header.
+/// Every function is given at least `HEADER` bytes of the header, and
+/// those bytes may be anything: a header its user has not sealed yet, or
+/// what a disk gave back at a place an entry should lie. [`Format::size`]
+/// and [`Format::op`] are called before the header's checksum is checked,
+/// and the order of the set's checks is no part of this contract, so no
+/// function may panic on bytes that are no header.
+///
+/// The set believes none of them alone. A size is taken only if it is at
+/// least the header and at most its class's largest entry, and fills
+/// exactly the blocks of the spans the entry was given in, or lies within
+/// the blocks that were read; an entry is taken from a disk only when its
+/// header's checksum holds, its op, parent and identity are the ones its
+/// log expects, and its body's checksum holds.
 pub trait Format {
     /// Names the format; kept in the pool's header, so a pool is not opened
     /// with another.
     const TAG: u64;
-    /// Bytes of the header: above 0, and at most one block of the pool.
+    /// Bytes of the header: above 0, at most one block of the pool, and at
+    /// most the largest entry of every class of the set
+    /// ([`crate::Logs::new`] refuses anything else).
     const HEADER: usize;
+    /// Bits of the format's checksum, from 1 to 128: [`Format::sum`] and
+    /// [`Format::parent`] give no value with a bit above them, and
+    /// [`Format::seal`] is given no parent with one. So a parent its user
+    /// gives a log, with `reset`, must fit too: one that does not is
+    /// refused there, since the entry sealed after it could not hold it
+    /// and would not be found again.
+    const SUM_BITS: u32 = 128;
     /// A body's checksum as it is fed.
     type Body: Default;
 
@@ -44,11 +65,18 @@ pub trait Format {
     fn body_holds(header: &[u8], body: &Self::Body) -> bool;
     /// Write `op`, `parent`, `log` and both checksums into the header, of an
     /// entry whose size the header already holds and whose body was fed.
+    /// `parent` fits [`Format::SUM_BITS`].
     fn seal(header: &mut [u8], body: &Self::Body, op: u64, parent: u128, log: u64);
 }
 
+/// Whether `sum` is one a checksum of `F` can be: no bit of it lies above
+/// [`Format::SUM_BITS`].
+pub(crate) fn fits<F: Format>(sum: u128) -> bool {
+    F::SUM_BITS >= u128::BITS || sum >> F::SUM_BITS == 0
+}
+
 /// The default format: a 64-byte little-endian header with CRC-64/NVME
-/// checksums.
+/// checksums, so a `sum` and a parent of 64 bits.
 ///
 /// | Offset | Width | Field |
 /// |---|---|---|
@@ -113,6 +141,7 @@ impl Plain {
 impl Format for Plain {
     const TAG: u64 = u64::from_le_bytes(*b"LSPLAIN1");
     const HEADER: usize = 64;
+    const SUM_BITS: u32 = 64;
     type Body = PlainBody;
 
     fn size(header: &[u8]) -> u32 {
@@ -151,9 +180,9 @@ impl Format for Plain {
 
     fn seal(header: &mut [u8], body: &PlainBody, op: u64, parent: u128, log: u64) {
         put_u64(header, BODY, body.0.finish());
-        // A parent wider than this format's checksum cannot be one of its
-        // own entries': the low 64 bits are kept, and the chain check of
-        // the next entry fails, as it must.
+        // A set gives no parent wider than `SUM_BITS`: it refuses one at
+        // `reset`. Of one given by anything else the low 64 bits are kept,
+        // which is not that parent, so the entry does not chain to it.
         let low = u64::try_from(parent & u128::from(u64::MAX)).unwrap_or(0);
         put_u64(header, PARENT, low);
         put_u64(header, OP, op);

@@ -14,10 +14,11 @@ use longshore_file::{FileConfig, FileSizes};
 /// Why a plan was refused.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ConfigError {
-    /// The pool's block size is not a power of two of at least 512 bytes,
-    /// the block-aligned buffers are not whole blocks or are less than
-    /// two, `chunk_bytes` is not whole blocks, or the pool has more blocks
-    /// than a `u32` counts.
+    /// The pool's block size is not a power of two of at least 4,096
+    /// bytes, which is the least a backend takes; the block-aligned
+    /// buffers are not whole blocks or hold fewer than two; `chunk_bytes`
+    /// is not whole blocks; or the chunks together have more blocks than
+    /// a `u32` counts.
     Blocks,
     /// A class's `entry_max` is 0, larger than a block-aligned buffer, or
     /// larger than a chunk.
@@ -36,11 +37,23 @@ pub enum ConfigError {
     /// Durable writes asked for on macOS, where they do not flush the
     /// drive's cache.
     DurableWrites,
-    /// A count or the set's tokens overflow.
+    /// A count of the set's own overflows: its log slots, the chunks its
+    /// logs may own together, its operations, the blocks it stages, its
+    /// buffers, or the backend's buffers of every class once the set's
+    /// are added, which a `u32` must name. The set's tokens are those of
+    /// the file set under it: a range of them that overflows is
+    /// `Files(Tokens)`.
     Tokens,
-    /// The file set under the logs could not be planned.
+    /// The file set under the logs could not be planned: more spans an
+    /// entry than it takes (`Spans`: `with_spans` above 1,023), tokens or
+    /// a count of its own that overflow (`Tokens`), or small buffers that
+    /// hold no path or no list of that many spans, or more buffers than a
+    /// `u32` names (`ClassSize`).
     Files(longshore_file::ConfigError),
-    /// The format's header is empty or larger than a block.
+    /// From [`crate::Logs::new`]: the format's header is empty, larger
+    /// than a block, or larger than a class's largest entry, so that no
+    /// entry of that class could be appended; or its
+    /// [`crate::Format::SUM_BITS`] is 0 or above 128.
     Format,
     /// The caller's `Extents` had fewer free buffers than the plan added
     /// for the set.
@@ -62,8 +75,16 @@ pub struct WalConfig {
 /// through, and the least the plan gives the set's file.
 const OWN_OPS: u32 = 2;
 
+/// The least block of a pool, in bytes: the least a backend takes
+/// (`Limits::validate`).
+const BLOCK_LEAST: u32 = 4096;
+
 impl WalConfig {
-    /// `limits` with room for a set of `sizes`, and the set's share.
+    /// `limits` with room for a set of `sizes`, and the set's share: the
+    /// files, the operations and the buffers it needs are added, and the
+    /// set uses [`WalConfig::tokens`] tokens from `sizes`' base. What is
+    /// refused is refused here, each with its own [`ConfigError`], so
+    /// that a backend can be built from the `Limits` returned.
     pub fn plan(limits: Limits, sizes: WalSizes) -> Result<(Limits, WalConfig), ConfigError> {
         let block = limits.block_size();
         let aligned = limits.aligned_buffer_size();
@@ -99,6 +120,13 @@ impl WalConfig {
             .aligned_buffers()
             .checked_add(own_extents)
             .ok_or(ConfigError::Tokens)?;
+        let limits = limits.with_aligned_buffers(buffers);
+        // The file set's plan counted the backend's buffers before the
+        // set's own were added: they are counted again, or no backend
+        // could be built from what is returned.
+        if !buffers_fit(&limits) {
+            return Err(ConfigError::Tokens);
+        }
         let config = WalConfig {
             sizes,
             geometry,
@@ -107,7 +135,7 @@ impl WalConfig {
             staging_blocks,
             own_extents,
         };
-        Ok((limits.with_aligned_buffers(buffers), config))
+        Ok((limits, config))
     }
 
     /// The sizes the set was planned with.
@@ -145,8 +173,10 @@ impl WalConfig {
 
 /// Blocks a chunk takes, once the sizes are whole blocks.
 fn check_blocks(block: u32, aligned: u32, sizes: &WalSizes) -> Result<u32, ConfigError> {
-    if !block.is_power_of_two() || block < 512 || aligned < block || !aligned.is_multiple_of(block)
-    {
+    if !block.is_power_of_two() || block < BLOCK_LEAST {
+        return Err(ConfigError::Blocks);
+    }
+    if aligned < block || !aligned.is_multiple_of(block) {
         return Err(ConfigError::Blocks);
     }
     if !sizes.chunk_bytes.is_multiple_of(u64::from(block)) {
@@ -179,7 +209,9 @@ fn check_classes(block: u32, aligned: u32, sizes: &WalSizes) -> Result<u32, Conf
         if class.chunks < 2 {
             return Err(ConfigError::Quota);
         }
-        quota += u64::from(class.logs) * u64::from(class.chunks);
+        quota = quota
+            .checked_add(u64::from(class.logs) * u64::from(class.chunks))
+            .ok_or(ConfigError::Tokens)?;
         logs = logs.checked_add(class.logs).ok_or(ConfigError::Tokens)?;
     }
     if quota > u64::from(sizes.chunks) {
@@ -202,6 +234,8 @@ fn plan_files(
     let meta = add(add(logs, table_blocks)?, OWN_OPS)?;
     let ops = add(add(sizes.writes, sizes.reads)?, meta)?;
     let spans = add(sizes.spans, 1)?;
+    // The set submits no ordered sequence of operations: the steps
+    // planned for one are never used, and no test can tell their number.
     let file_sizes = FileSizes::new(2, ops)
         .with_shared(ops - 1)
         .with_paths(1)
@@ -215,4 +249,15 @@ fn plan_files(
 /// record a log.
 fn staging_blocks(table_blocks: u32, logs: u32) -> Option<u32> {
     logs.checked_add(table_blocks)
+}
+
+/// Whether a `u32` names every buffer of `l`, as a backend requires
+/// (`Limits::validate`).
+fn buffers_fit(l: &Limits) -> bool {
+    l.buffers()
+        .checked_add(l.small_buffers())
+        .and_then(|n| n.checked_add(l.aligned_buffers()))
+        .and_then(|n| n.checked_add(l.ring_buffers()))
+        .and_then(|n| n.checked_add(l.area_pages()))
+        .is_some()
 }

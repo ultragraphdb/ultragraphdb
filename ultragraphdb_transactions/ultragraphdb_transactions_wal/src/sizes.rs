@@ -23,8 +23,9 @@ pub struct LogClass {
 impl LogClass {
     /// `logs` log slots whose entries are at most `entry_max` bytes, header
     /// and body, and whose appended and not yet flushed entries span at
-    /// most `window_bytes` of the log. Defaults: two chunks and 1,024
-    /// entries a log.
+    /// most `window_bytes` of the log. `entry_max` is at least the header
+    /// of the format the set is built with. Defaults: two chunks and
+    /// 1,024 entries a log.
     pub const fn new(logs: u32, entry_max: u32, window_bytes: u64) -> LogClass {
         LogClass {
             logs,
@@ -141,7 +142,9 @@ impl WalSizes {
         self
     }
 
-    /// Spans one entry may lie in.
+    /// Spans one entry may lie in: at most 1,023, and no more than the
+    /// backend's small buffers hold a list of, at 12 bytes a span and one
+    /// span more.
     #[must_use]
     pub const fn with_spans(mut self, spans: u32) -> WalSizes {
         self.spans = spans;
@@ -158,7 +161,9 @@ impl WalSizes {
     }
 
     /// The first backend token the set uses; it takes
-    /// [`crate::WalConfig::tokens`] from there.
+    /// [`crate::WalConfig::tokens`] from there. The plan adds no tokens to
+    /// `Limits`: the ranges of the sets on one backend, and of whatever
+    /// else shares it, are their user's to keep apart.
     #[must_use]
     pub const fn with_token_base(mut self, base: u64) -> WalSizes {
         self.token_base = base;

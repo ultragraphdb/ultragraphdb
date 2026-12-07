@@ -80,7 +80,9 @@ impl<F: Format> Logs<F> {
         let g = self.config.geometry;
         self.due = false;
         let number = self.barrier.next;
-        self.barrier.next += 1;
+        // Not reached by counting (the design's bounds); a number found
+        // on the disk may be near the end, and then it stays there.
+        self.barrier.next = number.saturating_add(1);
         self.barrier.number = number;
         self.barrier.flying = 0;
         self.barrier.phase = Phase::Tables;
@@ -264,6 +266,7 @@ impl<F: Format> Logs<F> {
     fn barrier_done<IO: Io>(&mut self, io: &mut IO) {
         let number = self.barrier.number;
         self.barrier.phase = Phase::Idle;
+        self.barriers_done += 1;
         for b in &mut *self.blocks {
             if b.staged {
                 b.newest = 1 - b.newest;

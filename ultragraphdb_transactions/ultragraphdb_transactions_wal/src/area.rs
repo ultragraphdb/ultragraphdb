@@ -45,7 +45,9 @@ impl<F: Format> Logs<F> {
             return Err(Refused::TooLarge);
         }
         let record = Record {
-            seq: l.area.seq + 1,
+            // Not reached by counting; a number found on the disk may be
+            // near the end, and then it stays there.
+            seq: l.area.seq.saturating_add(1),
             slot,
             copy: 1 - l.area.copy,
             born: l.born,
@@ -75,7 +77,7 @@ impl<F: Format> Logs<F> {
         }
         let l = &mut self.logs[slot as usize];
         l.area.landed = true;
-        l.area.seq += 1;
+        l.area.seq = l.area.seq.saturating_add(1);
         l.area.copy = 1 - l.area.copy;
         self.due = true;
         // A removal waits for the record's write too.

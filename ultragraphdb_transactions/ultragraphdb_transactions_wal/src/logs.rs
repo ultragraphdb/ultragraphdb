@@ -26,7 +26,7 @@ pub(crate) enum SetState {
     Opening,
     /// A pool: every call is taken.
     Ready,
-    /// Poisoned: only `close`.
+    /// Poisoned: only `close` and reads.
     Poisoned,
     /// Closing.
     Closing,
@@ -68,28 +68,34 @@ pub struct Usage {
 }
 
 impl Usage {
-    /// Barriers started since the pool was created or opened: each is one
-    /// sync of the pool, or with durable writes none.
+    /// Barriers completed since the pool was created or opened, those of
+    /// the opening itself among them: each is one sync of the pool, or
+    /// with durable writes none. 0 for a set with no pool.
     pub const fn barriers(&self) -> u64 {
         self.barriers
     }
 
-    /// Log slots that hold a log.
+    /// Log slots that hold a log: one being added, an open one or a held
+    /// one.
     pub const fn logs(&self) -> u32 {
         self.logs
     }
 
-    /// Chunks of the pool no log owns.
+    /// Chunks of the pool a log can take now: no log's, not dropped by
+    /// one whose barrier has yet to complete, and not kept from a held
+    /// log's chain cut at opening.
     pub const fn chunks_free(&self) -> u32 {
         self.chunks_free
     }
 
-    /// Writes of entries in flight.
+    /// Writes of entries in flight, and, while a pool is created, the
+    /// writes of zeros that fill it: both are bounded by `with_writes`.
     pub const fn writes(&self) -> u32 {
         self.writes
     }
 
-    /// Reads in flight, or waiting to be reported.
+    /// Reads of entries in flight, or done and waiting to be reported:
+    /// together at most `with_reads`.
     pub const fn reads(&self) -> u32 {
         self.reads
     }
@@ -129,6 +135,10 @@ pub struct Logs<F: Format> {
     /// The table's blocks: which copy holds each one's newest version.
     pub(crate) blocks: Box<[TableBlock]>,
     pub(crate) barrier: Barrier,
+    /// Barriers completed since the pool was created or opened: a count
+    /// for [`Usage`], which nothing the set does depends on. The
+    /// barrier's own number goes on from what opening found on the disk.
+    pub(crate) barriers_done: u64,
     /// Whether something waits for a barrier.
     pub(crate) due: bool,
     /// The slots of logs with something to report, in order.
@@ -158,31 +168,45 @@ pub struct Logs<F: Format> {
 /// poisoned, closed.
 const SET_EVENTS: usize = 4;
 
+/// `count` buffers of `x`, for the set's own.
+fn taken(x: &mut Extents, count: usize) -> Result<Box<[Extent]>, ConfigError> {
+    let mut buffers = Vec::with_capacity(count);
+    for _ in 0..count {
+        buffers.push(x.take().ok_or(ConfigError::Extents)?);
+    }
+    Ok(buffers.into_boxed_slice())
+}
+
 impl<F: Format> Logs<F> {
     /// The set for `config`, planned into `limits`. It takes
     /// [`WalConfig::own_extents`] buffers from `x` for itself; every table
     /// is made here, and nothing is allocated after.
+    ///
+    /// Refused, with nothing taken from `x`: a format whose header is
+    /// empty, larger than a block or larger than a class's largest entry,
+    /// or whose [`Format::SUM_BITS`] is 0 or above 128
+    /// ([`ConfigError::Format`]); and an `x` with fewer free buffers than
+    /// the set takes ([`ConfigError::Extents`]).
     pub fn new(
         config: WalConfig,
         limits: &Limits,
         x: &mut Extents,
     ) -> Result<Logs<F>, ConfigError> {
         let block = config.geometry.block;
-        if F::HEADER == 0 || F::HEADER > block as usize {
-            return Err(ConfigError::Format);
-        }
-        let mut take = || x.take().ok_or(ConfigError::Extents);
-        let zero = take()?;
+        Self::suits(&config)?;
+        let records = usize::try_from(config.files.tokens()).map_err(|_| ConfigError::Tokens)?;
         let reads = config.sizes.reads as usize;
-        let mut scan = Vec::with_capacity(reads);
-        for _ in 0..reads {
-            scan.push(take()?);
+        // One buffer of zeros, one to scan with for each read planned,
+        // and those the set stages its own blocks in. Nothing is taken
+        // unless everything can be: a build that fails keeps none of its
+        // caller's buffers.
+        let own = config.own_extents as usize;
+        if x.free_count() < own {
+            return Err(ConfigError::Extents);
         }
-        let staged = config.own_extents as usize - 1 - reads;
-        let mut staging = Vec::with_capacity(staged);
-        for _ in 0..staged {
-            staging.push(take()?);
-        }
+        let zero = x.take().ok_or(ConfigError::Extents)?;
+        let scan = taken(x, reads)?;
+        let staging = taken(x, own.saturating_sub(1 + reads))?;
         let files = Files::new(config.files, limits);
         let g = &config.geometry;
         let mut logs = Vec::with_capacity(g.logs as usize);
@@ -192,7 +216,6 @@ impl<F: Format> Logs<F> {
             }
         }
         let area = crate::geometry::record_area(block) as usize;
-        let records = usize::try_from(config.files.tokens()).map_err(|_| ConfigError::Tokens)?;
         Ok(Logs {
             config,
             files,
@@ -204,8 +227,8 @@ impl<F: Format> Logs<F> {
             tags: vec![Tag::None; records].into_boxed_slice(),
             set_events: VecDeque::with_capacity(SET_EVENTS),
             zero,
-            scan: scan.into_boxed_slice(),
-            staging: staging.into_boxed_slice(),
+            scan,
+            staging,
             writes_flying: 0,
             busy: 0,
             work: Work::IDLE,
@@ -213,6 +236,7 @@ impl<F: Format> Logs<F> {
             chunks: Chunks::new(g.chunks),
             blocks: vec![TableBlock::default(); g.table_blocks as usize].into_boxed_slice(),
             barrier: Barrier::IDLE,
+            barriers_done: 0,
             due: false,
             eventful: VecDeque::with_capacity(g.logs as usize),
             reads: vec![None; reads].into_boxed_slice(),
@@ -227,6 +251,25 @@ impl<F: Format> Logs<F> {
             repairs: 0,
             format: PhantomData,
         })
+    }
+
+    /// Whether the format suits the plan: a header that lies in one block
+    /// and in the largest entry of every class, and a checksum of 1 to
+    /// 128 bits.
+    fn suits(config: &WalConfig) -> Result<(), ConfigError> {
+        if F::HEADER == 0 || F::HEADER > config.geometry.block as usize {
+            return Err(ConfigError::Format);
+        }
+        // A class whose largest entry is smaller than a header takes no
+        // entry at all.
+        let headless = |c: &crate::LogClass| (c.entry_max as usize) < F::HEADER;
+        if config.sizes.classes().iter().any(headless) {
+            return Err(ConfigError::Format);
+        }
+        if F::SUM_BITS == 0 || F::SUM_BITS > u128::BITS {
+            return Err(ConfigError::Format);
+        }
+        Ok(())
     }
 
     /// The plan this set was built from.
@@ -278,7 +321,7 @@ impl<F: Format> Logs<F> {
             chunks_free: self.chunks.free(),
             writes: self.writes_flying,
             reads: count(reading + self.read_events.len()),
-            barriers: self.barrier.next - 1,
+            barriers: self.barriers_done,
         }
     }
 

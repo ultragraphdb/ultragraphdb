@@ -51,11 +51,15 @@ impl<F: Format> Logs<F> {
         barrier || self.files.usage().waiting() > 0
     }
 
-    /// Close the pool; `Closed` reports it. Every call after this one is
-    /// refused. The writes and reads in flight are waited for; then,
-    /// unless the set is poisoned, a barrier covers everything written and
-    /// completes every operation in flight, and a last one confirms every
-    /// log's entry.
+    /// Close the pool; `Closed` reports it. Taken of a set that is ready
+    /// or poisoned, and refused with `NotOpen` of any other: one with no
+    /// pool, one creating or opening its pool, one already closing. Every
+    /// call after this one is refused. The writes and reads in flight are
+    /// waited for; then, unless the set is poisoned, a barrier covers
+    /// everything written and completes every operation in flight, and a
+    /// last one confirms every log's entry. The pool is closed only when
+    /// every event before `Closed` has been taken, the `Ready` of the
+    /// creation or the opening among them.
     pub fn close<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) -> Result<(), Refused> {
         if !matches!(self.state, SetState::Ready | SetState::Poisoned) {
             return Err(Refused::NotOpen);
@@ -92,6 +96,7 @@ impl<F: Format> Logs<F> {
         self.busy = 0;
         self.work = Work::IDLE;
         self.barrier = Barrier::IDLE;
+        self.barriers_done = 0;
         self.due = false;
         self.poisoned = false;
         self.closing_sent = false;
@@ -184,9 +189,12 @@ impl<F: Format> Logs<F> {
         let walking = self.jobs.iter().any(|j| *j != Job::Free);
         let quiet = !self.due && self.barrier.phase == Phase::Idle && !repairing && !walking;
         let settled = self.poisoned || quiet;
-        // What is to report is reported before the set forgets it.
-        let reported =
-            self.eventful.is_empty() && self.read_events.is_empty() && self.set_events.is_empty();
+        // What is to report is reported before the set forgets it: an
+        // opening's `Ready` too, which waits for every log's report.
+        let reported = self.eventful.is_empty()
+            && self.read_events.is_empty()
+            && self.set_events.is_empty()
+            && !self.ready_pending;
         if self.busy > 0 || !settled || !reported || self.closing_sent {
             return;
         }

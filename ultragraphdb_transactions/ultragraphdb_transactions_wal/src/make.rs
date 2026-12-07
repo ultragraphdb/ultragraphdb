@@ -25,7 +25,8 @@ use longshore_file::{File, FileError, Ticket};
 impl<F: Format> Logs<F> {
     /// Create the pool at `path`, which must not exist; `Ready` or
     /// `Failed` reports it. A creation that fails leaves its file for its
-    /// user to remove.
+    /// user to remove. Refused as [`Logs::open`] is: `NotOpen`, `Busy`,
+    /// `BadPath`.
     pub fn create<IO: Io>(
         &mut self,
         io: &mut IO,

@@ -48,7 +48,7 @@ impl<F: Format> Logs<F> {
     /// The table and the records were read: load every log from its
     /// entry, then settle who owns each chunk.
     pub(crate) fn logs_loaded<IO: Io>(&mut self, io: &mut IO) {
-        // Above the highest number found in any table block or record.
+        // Above the highest found, which is below `u64::MAX` (`copies.rs`).
         self.barrier.next = self.opening.highest + 1;
         for slot in 0..u32::try_from(self.logs.len()).unwrap_or(0) {
             match self.read_entry(io, slot) {
@@ -301,7 +301,7 @@ impl<F: Format> Logs<F> {
                 let other = 1 - area.copy;
                 let (from, off) = self.staged(self.record_stage(slot));
                 let len = g.block as usize;
-                crate::open::copy_block(io, (from.buf(), off as usize), (out.buf(), 0), len);
+                crate::copies::copy_block(io, (from.buf(), off as usize), (out.buf(), 0), len);
                 let bytes = &mut io.buf(out.buf())[..len];
                 crate::disk::put_u32(bytes, 20, other);
                 crate::disk::seal_tail(bytes);

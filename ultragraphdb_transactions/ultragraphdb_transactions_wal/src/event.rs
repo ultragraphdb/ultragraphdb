@@ -109,8 +109,22 @@ pub enum Event {
 }
 
 impl<F: Format> Logs<F> {
-    /// The next outcome, if any. What a log had to report before the set
-    /// was poisoned comes before `Poisoned`, and what was dropped after.
+    /// The next outcome, if any. Of what waits at once, in this order:
+    ///
+    /// 1. the events of the set itself: the `Ready` of a creation,
+    ///    `Failed`, `Closed`;
+    /// 2. the reads', in the order they ended;
+    /// 3. the logs', log by log in the order each first had something to
+    ///    report, and of one log: `Unreadable`, `Opened`, `Landed`,
+    ///    `Flushed`, `RecordSet`, `Repaired`, `Dropped`, and last the
+    ///    change that completed (`Added`, `Truncated`, `Trimmed`, `Reset`,
+    ///    `Removed`);
+    /// 4. the `Ready` of an opening, when every log was reported.
+    ///
+    /// `Poisoned` is the exception among the set's own: the reads and
+    /// what every log had landed, flushed, recorded and repaired by then
+    /// come before it, and after it each log's `Dropped` and a change of
+    /// it that had completed and was not yet taken.
     pub fn next_event(&mut self) -> Option<Event> {
         let poisoned = matches!(self.set_events.front(), Some(Event::Poisoned(_)));
         if !poisoned {
