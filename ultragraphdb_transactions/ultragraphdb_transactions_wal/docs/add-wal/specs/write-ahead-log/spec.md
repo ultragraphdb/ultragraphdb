@@ -4,15 +4,29 @@
 `longshore_wal` SHALL provide `Logs`, a set of logs sharing one pool file,
 planned from `Limits` at build by `WalConfig::plan` with sizes per class
 of log (entry size, window, quota of chunks), which adds the files,
-operations, tokens and tables the set needs and refuses at plan time what
-does not fit. It SHALL be driven like `Files` and `Net` (`on_completion`,
-`poll`, `next_event`), borrowing the backend on every call and never
-waiting, so logs, files and sockets share one backend and one thread.
-Nothing SHALL be allocated after build.
+operations and buffers the set needs, gives the set a range of tokens
+from the base its user names, and refuses at plan time what does not
+fit. A backend SHALL be buildable from every `Limits` the plan returns:
+it SHALL refuse a block of the pool below 4,096 bytes, and counts that
+overflow. Building the set SHALL refuse a format whose header does not
+fit a block or the largest entry of every class, and SHALL keep none of
+its caller's buffers when it fails. It SHALL be driven like `Files` and
+`Net` (`on_completion`, `poll`, `next_event`), borrowing the backend on
+every call and never waiting, so logs, files and sockets share one
+backend and one thread. Every accepted operation SHALL report exactly
+once. Nothing SHALL be allocated after build.
 
 #### Scenario: Plan refuses what does not fit
 - **WHEN** the classes' quotas exceed the pool, or a class's largest entry does not fit in a chunk
 - **THEN** `WalConfig::plan` returns a typed error and nothing is built
+
+#### Scenario: A plan a backend takes
+- **WHEN** a set is planned on blocks of 512 bytes, or with so many reads that the backend's buffers are more than a `u32` names
+- **THEN** the plan is refused, each with a typed error, and returns no `Limits`
+
+#### Scenario: Closed before its opening was reported
+- **WHEN** a pool is opened and the set is closed before any event was taken
+- **THEN** the opening's `Ready` is reported, and then `Closed`
 
 #### Scenario: Shared with sockets
 - **WHEN** a set of logs and a `Net` run on one backend and one thread, the logs appending while the connections receive
@@ -32,7 +46,9 @@ declares: where the size, op number, parent checksum, log identity and
 checksum lie, and how the header's checksum, which covers the body's, and
 the body are checked. The log SHALL never re-serialize an entry. A default
 format SHALL be provided, with CRC-64/NVME checksums. No body SHALL be run
-through a cryptographic hash.
+through a cryptographic hash. A format SHALL say how many bits its
+checksum has, at most 128, and a parent its user gives a log that does
+not fit them SHALL be refused.
 
 #### Scenario: A format of the user's
 - **WHEN** a log uses a format with a 256-byte header whose fields lie at offsets of its own
@@ -41,6 +57,10 @@ through a cryptographic hash.
 #### Scenario: The default format
 - **WHEN** a log uses the default format
 - **THEN** a flipped bit in a header or a body fails its checksum
+
+#### Scenario: A parent wider than the checksum
+- **WHEN** a log of the default format, whose checksum has 64 bits, is reset with a parent that has a bit above them
+- **THEN** the reset is refused; and with the widest parent that fits, the entry appended after it is found by a reopening
 
 ### Requirement: Appending in a chain
 A log's identity SHALL be given by its user when the log is added.
@@ -348,7 +368,8 @@ entry its log dropped while the read was in flight as gone.
 A failed sync or a failed write SHALL poison every log of the set, the
 write being durable or not, of an entry, a record or a table block: nothing more
 SHALL be reported flushed, every waiting operation SHALL be reported
-dropped, and the set SHALL be closed and reopened to continue. `close`
+dropped, every call but `close` and a read SHALL be refused, and the set
+SHALL be closed and reopened to continue. `close`
 SHALL wait for every write in flight, complete every operation in
 flight, each with its own report, and flush what was appended, unless
 the set is poisoned. Errors SHALL be one

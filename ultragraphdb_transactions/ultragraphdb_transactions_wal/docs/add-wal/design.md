@@ -91,8 +91,10 @@ file (the pool) and one more slot (its directory, at creation), and
 submits only through it. It never blocks, sleeps, spawns, reads a clock or
 draws a random number. It works from three places: the call that asks for
 something, `on_completion`, and `poll`; each ends by doing whatever its
-state now allows (the next write of a creation, a barrier, a step of a
-truncation), so no work waits for a call that does not come.
+state now allows (the next write of a creation, a step of a truncation,
+the next write of a barrier under way), so no work waits for a call that
+does not come. A barrier starts in `poll` alone (C6), which its driver
+calls every turn.
 
 **What the set needs of the layer below**, beyond what `docs/file.md`
 promises, and as the simulated disk gives it:
@@ -105,8 +107,10 @@ promises, and as the simulated disk gives it:
   again, from peers;
 - a block of the pool is the drive's unit of atomic write (a logical
   block, as NVMe promises), so a power loss leaves a block old or new.
-  The plan takes the pool's block from `Limits`; C8 says what a block
-  torn within itself costs, which is caution, never an entry.
+  The plan takes the pool's block from `Limits`, where it is at least
+  4,096 bytes (C2); on a drive whose sector is smaller a block can be
+  torn within itself, and C8 says what that costs, which is caution,
+  never an entry.
 One opener a pool: nothing stops a second set from opening the same file,
 and two would overwrite each other.
 
@@ -115,7 +119,8 @@ and two would overwrite each other.
 WalSizes::new(chunk_bytes, chunks)
     .with_class(LogClass::new(logs, entry_max, window_bytes)
         .with_chunks(quota).with_entries(quota))   // up to four classes
-    .with_writes(n).with_reads(n).with_durable_writes(bool).with_token_base(t)
+    .with_writes(n).with_reads(n).with_spans(n)
+    .with_durable_writes(bool).with_token_base(t)
 WalConfig::plan(limits, sizes) -> Result<(Limits, WalConfig), ConfigError>
 Logs::<F>::new(config, &limits, &mut extents) -> Result<Logs<F>, ConfigError>
 ```
@@ -125,22 +130,36 @@ hold between its beginning and its end, which sizes its index). The plan:
 
 | Planned | From |
 |---|---|
-| `FileConfig` | Two files (the pool; its directory while creating); operations for the entry writes in flight (`with_writes`), the reads, a barrier's table writes and its sync, a record write a log; one path slot |
+| `FileConfig` | Two files (the pool; its directory while creating); operations for the entry writes in flight (`with_writes`), the reads (`with_reads`), a barrier's table writes and its sync, a record write a log; one path slot; gathered writes of one span more than an entry lies in (`with_spans`) |
+| Tokens | Not added to `Limits`: a range of the file set's, one an operation, from `with_token_base` (`WalConfig::token_base`, `WalConfig::tokens`). The ranges of the sets, and of whatever else shares the backend, must not overlap: a completion is routed by its token |
 | Block-aligned buffers | The set's own, added to `Limits` and taken from the caller's `Extents` in `Logs::new`: one of zeros, staging for one copy of the table and for a record a log, and one to scan with for each read planned (`with_reads`) |
 | Tables | The chunk table (`chunks`), each log's chain (its quota) and index (its entries quota: a place, a length and a checksum each), one tag a `Files` operation |
 
 Refused at plan time, each with its own `ConfigError`:
 
-| Check | Why |
-|---|---|
-| `chunk_bytes` and `window_bytes` whole blocks; block size the pool's | Direct I/O |
-| `entry_max` at most the block-aligned buffer size, and at most `chunk_bytes` once rounded to blocks | An entry is scanned in one buffer and lies in one chunk |
-| `window_bytes ≥ 2 × entry_max` rounded to blocks | The dead space a chunk's end leaves and one entry must fit, or a log could stall (C6) |
-| The quotas of every log together at most `chunks`; each quota at least 2 | Every log can own its quota; with two chunks a log can trim one while it fills the other |
-| A class's table entry, 128 bytes and 8 a chunk of its quota, at most a block less 40 bytes | An entry of the table lies in one block (C8) |
-| No class, more than four, a class of no logs or no entries | – |
-| Durable writes on macOS | `O_DSYNC` does not flush the drive's cache there |
-| Counts and tokens that overflow | – |
+| Check | `ConfigError` | Why |
+|---|---|---|
+| The pool's block a power of two of at least 4,096 bytes | `Blocks` | Direct I/O; no backend is built with a smaller block (`Limits::validate`), so the plan returns no `Limits` with one |
+| `chunk_bytes` whole blocks; a block-aligned buffer whole blocks | `Blocks` | Direct I/O |
+| A block-aligned buffer of at least two blocks | `Blocks` | – |
+| The chunks together, and one chunk, at most 2^32 − 1 blocks | `Blocks` | The blocks of the chunks are counted in 32 bits |
+| `entry_max` above 0, at most the block-aligned buffer size, and at most `chunk_bytes` once rounded to blocks | `EntryMax` | An entry is scanned in one buffer and lies in one chunk |
+| `window_bytes` whole blocks, and `window_bytes ≥ 2 × entry_max` rounded to blocks | `Window` | Direct I/O; the dead space a chunk's end leaves and one entry must fit, or a log could stall (C6) |
+| The quotas of every log together at most `chunks`; each quota at least 2 | `Quota` | Every log can own its quota; with two chunks a log can trim one while it fills the other |
+| A class's table entry, 128 bytes and 8 a chunk of its quota, at most a block less 40 bytes | `Quota` | An entry of the table lies in one block (C8) |
+| No class, more than four, a class of no logs or no entries | `Classes` | – |
+| No writes, no reads or no spans | `Counts` | – |
+| Durable writes on macOS | `DurableWrites` | `O_DSYNC` does not flush the drive's cache there |
+| A count of the set's own that overflows: its log slots, the chunks of every quota together, its operations, the blocks it stages, its buffers; or the backend's buffers of every class, the set's among them, more than a `u32` names | `Tokens` | A backend names its buffers with a `u32`, and is not built from `Limits` that hold more |
+| What the file set's plan refuses: more than 1,023 spans an entry (`Spans`), a range of tokens that overflows (`Tokens`), small buffers that hold no path or no list of that many spans (`ClassSize`) | `Files(..)` | `docs/file.md` |
+
+Refused by `Logs::new`, which knows the format:
+
+| Check | `ConfigError` | Why |
+|---|---|---|
+| The format's header above 0 bytes, at most a block, and at most the `entry_max` of every class | `Format` | The header lies whole in an entry's first block (C3); a class whose largest entry is smaller than a header could take no entry |
+| The format's checksum of 1 to 128 bits (`SUM_BITS`, C3) | `Format` | – |
+| The caller's `Extents` with as many free buffers as the plan added for the set | `Extents` | A build that fails takes none of them |
 
 Nothing is sized after the plan, and `Logs::new` makes every table once.
 
@@ -149,6 +168,7 @@ Nothing is sized after the plan, and `Logs::new` makes every table once.
 pub trait Format {
     const TAG: u64;                 // names the format; kept in the pool's header
     const HEADER: usize;            // header bytes, at most one block
+    const SUM_BITS: u32 = 128;      // bits of its checksum, 1 to 128
     type Body: Default;             // a body's checksum as it is fed
     fn size(h: &[u8]) -> u32;       // header and body
     fn op(h: &[u8]) -> u64;
@@ -164,9 +184,30 @@ pub trait Format {
 The header's checksum covers the body's checksum and the parent, so `sum`
 is the entry's identity and the parent of its successor, and the `sum` of
 one entry fixes every entry before it in its chain. A checksum is at most
-128 bits. A body is fed in pieces because an entry may lie in several
-spans and the backend lends one buffer at a time. The header lies whole in
-an entry's first span.
+128 bits, and a format says how many its own has (`SUM_BITS`; `Plain`'s
+has 64): `sum` and `parent` give no value wider, and `seal` is given no
+parent wider. A parent its user gives a log, with `reset` (C10), is
+refused if it is: an entry sealed after it could not hold it, the log
+would flush that entry, and an opening would not find it again. A body
+is fed in pieces because an entry may lie in several spans and the
+backend lends one buffer at a time. The header lies whole in an entry's
+first span, which is at least a block, so a header is at most a block;
+and it is at most the largest entry of every class of the set, or that
+class could take no entry (`Logs::new` refuses both, C2).
+
+**What a format is given, and what the set believes of it.** Every
+function is given `HEADER` bytes that may be anything: a header its user
+has not sealed yet, or what a disk gave back where an entry should lie.
+`size` and `op` are called before the header's checksum is checked, and
+the order of the set's checks is no part of the contract, so no function
+of a format may panic on bytes that are no header. The set believes
+none of them alone. A size is taken only if it is at least the header
+and at most its class's `entry_max`, and fills exactly the blocks of the
+spans the entry was given in (an append, a repair) or lies within the
+blocks that were read (a walk); a read takes its size from the index. An
+entry is taken from a disk only when its header's checksum holds, its
+op, its parent and its identity are the ones its log expects, and its
+body's checksum holds (C7).
 
 A log's identity is given by its user when the log is added, and should be
 drawn at random: the crate has no source of randomness (C1). Logs that hold
@@ -329,7 +370,10 @@ exactly the blocks its header names, so that a block beyond an entry
 cannot take the entry with it. Only a pool with no readable header, or
 one whose header does not match the plan, fails to open. An entry of the
 table whose numbers do not keep the plan's bounds makes its copy of the
-block one that does not verify. From each slot's
+block one that does not verify. So does a barrier number of `u64::MAX`,
+and a record copy whose own number or whose `born` is that does not
+verify either: no set writes it (*Bounds*), and the numbers that go on
+from the highest found would have nowhere to go. From each slot's
 entry in the newer copy of its table block the set has the log's
 beginning, its chain, and two ends: `F`, the `flushed` the entry was
 written with, and `t ≥ F`, its target, each an op, the `sum` of that op's
@@ -511,12 +555,16 @@ whichever durability mode wrote it.
   No entry is lost by that, but on a drive whose atomic unit is smaller
   than the pool's block a power loss during a barrier holds logs that
   nothing happened to, and a lone log then waits for its user. The
-  pool's block is to be the drive's atomic unit (C1).
+  pool's block is to be the drive's atomic unit (C1). It is at least
+  4,096 bytes (C2), so a drive with sectors of 512 bytes that does not
+  write eight of them as one is such a drive; the model's campaign
+  `blocks_torn_within_themselves` runs the set on one.
 - **A log's record** is the area its user owns: two blocks, one copy in
   each, holding a sequence number, the slot, the copy, the log's `born`,
-  the length and bytes of the area (the rest of the block: 4,048 bytes
-  with blocks of 4,096, 464 with blocks of 512; state that needs more is
-  an entry or a file of its user's) and a CRC-64/NVME. `set_record`
+  the length and bytes of the area (the rest of the block, which is the
+  block less 48 bytes: 4,048 with blocks of 4,096, the least there are;
+  state that needs more is an entry or a file of its user's) and a
+  CRC-64/NVME. `set_record`
   writes the copy that does not hold the higher number, whatever log
   wrote it (copy 1 when the numbers are equal, or copy 0 when only copy
   1 verifies or neither does), numbered one higher than the highest
@@ -638,7 +686,9 @@ as it was. One such operation is in flight for a log at a time (`Busy`).
   beginning's is dropped; if `through` is the last op appended, the log
   holds no entry, every chunk is dropped, and its next entry opens a
   chunk (C4). Appends go on meanwhile. `Trimmed` reports it.
-- `reset(log, after, parent)`, for `after` at or above the last op: the
+- `reset(log, after, parent)`, for `after` at or above the last op and
+  a `parent` no wider than the format's checksum (C3; `Range`
+  otherwise): the
   log's entry writes in flight are waited for; then the log is empty,
   its beginning is `after + 1` with `parent` as the parent of its first
   entry, its `flushed` and target are `after` with `parent` as their
@@ -659,14 +709,21 @@ A dropped chunk is free once the barrier has completed (C4).
   table write that fails for any reason poisons the set: `Files` has
   poisoned the pool, or a gap is left that no barrier can pass. Nothing
   more is reported flushed, every operation in flight reports `Dropped`,
-  every later call but `close` is refused with `Poisoned`, and `Poisoned`
-  is reported once. The set is closed and opened again to continue.
+  every later call but `close` and `read` is refused with `Poisoned`,
+  and `Poisoned` is reported once, with why. A read is taken until the
+  set is closed, of an entry whose write had completed, and reports as
+  ever (C9): it reads what is on the disk and changes nothing, and what
+  it gives verifies or is not given. The set is closed and opened again
+  to continue.
   Opening believes as durable only what a table shows flushed and writes
   again everything else it reports (C7), so what a failed sync left
   readable but not durable is made durable or is not reported. A failed
   read poisons nothing.
 - `WalError` is one flat type, the same on every backend, carrying the
-  `FileError` where a file operation failed.
+  `FileError` where a file operation failed. It says why a creation or
+  an opening failed (`File`, `NotAPool`, `Mismatch`, `Short`), why the
+  set is poisoned (`File`, `Short`), and how a read ended (`Corrupt`,
+  `Gone`, `Short`, `File`).
 
 ### C12 Events and bounds
 Every accepted operation reports exactly once: `Ready`, `Failed`,
@@ -677,24 +734,34 @@ write and every one before it has completed, `Flushed` when it is
 durable; an append truncated or reset away, or not yet flushed when the
 set is poisoned, is reported by that.
 
-`close` is accepted when the set is ready or poisoned, and every call
-after it is refused with `NotOpen`. It waits for every write and read
-in flight, of entries, records and repairs; then, unless the set is
-poisoned, a barrier covers everything written and completes every
-operation in flight, each reporting its own event, and a last one
-confirms every log's entry (C6); then the pool is closed and `Closed`
-is reported. So what was appended before a close is flushed by it, and
-a pool closed this way opens with no tail unjudged, but for a log that
-was held when it was closed.
+`close` is accepted when the set is ready or poisoned, and refused with
+`NotOpen` when it has no pool or is creating, opening or closing one;
+every call after it is refused with `NotOpen`. It waits for every write
+and read in flight, of entries, records and repairs; then, unless the
+set is poisoned, a barrier covers everything written and completes
+every operation in flight, each reporting its own event, and a last one
+confirms every log's entry (C6); then, once every event that waits has
+been taken, the `Ready` of the creation or the opening among them, the
+pool is closed and `Closed` is reported. So what was appended before a
+close is flushed by it, no accepted operation goes unreported for it,
+and a pool closed this way opens with no tail unjudged, but for a log
+that was held when it was closed.
 
 Events are kept one a log and kind, and one a read, so their memory is
 planned and not pulling them loses none; an operation of a log is refused
-with `Busy` while the event of its last is not taken. Refusals come at
+with `Busy` while the event of its last is not taken, and `create` and
+`open` while an event of the set itself (a `Failed`, a `Closed`) waits.
+Of what waits at once, `next_event` gives the set's own events first,
+then the reads', then each log's (`Landed` before `Flushed`, its change
+last), then an opening's `Ready`; `Poisoned` comes after the reads and
+after what the logs had landed, flushed, recorded and repaired by then,
+and before their `Dropped`. Refusals come at
 once, typed, with nothing submitted and no hold kept: `Full`, `Window`,
 `Chain`, `TooLarge`, `Unaligned`, `Stale`, `Busy`, `Held`, `NotOpen`,
 `Poisoned`, `BadPath`, `Extent`, `Range` (an op, a class or an identity
 the set does not take: `add` refuses an identity a log of the set already
-has).
+has; or a parent wider than the format's checksum, C3). `docs/wal.md`
+lists when each arises.
 
 ### C13 Policies on opening
 - `Policy::Report`: open as C7 says and let the user resolve what is
@@ -706,8 +773,8 @@ has).
   set lowers a log's end unasked, and it can cut entries the log had
   reported flushed, if the disk damaged them before a barrier confirmed
   them (C6). A log held for any other reason (ops missing, its table
-  block, a chunk or an identity named twice) is reported with
-  `WalError::Corrupt { op }`, `op` the first after its prefix, and stays
+  block, a chunk or an identity named twice) is reported held, its
+  report's `corrupt()` giving the first op after its prefix, and stays
   held, for its user to truncate knowingly, since
   there is no copy to repair it from.
 - The policy is the set's. A set that holds replicated logs and lone ones
@@ -724,8 +791,8 @@ has).
 | Making | nothing | the last step done → Ready (`Ready`); a step failed → Empty (`Failed`), the file closed |
 | Opening | nothing | what was read written again and synced, and the barrier done that marks the holds and makes `Policy::Alone`'s truncations → Ready (`Opened` a log, then `Ready`); no readable header, or a write or the sync failed → Empty (`Failed`), the file closed |
 | Ready | everything | `close` → Closing; a poisoning failure → Poisoned |
-| Poisoned | `close` | `close` → Closing |
-| Closing | nothing | writes and reads in flight done, the last barriers done unless poisoned, the pool's close reported → Empty (`Closed`) |
+| Poisoned | `close`, reads | `close` → Closing |
+| Closing | nothing | writes and reads in flight done, the last barriers done unless poisoned, every event that waited taken, the pool's close reported → Empty (`Closed`) |
 
 `lost` (after `SimIo::power_loss` or `process_exit`) returns any state to
 Empty, reporting nothing, releasing every hold, allocating nothing.
@@ -792,7 +859,8 @@ alone.
 | Reads in flight | `with_reads`; opening walks as many logs at once | `Busy` |
 | Record's user area | longer than the block leaves | `TooLarge` |
 | Ops | `u64::MAX` | `Full` |
-| Barrier numbers | `u64::MAX` | Not reached: one a barrier |
+| Barrier numbers, and a record's numbers | `u64::MAX` | Not reached by counting: one a barrier, one a `set_record`. A number is also read from the disk, so the end is closed there: a table block that bears `u64::MAX`, or a record whose number or `born` is that, does not verify at opening (C7), and the numbers that go on from the highest found do not overflow |
+| A slot's generation, in a handle | 2^32 removals of the slot's logs and closes, losses and failed creations and openings of its set | It comes round: a handle kept from 2^32 of them ago would be taken for the log then in the slot. Not reached in use: a removal costs a barrier, a close the pool's close and an opening before the next, a failed creation or opening a file operation; `lost` answers a power loss or a restart, which no process and so no handle outlives; and the handle would have to be kept, unused, through them all |
 
 ### Why it holds
 The arguments the contract rests on, each checked by an invariant below.
@@ -932,6 +1000,25 @@ a fault of the disk remained, and four narrow ones did, met as follows.
 | A marked log found whole had no way out | Opening clears a mark for missing or unjudged ops on a log whole to `t` (C7, W12) |
 | No byte layouts; the mark's encoding; starting values; chunks after a cut; `remove` under a barrier; a repair's own checksums; W6 | *Layouts*; C4, C6, C7 |
 
+Task 1.5 reviewed the plan, the format and the set's surface as built.
+It found ten defects, places where contract, documentation and code
+disagreed, and changes to the code that no test noticed; the tests for
+those are in `wal_units` (`refuse`, `formats`, `golden`, `area`, `room`,
+`order`, `surface`, `usage`, `numbers`).
+
+| Finding of the review of group 1 (1.5) | Met by |
+|---|---|
+| `reset` took a parent wider than the format's checksum; the entry after it was flushed, and a clean reopening held the log with that op missing | A format says how wide its checksum is; a wider parent is refused with `Range` (C3, C10) |
+| An `open` that was accepted reported nothing when the set was closed before its `Ready` was taken | A close waits until every event that waits has been taken (C12, W7) |
+| The plan took blocks of 512 bytes and returned `Limits` no backend is built from | A block is at least 4,096 bytes (C2); what a block torn within itself costs stands (C8) |
+| The plan returned `Limits` with more buffers than a `u32` names; it panicked on quotas whose sum overflows | Both refused with `Tokens` (C2) |
+| `usage().barriers()` went on from the number found on the disk | Barriers completed since the pool was created or opened are counted |
+| `Logs::new` kept its caller's buffers when it failed for want of them | Nothing is taken unless everything can be (C2) |
+| A class whose largest entry is smaller than the format's header was built, and could take no entry | Refused by `Logs::new` with `Format` (C2) |
+| A stale handle is taken again once its slot's generation comes round | A bound, not reached (*Bounds*) |
+| A barrier number of `u64::MAX` read from a table block overflowed at opening | Such a block, and such a record, does not verify (C7, *Bounds*) |
+| Where a barrier starts; the refusals not listed; reads of a poisoned set; how a lone log's corruption is reported; what the plan does about tokens | C1; C2; C11 and the set's state table; C13; C2 |
+
 Task 0.1's own changes stand: appends are refused, not queued; the format
 feeds a body in pieces and its checksums are `u128`; a log's identity is
 always given; an entries quota a class; a lower bound on the window; an
@@ -1019,8 +1106,12 @@ entry write that fails poisons the set; `reset` only forward.
   logs active, several blocks where one small table would do. They are
   written side by side before the one sync; the bench measures a barrier
   against the number of logs it covers (task 5.1).
-- A log's chunk quota is bounded by what one block holds: some 490 chunks
-  with blocks of 4,096, 43 with blocks of 512.
+- A log's chunk quota is bounded by what one block holds: 491 chunks
+  with blocks of 4,096, the least there are.
+- The pool's block is at least 4,096 bytes, because no backend takes
+  less. On a drive that writes sectors of 512 bytes one at a time a
+  block can therefore be torn within itself, which costs what C8 says:
+  logs held that nothing happened to, and no entry.
 - The last barrier of a log before a crash leaves its entries unjudged if
   they are damaged, until a later barrier of the set confirms them. A
   lone log's policy then takes the log to end before them. Durable writes
