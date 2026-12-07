@@ -28,6 +28,9 @@ impl Digest for Run {
             clean,
             flipped,
             explored,
+            // Only a campaign's: an explored run places no such fault.
+            landed: _,
+            noted: _,
         } = self;
         // The spy's counts only grow; what decides is how many
         // operations are out.

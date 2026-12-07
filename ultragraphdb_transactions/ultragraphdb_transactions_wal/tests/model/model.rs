@@ -111,6 +111,10 @@ pub struct Slot {
     pub archive: Vec<Sealed>,
     /// The identity of the slot's log.
     pub identity: u64,
+    /// An opening read the log's record from no copy, and none has been
+    /// set since: it is found so again, since nothing but its user
+    /// writes a record anew.
+    pub record_gone: bool,
 }
 
 impl Slot {
@@ -127,6 +131,7 @@ impl Slot {
             made: 0,
             archive: Vec::new(),
             identity: 0,
+            record_gone: false,
         }
     }
 
@@ -268,6 +273,7 @@ impl Slot {
                 Ok(())
             }
             Event::RecordSet { .. } => {
+                self.record_gone = false;
                 let Some(fill) = self.recording.take() else {
                     return Err("a record reported set that was not being written (W7)");
                 };

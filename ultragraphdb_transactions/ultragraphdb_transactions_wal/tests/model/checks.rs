@@ -247,9 +247,12 @@ impl Run {
     fn hold_allowed(&self, s: usize, report: &Report, was: Option<Held>, strict: bool) {
         let cut_tail = report.held() && report.unjudged().is_some() && !report.conflict();
         let held_rightly = !report.held() || (cut_tail && !strict) || was.is_some();
+        // A record lost in both its copies stays lost until one is set.
+        let record = report.record() == Copies::Two
+            || (self.slots[s].record_gone && report.record() == Copies::None);
         let whole = (report.missing().is_none() || was.is_some())
             && report.table() == Copies::Two
-            && report.record() == Copies::Two;
+            && record;
         assert!(
             held_rightly && whole,
             "{}: slot {s}, with no fault of the disk, strict {strict}, held before {was:?}: {report:?} (W10)",

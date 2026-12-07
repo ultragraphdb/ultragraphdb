@@ -319,6 +319,17 @@ An entry write that the drive loses, tears or puts in the wrong place and
 reports done, and a bit that flips on the medium, are found: by a read,
 as `Corrupt`, and by an opening, as ops missing or unjudged.
 
+The header, each block of the table and each record have two copies, at
+the two ends of the pool, and an opening writes a damaged copy again
+from the other. Damage to both copies of one of them between two
+openings is beyond that, and is reported, never passed over:
+
+| Both copies lost of | What an opening says |
+|---|---|
+| The header | The pool is refused: `Failed(NotAPool)`. Its user must not make a new pool in its place and go on as if nothing had been there |
+| A block of the table | `Unreadable` for each slot of the block |
+| A log's record | The log's report has `record()` as `Copies::None`, at every opening until a record is set again |
+
 ## What it needs of the layer below
 
 Beyond what `docs/file.md` promises, and as the simulated disk gives it:

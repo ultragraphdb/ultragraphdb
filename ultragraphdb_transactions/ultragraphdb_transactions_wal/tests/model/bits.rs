@@ -64,6 +64,7 @@ impl Run {
             return;
         }
         let (log, report) = opened(events, slot);
+        self.slots[s].record_gone = report.record() == Copies::None;
         let prefix = report.prefix();
         if !now.exists {
             // A log the newer copy of the table had removed: held, and

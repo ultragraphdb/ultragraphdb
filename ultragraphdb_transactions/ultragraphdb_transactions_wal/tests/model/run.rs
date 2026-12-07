@@ -93,6 +93,12 @@ pub struct Run {
     pub flipped: bool,
     /// `Some` for a run an exploration drives.
     pub explored: Option<Explored>,
+    /// Where the writes the disk put elsewhere and reported done have
+    /// landed since the pool was last opened: each one's byte offset
+    /// and length.
+    pub landed: Vec<(u64, u64)>,
+    /// How many such writes the run has noted, since it began.
+    pub noted: u64,
 }
 
 impl Run {
@@ -112,6 +118,8 @@ impl Run {
             clean: true,
             flipped: false,
             explored: None,
+            landed: Vec::new(),
+            noted: 0,
         }
     }
 

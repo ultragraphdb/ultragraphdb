@@ -176,6 +176,8 @@ impl Run {
             clean: true,
             flipped: false,
             explored: Some(explored),
+            landed: Vec::new(),
+            noted: 0,
         };
         run.quiet(|r| {
             must(

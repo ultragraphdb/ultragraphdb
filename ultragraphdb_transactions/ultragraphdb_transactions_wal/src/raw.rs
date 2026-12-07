@@ -206,3 +206,44 @@ pub fn table_seal(out: &mut [u8]) {
 pub fn table_get(block: &[u8], place: [u32; 4]) -> Option<u64> {
     block_barrier(block, &head(place))
 }
+
+/// What a block of the pool is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub enum Part {
+    /// Copy 0 or 1 of the pool's header.
+    Header(u32),
+    /// A copy of a block of the table: the copy, and the block's index.
+    Table(u32, u32),
+    /// A copy of a log slot's record: the copy, and the slot.
+    Record(u32, u32),
+    /// A block of a chunk: the chunk.
+    Chunk(u32),
+}
+
+/// What block `block` of the pool that `config` plans is, for a test that
+/// damages one and must know what it damaged; `None` beyond the pool.
+pub fn part_at(config: &WalConfig, block: u64) -> Option<Part> {
+    let g = &config.geometry;
+    let (side, second) = (g.chunks_at(), g.header_at(1));
+    let (copy, within) = if block < side {
+        (0, block)
+    } else if block < second {
+        let chunk = (block - side) / u64::from(g.chunk_blocks);
+        return u32::try_from(chunk).ok().map(Part::Chunk);
+    } else if block < second + side {
+        (1, block - second)
+    } else {
+        return None;
+    };
+    let within = u32::try_from(within).ok()?;
+    let table = g.table_at(0, 0) as u32;
+    let records = g.record_at(0, 0) as u32;
+    Some(if within < table {
+        Part::Header(copy)
+    } else if within < records {
+        Part::Table(copy, within - table)
+    } else {
+        Part::Record(copy, within - records)
+    })
+}

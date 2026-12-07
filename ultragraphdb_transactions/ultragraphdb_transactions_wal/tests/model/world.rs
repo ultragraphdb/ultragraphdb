@@ -28,6 +28,9 @@ pub enum Campaign {
     Syncs,
     /// A bit flipped on the medium of a closed pool, anywhere in it.
     Bits,
+    /// Entry writes that the disk loses, tears or puts elsewhere, and
+    /// reports done (W11).
+    Silent,
 }
 
 /// Bytes of a block of an explored pool, and of a sector of its disk: a

@@ -978,10 +978,17 @@ entry write that fails poisons the set; `reset` only forward.
   power was lost, or the process ended, or a sync failed, between the
   write of its newest table entry and the end of that barrier.
 - **W11** With silent faults of the disk (a write lost, torn or
-  misdirected and reported done; a flipped bit) anywhere but in a table
-  block or record replaced by a lost write, W3, W4 and W6 hold, the pool
-  opens, and no entry is returned or reported that fails its checksums
-  or its chain.
+  misdirected and reported done; a flipped bit), any number of them,
+  anywhere but in a table block or record replaced by a lost write, W3,
+  W4 and W6 hold, the pool opens, and no entry is returned or reported
+  that fails its checksums or its chain. What two copies do not outlast
+  is damage to both between two openings, and each case is reported and
+  none is silent: with no copy of the header left the pool is refused
+  as no pool (`NotAPool`: nothing writes the header but an opening,
+  which writes a damaged copy again from the other); with no copy of a
+  table block its slots are reported unreadable; with no copy of a
+  record the log's report says so, at every opening until its user sets
+  a record again.
 - **W12** A hold ends only by its user: across any barriers, restarts,
   power losses and failed syncs a log once reported held is reported
   held again, for the reasons it was and any found since, until it is
