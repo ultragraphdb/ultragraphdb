@@ -6,14 +6,15 @@
 //! What an opening reads, writes and syncs, and in which order.
 
 use super::super::probe::{
-    chunk_reads, closed, flip, forge, newest_table, place_of, written, CHUNKS, ENTRY_AT,
+    block_of, chunk_reads, close, closed, fill, flip, forge, newest_table, place_of, written,
+    CHUNKS, ENTRY_AT,
 };
 use super::super::rig::{opened, Rig, BLOCK};
 use super::held_at_two;
 use longshore_common::io::Io;
 use longshore_file::check::{fail, must, some, Kind};
 use longshore_wal::raw::Part;
-use longshore_wal::{Event, LogClass, Policy, WalSizes};
+use longshore_wal::{Event, Format, LogClass, Plain, PlainBody, Policy, WalSizes};
 
 /// The reads of block `block` since the `from`-th operation.
 fn reads_of(rig: &Rig, from: u64, block: u64) -> usize {
@@ -185,4 +186,55 @@ fn a_trimmed_log_whose_ops_passed_its_bound_opens_whole() {
     let (_, report) = opened(&events, log.slot());
     assert_eq!((report.first(), report.prefix()), (11, 12), "{report:?}");
     assert!(!report.held(), "{report:?}");
+}
+
+/// A walk whose first block holds a header of the entry it looks for,
+/// sealed and chained as the walk expects, but naming a size above the
+/// largest its class takes, ends there, after two reads and not three
+/// (`walk.rs`'s `walk_header`: a size is taken only if it is at least the
+/// header and at most the class's largest entry).
+#[test]
+fn a_walk_reads_no_further_on_a_header_too_large_for_its_class() {
+    let (mut rig, log) = Rig::with_log();
+    fill(&mut rig, log, 3);
+    let extent = some(rig.x.take(), "an extent to read into");
+    let into = (extent, 0, 2 * BLOCK);
+    must(rig.logs.read(&mut rig.io, &mut rig.x, log, 1, into), "read");
+    let read = rig.settle();
+    assert!(
+        matches!(
+            read[..],
+            [Event::Read {
+                result: Ok(100),
+                ..
+            }]
+        ),
+        "{read:?}"
+    );
+    let entry = rig.io.buf(extent.buf())[..100].to_vec();
+    let _: bool = must(rig.x.release(extent), "release");
+    close(&mut rig);
+    // Op 1 sealed again as it was, but for a size of three blocks: the
+    // class takes two at most.
+    let mut forged = entry.clone();
+    forged[40..44].copy_from_slice(&(3 * BLOCK).to_le_bytes());
+    let mut body = PlainBody::default();
+    Plain::body_add(&mut body, &entry[64..]);
+    Plain::seal(&mut forged[..64], &body, 1, Plain::parent(&entry), 7);
+    assert!(Plain::header_holds(&forged));
+    for (at, (was, now)) in entry.iter().zip(&forged).enumerate().take(64) {
+        for bit in (0..8u8).filter(|bit| (was ^ now) & (1 << bit) != 0) {
+            flip(&mut rig, block_of(1), at, bit);
+        }
+    }
+    let from = rig.submitted();
+    let events = rig.open(Policy::Report);
+    assert_eq!(events.last(), Some(&Event::Ready), "{events:?}");
+    assert_eq!(opened(&events, log.slot()).1.prefix(), 0);
+    let first = block_of(1);
+    let reads: Vec<_> = chunk_reads(&rig, from)
+        .into_iter()
+        .filter(|r| r.0 == first)
+        .collect();
+    assert_eq!(reads, [(first, first + 2), (first, first + 1)]);
 }
