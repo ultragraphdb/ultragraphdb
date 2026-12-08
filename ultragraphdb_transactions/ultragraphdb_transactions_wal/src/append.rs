@@ -95,18 +95,11 @@ impl<F: Format> Logs<F> {
             return Err(Refused::Full);
         }
         let op = l.last.op + 1;
+        self.validate_spans(x, entry, !sealed)?;
         let size = self.entry_size(io, slot, entry)?;
         let placing = self.place_entry(slot, size)?;
         if self.writes_flying >= self.config.sizes.writes {
             return Err(Refused::Busy);
-        }
-        // Nothing of the caller's is touched for an entry `Files` would
-        // refuse: an extent that is stale is not sealed into.
-        let stale = entry
-            .iter()
-            .any(|s| matches!(*s, Span::Extent { extent, .. } if x.holds(extent).is_none()));
-        if stale {
-            return Err(Refused::Extent);
         }
         let sum = self.seal_or_check(io, slot, entry, size, op, sealed)?;
         let off = self.config.geometry.offset(placing.block);
@@ -117,6 +110,73 @@ impl<F: Format> Logs<F> {
         self.tag(ticket, Tag::Entry { slot, op });
         self.placed(slot, op, sum, size, &placing);
         Ok(op)
+    }
+
+    /// Validate every span's buffer identity, liveness, holdability,
+    /// alignment, and bounds before reading or sealing into caller memory.
+    pub(crate) fn validate_spans(
+        &self,
+        x: &Extents,
+        entry: &[Span],
+        check_room: bool,
+    ) -> Result<(), Refused> {
+        let block = self.config.geometry.block as usize;
+        if entry.is_empty() {
+            return Err(Refused::Unaligned);
+        }
+        if entry.len() > self.config.sizes.spans as usize {
+            return Err(Refused::TooLarge);
+        }
+        if check_room {
+            let cap = self.config.files.tokens().saturating_sub(2);
+            if u64::from(self.files.usage().ops()) >= cap {
+                return Err(Refused::Busy);
+            }
+        }
+        for (i, span) in entry.iter().enumerate() {
+            match *span {
+                Span::Extent { extent, at, len } => {
+                    let Some(holds) = x.holds(extent) else {
+                        return Err(Refused::Extent);
+                    };
+                    let extra = entry[..=i]
+                        .iter()
+                        .filter(|s| matches!(**s, Span::Extent { extent: e, .. } if e == extent))
+                        .count();
+                    if u32::from(holds) + u32::try_from(extra).unwrap_or(u32::MAX)
+                        > u32::from(u16::MAX)
+                    {
+                        return Err(Refused::Extent);
+                    }
+                    let buf = extent.buf();
+                    if !self.limits.is_aligned_buf(buf) {
+                        return Err(Refused::Unaligned);
+                    }
+                    let (at, len) = (at as usize, len as usize);
+                    if len == 0 || !len.is_multiple_of(block) || !at.is_multiple_of(block) {
+                        return Err(Refused::Unaligned);
+                    }
+                    let cap = self.limits.span(buf).1;
+                    if at.checked_add(len).is_none_or(|end| end > cap) {
+                        return Err(Refused::TooLarge);
+                    }
+                }
+                Span::Page { page, off, len } => {
+                    if !self.limits.is_page(page) {
+                        return Err(Refused::TooLarge);
+                    }
+                    let (off, len) = (off as usize, len as usize);
+                    if len == 0 || !len.is_multiple_of(block) || !off.is_multiple_of(block) {
+                        return Err(Refused::Unaligned);
+                    }
+                    let cap = longshore_common::io::Limits::PAGE as usize;
+                    if off.checked_add(len).is_none_or(|end| end > cap) {
+                        return Err(Refused::TooLarge);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The size the entry's header gives, if the spans are an entry: whole

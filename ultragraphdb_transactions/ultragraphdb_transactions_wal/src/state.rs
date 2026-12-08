@@ -140,6 +140,10 @@ pub(crate) struct Ride {
 pub(crate) struct Notes {
     pub(crate) landed: Option<u64>,
     pub(crate) flushed: Option<u64>,
+    /// The highest ops already delivered by `Landed` / `Flushed`, clamped on
+    /// truncation so `cap_notes` never emits duplicates or backwards events.
+    pub(crate) reported_landed: u64,
+    pub(crate) reported_flushed: u64,
     pub(crate) record_set: bool,
     pub(crate) done: Option<Change>,
     /// A repair is durable: the log's prefix, or the op repaired.
@@ -196,8 +200,9 @@ pub(crate) struct LogState {
     pub(crate) begin_op: u64,
     pub(crate) begin_parent: u128,
     pub(crate) begin: Place,
-    /// The chain, a ring: the chunk at position `p` is at `p % quota`.
+    /// The chain, a ring indexed relative to `first_pos` from `ring_head`.
     pub(crate) chain: Box<[Link]>,
+    pub(crate) ring_head: usize,
     /// The position of the chain's first chunk, and its chunks.
     pub(crate) first_pos: u32,
     pub(crate) links: u32,
@@ -279,6 +284,7 @@ impl LogState {
             begin_parent: 0,
             begin: Place::default(),
             chain,
+            ring_head: 0,
             first_pos: 0,
             links: 0,
             owned: 0,
@@ -317,6 +323,7 @@ impl LogState {
         self.begin_op = after + 1;
         self.begin_parent = parent;
         self.begin = Place::default();
+        self.ring_head = (self.ring_head + self.links as usize) % self.chain.len().max(1);
         self.first_pos = self.first_pos.wrapping_add(self.links);
         self.links = 0;
         self.last = nil;
@@ -327,8 +334,19 @@ impl LogState {
     /// What is not yet reported of ops above `after` is not reported:
     /// the log no longer holds them.
     pub(crate) fn cap_notes(&mut self, after: u64) {
-        self.notes.landed = self.notes.landed.map(|op| op.min(after));
-        self.notes.flushed = self.notes.flushed.map(|op| op.min(after));
+        let min_op = self.begin_op;
+        self.notes.landed = self
+            .notes
+            .landed
+            .map(|op| op.min(after))
+            .filter(|&op| op >= min_op && op > self.notes.reported_landed);
+        self.notes.flushed = self
+            .notes
+            .flushed
+            .map(|op| op.min(after))
+            .filter(|&op| op >= min_op && op > self.notes.reported_flushed);
+        self.notes.reported_landed = self.notes.reported_landed.min(after);
+        self.notes.reported_flushed = self.notes.reported_flushed.min(after);
     }
 
     /// Whether the log has something to report.

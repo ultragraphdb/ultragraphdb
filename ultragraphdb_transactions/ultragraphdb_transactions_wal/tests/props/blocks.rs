@@ -101,7 +101,7 @@ fn extent(tc: &TestCase) -> (raw::EntryFields, Vec<(u32, u32)>, raw::EntryBounds
         // A log that holds no entry: both ends at the op before its
         // beginning, and no place.
         f[5] = u128::from(begin_op - 1);
-        f[6] = sum();
+        f[6] = f[3];
         f[9] = f[5];
         f[10] = f[6];
         mark(tc, &mut f);
@@ -146,7 +146,7 @@ fn extent(tc: &TestCase) -> (raw::EntryFields, Vec<(u32, u32)>, raw::EntryBounds
     let t_op = t_op.max(begin_op);
     f[4] = u128::from(begin_off);
     f[5] = u128::from(f_op);
-    f[6] = sum();
+    f[6] = if f_op == begin_op - 1 { f[3] } else { sum() };
     f[7] = u128::from(f_pos);
     f[8] = u128::from(f_off);
     f[9] = u128::from(t_op);
@@ -367,7 +367,11 @@ fn a_pool_header_holds_zeros_where_no_field_is(tc: TestCase) {
     };
     let mut header = vec![0u8; block as usize];
     raw::pool_put(&mut header, &ours, 7);
-    let at = between(&tc, 64, block - 9) as usize;
+    let at = if tc.draw(gs::booleans()) {
+        between(&tc, 36, 39) as usize
+    } else {
+        between(&tc, 64, block - 9) as usize
+    };
     header[at] = u8::try_from(between(&tc, 1, 255)).unwrap_or(1);
     raw::reseal(&mut header);
     assert_eq!(raw::pool_check(&header, &ours, 7), Some(false), "byte {at}");

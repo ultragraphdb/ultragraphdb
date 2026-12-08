@@ -15,11 +15,11 @@ use crate::table::{block_barrier, Head};
 use crate::{Format, Logs};
 use longshore_common::io::Io;
 
-/// A number no set writes, of a barrier or of a record: one is taken every
-/// time, from 1, and `u64::MAX` of them are not reached (the design's
-/// bounds). A block that bears it was not written by a set, whatever its
-/// checksum says.
-const NUMBER_NONE: u64 = u64::MAX;
+/// A ceiling no set reaches by counting barriers or records (one is taken
+/// at a time from 1). A block bearing a number at or above it was not
+/// written by a set, and rejecting it here ensures the set's next barrier
+/// or record number can never cross the ceiling into an unreadable value.
+pub(crate) const NUMBER_LIMIT: u64 = 1 << 63;
 
 impl<F: Format> Logs<F> {
     /// The bounds an entry of class `class` keeps.
@@ -29,6 +29,13 @@ impl<F: Format> Logs<F> {
             quota: g.shares().get(class as usize).map_or(0, |s| s.quota),
             chunks: g.chunks,
             chunk_blocks: g.chunk_blocks,
+            entries: u64::from(
+                self.config
+                    .sizes
+                    .classes()
+                    .get(class as usize)
+                    .map_or(0, |c| c.entries),
+            ),
         }
     }
 
@@ -55,19 +62,29 @@ impl<F: Format> Logs<F> {
         let bounds = self.bounds(class);
         let bytes = &io.buf(self.scan[n].buf())[..g.block as usize];
         let number = if whole {
-            block_barrier(bytes, &head).filter(|&number| number != NUMBER_NONE)
+            block_barrier(bytes, &head).filter(|&number| number < NUMBER_LIMIT)
         } else {
             None
+        };
+        let Some(number) = number else {
+            return false;
         };
         let entries_hold = (first..first + count).all(|slot| {
             g.seat(slot).is_some_and(|seat| {
                 let entry = &bytes[seat.at as usize..(seat.at + seat.len) as usize];
-                entry_of(entry, &bounds).is_some()
+                entry_of(entry, &bounds).is_some_and(|e| {
+                    !e.live
+                        || (e.born >= 1
+                            && e.born <= number
+                            && crate::format::fits::<F>(e.begin_parent)
+                            && crate::format::fits::<F>(e.flushed.sum)
+                            && crate::format::fits::<F>(e.target.sum))
+                })
             })
         });
-        let Some(number) = number.filter(|_| entries_hold) else {
+        if !entries_hold {
             return false;
-        };
+        }
         let b = &mut self.blocks[index as usize];
         // A deliberate bug the explorations must find: the copy of a table
         // block chosen by the lower number.
@@ -109,7 +126,7 @@ impl<F: Format> Logs<F> {
         let bytes = &io.buf(self.scan[n].buf())[..g.block as usize];
         let read = whole.then(|| record_of(bytes, slot, copy)).flatten();
         // Its own number, and its `born`, which is a barrier's.
-        let Some(record) = read.filter(|r| r.seq != NUMBER_NONE && r.born != NUMBER_NONE) else {
+        let Some(record) = read.filter(|r| r.seq < NUMBER_LIMIT && r.born < NUMBER_LIMIT) else {
             return false;
         };
         // Barrier numbers go on above every `born` found.

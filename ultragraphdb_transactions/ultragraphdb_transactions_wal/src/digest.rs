@@ -20,6 +20,7 @@ impl<F: Format> Digest for Logs<F> {
         let Logs {
             // Fixed when the set is built, but for the sizes read here.
             config,
+            limits: _,
             files,
             state,
             pool,
@@ -50,6 +51,8 @@ impl<F: Format> Digest for Logs<F> {
             areas,
             poisoned,
             closing_sent,
+            fail_error,
+            fail_closing,
             // Set only within a call of `poll`.
             polling: _,
             ready_pending,
@@ -75,6 +78,8 @@ impl<F: Format> Digest for Logs<F> {
         d.add(&(
             poisoned,
             closing_sent,
+            fail_error,
+            fail_closing,
             ready_pending,
             opening,
             jobs,
@@ -99,6 +104,7 @@ fn digest_log(l: &LogState, opening: bool, d: &mut Digester) {
         begin,
         // By its live chunks, below.
         chain: _,
+        ring_head: _,
         first_pos,
         links,
         owned,

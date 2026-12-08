@@ -21,7 +21,8 @@ impl LogState {
     }
 
     fn ring(&self, pos: u32) -> usize {
-        pos as usize % self.chain.len().max(1)
+        let len = self.chain.len().max(1);
+        (self.ring_head + pos.wrapping_sub(self.first_pos) as usize) % len
     }
 
     /// The chunk at position `pos` of the chain.
