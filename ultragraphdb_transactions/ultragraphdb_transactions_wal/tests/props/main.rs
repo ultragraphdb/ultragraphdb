@@ -3,7 +3,8 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! Properties of the set's parts, over generated inputs.
+//! Properties of the set's parts, and of the whole set on the simulated
+//! disk (`set`), over generated inputs.
 
 #[cfg(test)]
 mod blocks;
@@ -21,6 +22,9 @@ mod plan;
     reason = "the units' rig, of which the walk's property uses a part"
 )]
 mod rig;
+
+#[cfg(test)]
+mod set;
 
 #[cfg(test)]
 mod walk;

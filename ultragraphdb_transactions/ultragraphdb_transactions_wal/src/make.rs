@@ -79,11 +79,22 @@ impl<F: Format> Logs<F> {
         file: Option<File>,
         result: Result<u64, FileError>,
     ) {
+        let was_zero = self.work.make == Make::Zero;
         let got = match result {
             Ok(got) => got,
-            Err(e) => return self.fail(io, WalError::File(e)),
+            Err(e) => {
+                if was_zero {
+                    self.work.flying = self.work.flying.saturating_sub(1);
+                    self.writes_flying = self.writes_flying.saturating_sub(1);
+                }
+                return self.fail(io, WalError::File(e));
+            }
         };
         if !self.made_whole(got) {
+            if was_zero {
+                self.work.flying = self.work.flying.saturating_sub(1);
+                self.writes_flying = self.writes_flying.saturating_sub(1);
+            }
             return self.fail(io, WalError::Short);
         }
         self.work.sent = false;
@@ -127,7 +138,6 @@ impl<F: Format> Logs<F> {
             }
             Make::DirSync => Make::DirClose,
             Make::DirClose => {
-                self.dir = None;
                 for b in &mut *self.blocks {
                     b.valid = [true, true];
                 }
@@ -197,6 +207,9 @@ impl<F: Format> Logs<F> {
         };
         match sent {
             Ok(ticket) => {
+                if self.work.make == Make::DirClose {
+                    self.dir = None;
+                }
                 self.tag(ticket, Tag::Pool);
                 self.work.sent = true;
             }
@@ -312,14 +325,50 @@ impl<F: Format> Logs<F> {
         self.files.open(io, dir, flags)
     }
 
-    /// Creating failed: close what was opened, and report.
+    /// Creating or opening failed: stop submitting new work, wait for
+    /// in-flight ops to finish, close what was opened, and report.
     pub(crate) fn fail<IO: Io>(&mut self, io: &mut IO, error: WalError) {
-        for file in [self.pool.take(), self.dir.take()].into_iter().flatten() {
-            // A close is never refused for want of room, and its outcome
-            // changes nothing: the slot is freed either way.
-            let closing = self.files.close(io, file).is_ok();
-            debug_assert!(closing, "a file of the set's was not open");
+        if self.state == SetState::Failing {
+            return;
         }
+        self.state = SetState::Failing;
+        self.fail_error = Some(error);
+        self.opening.error = None;
+        self.poisoned = false;
+        self.fail_step(io);
+    }
+
+    /// Drain in-flight operations and close open files after a failure.
+    pub(crate) fn fail_step<IO: Io>(&mut self, io: &mut IO) {
+        if self.busy > 0 || self.work.flying > 0 {
+            return;
+        }
+        if let Some(file) = self.pool {
+            match self.files.close(io, file) {
+                Ok(ticket) => {
+                    self.pool = None;
+                    self.tag(ticket, Tag::Pool);
+                    self.fail_closing += 1;
+                }
+                Err(FileError::Full) => return,
+                Err(_) => self.pool = None,
+            }
+        }
+        if let Some(file) = self.dir {
+            match self.files.close(io, file) {
+                Ok(ticket) => {
+                    self.dir = None;
+                    self.tag(ticket, Tag::Pool);
+                    self.fail_closing += 1;
+                }
+                Err(FileError::Full) => return,
+                Err(_) => self.dir = None,
+            }
+        }
+        if self.pool.is_some() || self.dir.is_some() || self.fail_closing > 0 {
+            return;
+        }
+        let error = self.fail_error.take().unwrap_or(WalError::Short);
         // What the set had reported and its user not yet taken stays.
         let mut kept = core::mem::take(&mut self.set_events);
         self.forget();
