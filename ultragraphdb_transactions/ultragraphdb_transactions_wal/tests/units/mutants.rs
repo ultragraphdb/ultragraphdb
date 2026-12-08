@@ -7,6 +7,7 @@
 //! live (`scripts/test-mutants.sh --crate longshore_wal`): each names the
 //! code it holds, and what a change to it would have let through.
 
+mod busy;
 mod copies;
 mod failures;
 mod opening;
