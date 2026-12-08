@@ -13,7 +13,7 @@
 //! leaves the caller's header as it was, and an opening finds what the
 //! model has.
 
-use super::model::{State, Tracked};
+use super::model::{State, Told, Tracked};
 use super::rig::{release, Rig, Shape, BLOCK};
 use super::{cases, flag, ignore, int, pick};
 use hegel::generators as gs;
@@ -51,6 +51,7 @@ fn step(tc: &TestCase, st: &mut State) {
         4 => {
             let events = st.rig.settle();
             st.check_events(&events);
+            st.check_all_told();
         }
         5 => read(st, slot(tc), int(tc, 0, 8), flag(tc)),
         // Keeping nothing, the edge, a third of the time.
@@ -71,7 +72,7 @@ fn step(tc: &TestCase, st: &mut State) {
     }
 }
 
-fn add(st: &mut State, second: bool, id_delta: u64) {
+pub(super) fn add(st: &mut State, second: bool, id_delta: u64) {
     st.next_id += id_delta;
     let class = u32::from(second);
     if let Ok(handle) = st
@@ -86,13 +87,14 @@ fn add(st: &mut State, second: bool, id_delta: u64) {
             durable_record: Some(Vec::new()),
             possible_records: Vec::new(),
             fresh: true,
+            told: Told::default(),
         });
     }
 }
 
 /// An entry of `size` bytes (clamped to what its class takes) in up to
 /// `spans` extents, every other one at an offset of a block.
-fn append_extents(st: &mut State, s: usize, size: u32, spans: u32, tag: u8) {
+pub(super) fn append_extents(st: &mut State, s: usize, size: u32, spans: u32, tag: u8) {
     let Some(handle) = st.handle(s) else {
         return;
     };
@@ -166,6 +168,7 @@ fn submit(
             if let Some(t) = st.logs[s].as_mut() {
                 let body = full[Plain::HEADER..sz as usize].to_vec();
                 let _: Option<(u32, Vec<u8>)> = t.entries.insert(op, (sz, body));
+                t.told.appended = op;
             }
         }
         Err(refused) => {
@@ -205,6 +208,7 @@ fn append_page(st: &mut State, s: usize, size: u32, tag: u8) {
     if let Ok(op) = appended {
         if let Some(t) = st.logs[s].as_mut() {
             let _: Option<(u32, Vec<u8>)> = t.entries.insert(op, (sz, body));
+            t.told.appended = op;
         }
         let events = st.rig.settle();
         st.check_events(&events);
@@ -258,7 +262,7 @@ fn read(st: &mut State, s: usize, off: u64, leave: bool) {
 }
 
 /// Keep `keep` entries from the beginning (none if 0).
-fn truncate(st: &mut State, s: usize, keep: u64) {
+pub(super) fn truncate(st: &mut State, s: usize, keep: u64) {
     let Some(log) = st.handle(s) else {
         return;
     };
@@ -278,12 +282,13 @@ fn truncate(st: &mut State, s: usize, keep: u64) {
     {
         if let Some(t) = st.logs[s].as_mut() {
             t.entries.retain(|&k, _| k <= after);
+            t.told.cut(after);
         }
     }
 }
 
 /// Drop `n` entries from the beginning, at most to what is flushed.
-fn trim(st: &mut State, s: usize, n: u64) {
+pub(super) fn trim(st: &mut State, s: usize, n: u64) {
     let Some(log) = st.handle(s) else {
         return;
     };
@@ -307,7 +312,7 @@ fn trim(st: &mut State, s: usize, n: u64) {
 }
 
 /// Empty the log to begin after `after` (at least its last op).
-fn reset(st: &mut State, s: usize, after: u64) {
+pub(super) fn reset(st: &mut State, s: usize, after: u64) {
     let Some(log) = st.handle(s) else {
         return;
     };
@@ -323,6 +328,7 @@ fn reset(st: &mut State, s: usize, after: u64) {
     {
         if let Some(t) = st.logs[s].as_mut() {
             t.entries.clear();
+            t.told.reset = Some((after, t.told.appended));
         }
     }
 }
@@ -350,29 +356,7 @@ fn set_record(st: &mut State, s: usize, len: usize, fill: u8) {
 /// durable one time in three.
 #[hegel::test(cases(120), derandomize = true, database = None::<String>)]
 fn stateful_multiclass_lifecycle_keeps_contract(tc: TestCase) {
-    let c0 = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK))
-        .with_chunks(3)
-        .with_entries(12);
-    let c1 = LogClass::new(2, 3 * BLOCK, 6 * u64::from(BLOCK))
-        .with_chunks(2)
-        .with_entries(8);
-    let mut rig = Rig::with_shape(&Shape {
-        seed: int(&tc, 1, 10_000),
-        classes: &[c0, c1],
-        chunk_blocks: 6,
-        chunks: 10,
-        sector: 512,
-        writes: 6,
-        reads: 3,
-        durable_writes: tc.draw(gs::weighted_booleans(0.3)),
-    });
-    assert!(rig.create("/pool").contains(&Event::Ready));
-    let mut st = State {
-        rig,
-        logs: [None, None, None, None],
-        next_id: 1000,
-        reads: Vec::new(),
-    };
+    let mut st = state(&tc);
     if tc.draw(gs::weighted_booleans(0.75)) {
         add(&mut st, false, 1);
     }
@@ -383,5 +367,33 @@ fn stateful_multiclass_lifecycle_keeps_contract(tc: TestCase) {
     st.check_events(&events);
     for (_, _, ext) in st.reads.drain(..) {
         release(&mut st.rig.x, ext);
+    }
+}
+
+/// A pool of two classes, its writes durable one time in three, made
+/// and with no log yet.
+pub(super) fn state(tc: &TestCase) -> State {
+    let c0 = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK))
+        .with_chunks(3)
+        .with_entries(12);
+    let c1 = LogClass::new(2, 3 * BLOCK, 6 * u64::from(BLOCK))
+        .with_chunks(2)
+        .with_entries(8);
+    let mut rig = Rig::with_shape(&Shape {
+        seed: int(tc, 1, 10_000),
+        classes: &[c0, c1],
+        chunk_blocks: 6,
+        chunks: 10,
+        sector: 512,
+        writes: 6,
+        reads: 3,
+        durable_writes: tc.draw(gs::weighted_booleans(0.3)),
+    });
+    assert!(rig.create("/pool").contains(&Event::Ready));
+    State {
+        rig,
+        logs: [None, None, None, None],
+        next_id: 1000,
+        reads: Vec::new(),
     }
 }

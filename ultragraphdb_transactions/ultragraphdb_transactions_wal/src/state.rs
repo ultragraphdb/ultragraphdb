@@ -332,19 +332,22 @@ impl LogState {
     }
 
     /// What is not yet reported of ops above `after` is not reported:
-    /// the log no longer holds them.
-    pub(crate) fn cap_notes(&mut self, after: u64) {
-        let min_op = self.begin_op;
+    /// the log no longer holds them. `begin` is the log's first op before
+    /// the change: a note is kept down to it, so that what entries earned
+    /// before a trim, a reset or a removal emptied the log is still
+    /// reported (C12, W7), while an op below it, which the log never held,
+    /// or one already reported, is not.
+    pub(crate) fn cap_notes(&mut self, after: u64, begin: u64) {
         self.notes.landed = self
             .notes
             .landed
             .map(|op| op.min(after))
-            .filter(|&op| op >= min_op && op > self.notes.reported_landed);
+            .filter(|&op| op >= begin && op > self.notes.reported_landed);
         self.notes.flushed = self
             .notes
             .flushed
             .map(|op| op.min(after))
-            .filter(|&op| op >= min_op && op > self.notes.reported_flushed);
+            .filter(|&op| op >= begin && op > self.notes.reported_flushed);
         self.notes.reported_landed = self.notes.reported_landed.min(after);
         self.notes.reported_flushed = self.notes.reported_flushed.min(after);
     }

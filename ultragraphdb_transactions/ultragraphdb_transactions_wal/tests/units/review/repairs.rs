@@ -273,6 +273,13 @@ fn tc_the_repairing_mark_found_at_opening() {
         .map(|s| (s.describe().0, s.describe().2.map(|o| o / u64::from(BLOCK))))
         .collect();
     eprintln!("TC ops before the loss: {kinds:?} events {:?}", rig.events);
+    // The mark's barrier, a write of the table's block (copy 0, block 1)
+    // and its sync, and only then op 2's entry written in place (block 5).
+    let at = |kind: Kind, block: Option<u64>| kinds.iter().position(|&k| k == (kind, block));
+    let mark = at(Kind::Write, Some(1)).expect("the mark's table write");
+    let synced = at(Kind::Sync, None).expect("the mark's sync");
+    let entry = at(Kind::WriteSpans, Some(5)).expect("op 2 written in place");
+    assert!(mark < synced && synced < entry, "{kinds:?}");
     rig.power_loss();
     let n = rig.io.submitted();
     let events = rig.open(Policy::Report);
@@ -284,6 +291,19 @@ fn tc_the_repairing_mark_found_at_opening() {
         .map(|s| (s.describe().0, s.describe().2.map(|o| o / u64::from(BLOCK))))
         .collect();
     eprintln!("TC reopened: {report:?}; writes {kinds:?}");
+    // The opening found the mark and wrote op 2's block again, then synced
+    // it and unmarked the log: whole to its target, not held.
+    let rewrite = kinds.iter().position(|&k| k == (Kind::Write, Some(5)));
+    let rewrite = rewrite.expect("op 2's block written again");
+    assert!(
+        kinds[rewrite..].iter().any(|&(k, _)| k == Kind::Sync),
+        "{kinds:?}"
+    );
+    assert_eq!(
+        (report.prefix(), report.flushed(), report.target()),
+        (3, 3, 3),
+        "{report:?}"
+    );
     assert!(!report.held());
     // trim is taken again: the mark is gone
     assert_eq!(rig.logs.trim(&mut rig.io, &mut rig.x, again, 1), Ok(()));

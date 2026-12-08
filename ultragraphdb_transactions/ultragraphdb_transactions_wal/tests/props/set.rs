@@ -27,6 +27,7 @@ mod formats;
 mod lifecycle;
 mod model;
 mod rig;
+mod told;
 
 use hegel::generators as gs;
 use hegel::{Settings, TestCase};

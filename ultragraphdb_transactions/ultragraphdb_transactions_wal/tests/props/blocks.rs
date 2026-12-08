@@ -84,7 +84,7 @@ fn a_table_block_reads_back_at_its_place_and_a_flipped_bit_is_seen(tc: TestCase)
 
 /// A log's extent that keeps its bounds: its fields, its chain and the
 /// bounds.
-fn extent(tc: &TestCase) -> (raw::EntryFields, Vec<(u32, u32)>, raw::EntryBounds) {
+pub(super) fn extent(tc: &TestCase) -> (raw::EntryFields, Vec<(u32, u32)>, raw::EntryBounds) {
     let chunk_blocks = between(tc, 2, 64);
     let chunks = between(tc, 1, 1000);
     let quota = between(tc, 1, 12);
