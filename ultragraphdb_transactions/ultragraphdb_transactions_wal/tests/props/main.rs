@@ -10,6 +10,9 @@
 mod blocks;
 
 #[cfg(test)]
+mod edges;
+
+#[cfg(test)]
 mod plain;
 
 #[cfg(test)]
