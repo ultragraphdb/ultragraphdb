@@ -247,11 +247,11 @@ impl<F: Format> Logs<F> {
     /// continues after `after`.
     fn empty_now(&mut self, slot: u32, after: u64, parent: u128) {
         let l = &self.logs[slot as usize];
-        let (from, to) = (l.first_pos, l.next_pos());
+        let (from, to, begin) = (l.first_pos, l.next_pos(), l.begin_op);
         self.drop_chunks(slot, from, to);
         let emptied = &mut self.logs[slot as usize];
         emptied.empty_after(after, parent);
-        emptied.cap_notes(after);
+        emptied.cap_notes(after, begin);
     }
 
     /// The log in `slot` ends after `after`: its end, its target and, if
@@ -281,7 +281,8 @@ impl<F: Format> Logs<F> {
             log.flushed = end;
         }
         // An op truncated away is not reported landed or flushed.
-        log.cap_notes(after);
+        let begin = log.begin_op;
+        log.cap_notes(after, begin);
     }
 
     /// The log in `slot` begins after `through`: every chunk before the

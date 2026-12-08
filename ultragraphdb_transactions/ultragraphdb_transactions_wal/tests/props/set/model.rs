@@ -27,6 +27,40 @@ pub struct Tracked {
     pub possible_records: Vec<Vec<u8>>,
     /// Added, and no record set since.
     pub fresh: bool,
+    /// What its events must reach: the last op appended (or the end a
+    /// change left), and the last `Landed` and `Flushed` told (C12).
+    pub told: Told,
+}
+
+/// A log's ops as its events must tell them.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Told {
+    pub appended: u64,
+    pub landed: u64,
+    pub flushed: u64,
+    /// The `after` of a reset asked for and not yet reported, and the
+    /// last op appended when it was asked for.
+    pub reset: Option<(u64, u64)>,
+}
+
+impl Told {
+    /// All of it at `op`: nothing owed, nothing to tell below it.
+    pub fn at(op: u64) -> Told {
+        Told {
+            appended: op,
+            landed: op,
+            flushed: op,
+            reset: None,
+        }
+    }
+
+    /// The log ends after `after`: an op above it is appended and told
+    /// again.
+    pub fn cut(&mut self, after: u64) {
+        self.appended = self.appended.min(after);
+        self.landed = self.landed.min(after);
+        self.flushed = self.flushed.min(after);
+    }
 }
 
 /// The set and its model.
@@ -55,8 +89,9 @@ impl State {
     pub fn check_events(&mut self, events: &[Event]) {
         for &e in events {
             match e {
-                Event::Landed { op, .. } | Event::Flushed { op, .. } => {
+                Event::Landed { log, op } | Event::Flushed { log, op } => {
                     assert_ne!(op, 0, "{e:?} of op 0");
+                    self.check_told(e, log, op);
                 }
                 Event::Added { log } => self.check_added(log),
                 Event::RecordSet { log } => {
@@ -76,16 +111,75 @@ impl State {
                 Event::Poisoned(_) | Event::Failed(_) => {
                     longshore_file::check::fail(format_args!("{e:?} on a clean disk"))
                 }
+                Event::Reset { log } => self.check_reset(log),
                 Event::Ready
                 | Event::Closed
                 | Event::Truncated { .. }
                 | Event::Trimmed { .. }
-                | Event::Reset { .. }
                 | Event::Dropped { .. }
                 | Event::Repaired { .. }
                 | Event::Opened { .. }
                 | Event::Unreadable { .. } => {}
             }
+        }
+    }
+
+    /// A `Landed` or `Flushed` goes forward, never past what was appended,
+    /// and never twice for an op (C12).
+    fn check_told(&mut self, e: Event, log: Log, op: u64) {
+        let Some(t) = self.tracked(log) else {
+            return;
+        };
+        let landed = matches!(e, Event::Landed { .. });
+        let told = if landed {
+            &mut t.told.landed
+        } else {
+            &mut t.told.flushed
+        };
+        assert!(op > *told, "{e:?} after {} was told", *told);
+        assert!(op <= t.told.appended, "{e:?} past op {}", t.told.appended);
+        *told = op;
+    }
+
+    /// A reset waited for the log's writes through its `after`, and told
+    /// each landed before it (C10); one it emptied before a sync is never
+    /// flushed, and an op through `after` it never held is never told, so
+    /// nothing is owed through `after`. An op appended after the reset was
+    /// asked for is the log's next, and owed both.
+    fn check_reset(&mut self, log: Log) {
+        let Some(t) = self.tracked(log) else {
+            return;
+        };
+        let Some((after, then)) = t.told.reset.take() else {
+            return;
+        };
+        let old = after.min(then);
+        assert!(
+            t.told.landed >= old,
+            "{log:?}: told landed of {old} before Reset"
+        );
+        let told = &mut t.told;
+        told.appended = told.appended.max(after);
+        told.landed = told.landed.max(after);
+        told.flushed = told.flushed.max(after);
+    }
+
+    /// With nothing in flight, every op appended has been told landed and
+    /// flushed: none was lost to a change (C12, W7).
+    pub fn check_all_told(&self) {
+        for t in self.logs.iter().flatten() {
+            let Told {
+                appended,
+                landed,
+                flushed,
+                ..
+            } = t.told;
+            assert_eq!(
+                (landed, flushed),
+                (appended, appended),
+                "{:?}: told landed and flushed, against the last op appended",
+                t.handle
+            );
         }
     }
 
@@ -125,6 +219,7 @@ impl State {
         if clean {
             let events = self.rig.settle();
             self.check_events(&events);
+            self.check_all_told();
             must(
                 self.rig.logs.close(&mut self.rig.io, &mut self.rig.x),
                 "close",
@@ -187,6 +282,11 @@ impl State {
                 let _: Option<(u32, Vec<u8>)> = entries.insert(op, (back.size, back.body));
             }
             let record = must(self.rig.logs.record(log), "the record").to_vec();
+            let end = entries
+                .keys()
+                .next_back()
+                .copied()
+                .unwrap_or(rep.first().saturating_sub(1));
             if let Some(old) = old.filter(|_| clean) {
                 held_to(&old, &entries, &record);
             }
@@ -197,6 +297,7 @@ impl State {
                 durable_record: Some(record),
                 possible_records: Vec::new(),
                 fresh: false,
+                told: Told::at(end),
             });
         }
         self.logs = next;

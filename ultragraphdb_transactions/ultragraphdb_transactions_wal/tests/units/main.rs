@@ -10,6 +10,7 @@ mod change;
 mod chunks;
 mod copies;
 mod create;
+mod earned;
 mod empty;
 mod events;
 mod flight;
