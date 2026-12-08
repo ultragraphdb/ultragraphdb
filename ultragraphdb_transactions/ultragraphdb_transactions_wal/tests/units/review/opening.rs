@@ -284,7 +284,10 @@ fn r11_nothing_beyond_the_target_is_read() {
         "R11 {report:?}; reads of chunks end at block {}",
         worst / u64::from(BLOCK)
     );
-    assert!(worst <= 14 * u64::from(BLOCK));
+    // Op 5, the target, is read to its end, and nothing after it: a read
+    // that matched no chunk would leave `worst` at 0.
+    assert_eq!(report.prefix(), 5, "{report:?}");
+    assert_eq!(worst, 14 * u64::from(BLOCK));
 }
 
 /// R13: set events beyond the queue.

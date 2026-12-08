@@ -3,14 +3,14 @@
 `longshore_wal` is a write-ahead log for programs that keep their own
 state: logs of entries in op order, in a format the program declares,
 written from the memory they lie in and checked on restart. Its first user
-is `longshore_vsr`, which keeps a journal a replica group in it. This page
+is `longshore_vsr`, which keeps a replica group's journal in it. This page
 describes the API, sizing, the format, the pool on disk, durability, what
 opening reports and what its user does with that, every refusal and
 every error with when it arises, and what the crate does not do. Its
 contract is `openspec/changes/archive/2026-12-07-add-wal/design.md`.
 
-The crate is not published and not part of the `longshore` facade until
-its explorations pass and it has been measured on a real drive.
+The crate is built, explored and measured on a real drive; it is not yet
+published and not yet part of the `longshore` facade.
 
 ## What it is
 
@@ -349,6 +349,7 @@ found, or cannot be trusted:
 | `missing()`: ops from the prefix to `flushed` | They were durable, and the disk lost them | Repairs them from a peer, or truncates |
 | `unjudged()`: ops from `flushed` to the target | Written before the table was; the barrier that would have made them durable did not complete, or completed and the disk lost them since. The two cannot be told apart | Repairs them if a peer has them, or truncates at the prefix |
 | `table() == Copies::One` | The copy that verified may be a version behind: the log may have reported more flushed than is shown, and can show entries since truncated or trimmed away | Serves nothing from the prefix its peers have not confirmed; truncates, resets or removes |
+| `table_held()` | The same reason, kept: this opening or an earlier one read the table block from one copy. It stays once the block is written again, when `table()` says `Copies::Two`, and repairing to the target does not end it | As for `table() == Copies::One` |
 | `conflict()` | The log names a chunk, or has an identity, that another log has: the drive lost a table block it reported written | Truncates, resets or removes |
 
 `record()` says from how many copies the log's record was read, and
@@ -541,9 +542,9 @@ A barrier that fails while a pool is being opened fails the opening:
 | Check | What it holds to | Run |
 |---|---|---|
 | Contract suite | A log that keeps what it is given across a close and an opening, the refusals, two sets on one backend; on the simulator, `kqueue`/`epoll` with real files, and `io_uring` | `cargo test -p longshore_wal --test wal_contract`; `wal_uring` in `scripts/test-linux.sh` |
-| Unit tests | Each row of the contract's tables on the simulator: the plan and each of its refusals, the default format's bytes and a format of the user's, appending, the barrier, changes, events and their order, what each call refuses, the backend short of room, opening, holds, repairs | `cargo test -p longshore_wal --test wal_units` |
+| Unit tests | The rows of the contract's tables on the simulator, all but those `crates/longshore_wal/tests/README.md` lists as reached by no test: the plan and each of its refusals, the default format's bytes and a format of the user's, appending, the barrier, changes, events and their order, what each call refuses, the backend short of room, opening, holds, repairs | `cargo test -p longshore_wal --test wal_units` |
 | Model test | Seeded operations on two logs against a model of the histories a crash may leave; nine campaigns (clean, power losses, failed syncs, flipped bits, silent faults, reported errors, process exits, crashes while opening, blocks torn within themselves); a failure replays with `WAL_MODEL=Campaign:seed` | `cargo test --release -p longshore_wal --test wal_model campaigns::` (`WAL_MODEL_SEEDS=n` for more seeds) |
-| Explorations | Every order of completions, every power loss and exit, and the faults each scenario names, within stated bounds, against the same model: fourteen scenarios of logs and one of creating a pool; twenty-one deliberate bugs, each of which one must find | `scripts/test-explore.sh` (`--mutants` for the bugs); also in the Linux container |
+| Explorations | Every order of completions, every power loss and exit, and the faults each scenario names, within stated bounds, against the same model: thirteen scenarios of logs and one of creating a pool; twenty-one deliberate bugs, each of which one must find | `scripts/test-explore.sh` (`--mutants` for the bugs); also in the Linux container |
 | Allocation guard | Nothing allocated after build | `cargo test -p longshore_wal --test wal_alloc` |
 | Property tests | The on-disk codecs, the plan, a body fed in pieces, and the walk over drawn histories with bits flipped | `cargo test -p longshore_wal --test wal_props` |
 | Fuzz targets | `wal_blocks`: the parsers of what opening reads. `wal_open`: the opening of a pool whose blocks the fuzzer edited, checksums made right | `scripts/fuzz.sh wal_blocks`, `scripts/fuzz.sh wal_open` |

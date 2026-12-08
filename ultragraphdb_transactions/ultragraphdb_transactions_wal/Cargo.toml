@@ -24,7 +24,7 @@ longshore_file.workspace = true
 longshore_statechart.workspace = true
 
 [dev-dependencies]
-longshore_wal = { path = ".", features = ["sim"] }
+longshore_wal = { path = ".", default-features = false, features = ["sim"] }
 longshore_common = { workspace = true, features = ["sim"] }
 # The spy the tests watch the backend through.
 longshore_file = { workspace = true, features = ["sim"] }

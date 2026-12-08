@@ -118,6 +118,16 @@ impl Report {
         self.table
     }
 
+    /// Whether the log is held, among its reasons, for its table block:
+    /// read from one copy at this opening or an earlier one whose hold
+    /// its user has not ended. It stays once the block is written again
+    /// and reads from two copies, so [`Report::table`] may say `Two` of
+    /// a log this holds. A repair to the target does not end it: a
+    /// truncation, a reset or a removal does.
+    pub const fn table_held(&self) -> bool {
+        self.hold & HOLD_TABLE != 0
+    }
+
     /// From how many copies the log's record was read. With one, the
     /// record may be older than the last its user was told is durable.
     pub const fn record(&self) -> Copies {

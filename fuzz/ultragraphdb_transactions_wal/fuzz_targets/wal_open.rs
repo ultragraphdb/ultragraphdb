@@ -11,15 +11,17 @@
 //! says is the fuzzer's and is believed as far as its checksum goes.
 //! Opening must then end, in `Ready` or `Failed`, without a panic and
 //! without reading outside the pool; every entry of a prefix it reports
-//! must read back and verify; and a held log must open when its user
-//! truncates it at its prefix, and take an entry.
+//! must read back and verify; a log must be held exactly for the reasons
+//! its report gives, under the policy the input draws (`Policy::Alone`
+//! opening a log held for an unjudged tail alone); and a held log must
+//! open when its user truncates it at its prefix, and take an entry.
 
 use libfuzzer_sys::fuzz_target;
 use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::{Completions, Io, Limits, OpenFlags};
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
 use longshore_file::{Event as FileEvent, FileConfig, FileSizes, Files};
-use longshore_wal::{raw, Event, Format, Log, LogClass, Logs, Plain, PlainBody, Policy};
+use longshore_wal::{raw, Event, Format, Log, LogClass, Logs, Plain, PlainBody, Policy, Report};
 use longshore_wal::{WalConfig, WalSizes};
 
 const BLOCK: u32 = 4096;
@@ -194,6 +196,15 @@ impl Rig {
     }
 }
 
+/// A log is held exactly for the reasons its report names (C7, C13): ops
+/// missing, a conflict, its table block, or, under `Policy::Report`
+/// alone, an unjudged tail, which `Policy::Alone` truncates and opens.
+fn held_for_its_reasons(policy: Policy, report: &Report) {
+    let kept = report.missing().is_some() || report.conflict() || report.table_held();
+    let tail = report.unjudged().is_some() && policy == Policy::Report;
+    assert_eq!(report.held(), kept || tail, "{policy:?}: {report:?}");
+}
+
 fuzz_target!(|data: &[u8]| {
     let Some((&[entries, shape], edits)) = data.split_first_chunk::<2>() else {
         return;
@@ -230,8 +241,15 @@ fuzz_target!(|data: &[u8]| {
         let edit: &[u8; 5] = edit[2..].try_into().expect("five bytes");
         rig.edit(block, edit);
     }
+    // The policy from the first byte's high bit, which `entries % 12`
+    // leaves free to take any count with either.
+    let policy = if entries & 0x80 != 0 {
+        Policy::Alone
+    } else {
+        Policy::Report
+    };
     rig.logs
-        .open(&mut rig.io, &mut rig.x, "/pool", Policy::Report)
+        .open(&mut rig.io, &mut rig.x, "/pool", policy)
         .expect("open");
     let (events, _) = rig.settle();
     let ended = events.last();
@@ -244,6 +262,7 @@ fuzz_target!(|data: &[u8]| {
             continue;
         };
         assert!(report.prefix() + 1 >= report.first());
+        held_for_its_reasons(policy, &report);
         for op in report.first()..=report.prefix() {
             rig.read_checked(log, op);
         }
