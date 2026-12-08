@@ -64,6 +64,8 @@ mod model;
 #[cfg(test)]
 mod ops;
 #[cfg(test)]
+mod repairs;
+#[cfg(test)]
 mod run;
 #[cfg(test)]
 mod state_digest;

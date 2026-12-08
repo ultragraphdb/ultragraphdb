@@ -4,9 +4,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The coverage run of a log's life (`longshore_statechart`, contract
-//! S4): the campaigns as its models, one after another, each one's
-//! counts of the machine's rows written as its drawing, and every row
-//! that has a counter taken by at least one of them.
+//! S4): every campaign as its model, one after another, and a held log
+//! repaired whole (`repairs.rs`), which no campaign does; each one's
+//! counts of the machine's rows written as its drawing, every row that
+//! has a counter taken by at least one of them, and no signal left
+//! unhandled but those listed.
 //!
 //! The machine's counters are one table for a process, and this binary's
 //! tests run side by side in one. So the run is a test that is not run
@@ -14,6 +16,7 @@
 //! one test alone.
 
 use super::campaigns::campaign;
+use super::repairs::repairs;
 use super::world::Campaign;
 use longshore_statechart::{Coverage, Tran, COVER_ON};
 use longshore_wal::machine::{COVER, GRAPH};
@@ -54,38 +57,56 @@ fn the_coverage_run() {
     const { assert!(COVER_ON, "the run counts") };
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("model");
     let mut run = Coverage::new("log", &GRAPH, &COVER, dir);
-    // What each campaign must take of a log's life: a log added and
-    // removed by every one; a log found again and one held, by those
-    // that crash or flip a bit.
+    // What each campaign must take of a log's life: a log added, cut and
+    // removed, and one found again by an opening, by every one; a log
+    // held, by those whose faults hold one.
     let lives = [
         GRAPH.find("free", "ADD", &[]),
         GRAPH.find("adding", "ADDED", &[]),
         GRAPH.find("kept", "CUT", &[]),
         GRAPH.find("kept", "REMOVED", &[]),
+        GRAPH.find("free", "FOUND", &[]),
     ];
-    let found = GRAPH.find("free", "FOUND", &[]);
     let held = GRAPH.find("open", "HELD", &[]);
-    let models: [(&str, Campaign, &[Tran]); 4] = [
-        ("clean", Campaign::Clean, &[found]),
-        ("power", Campaign::Power, &[found, held]),
-        ("syncs", Campaign::Syncs, &[found]),
-        ("bits", Campaign::Bits, &[found, held]),
+    let models: [(&str, Campaign, &[Tran]); 9] = [
+        ("clean", Campaign::Clean, &[]),
+        ("power", Campaign::Power, &[held]),
+        ("syncs", Campaign::Syncs, &[]),
+        ("bits", Campaign::Bits, &[held]),
+        ("silent", Campaign::Silent, &[held]),
+        ("errors", Campaign::Errors, &[]),
+        ("exits", Campaign::Exits, &[]),
+        ("opening", Campaign::Opening, &[held]),
+        ("sectors", Campaign::Sectors, &[held]),
     ];
     for (name, which, more) in models {
         let named: Vec<Tran> = lives.iter().chain(more).copied().collect();
         assert!(run.model(name, &named, || campaign(which)).is_some());
     }
+    // A held log repaired whole: no campaign repairs.
+    let repaired = [
+        GRAPH.find("free", "FOUND", &[]),
+        held,
+        GRAPH.find("held", "REPAIRED", &[]),
+    ];
+    assert!(run.model("repairs", &repaired, repairs).is_some());
     let all = run.finish().unwrap();
-    // The rows no campaign takes, each known and explored instead.
     let never: Vec<String> = all
         .never(&GRAPH)
         .into_iter()
         .map(|tran| GRAPH.label(tran).to_string())
         .collect();
-    assert_eq!(never, NEVER, "the rows the campaigns never take");
+    assert_eq!(never, NEVER, "the rows no model takes");
+    let unhandled: Vec<(&str, &str)> = all.unhandled.iter().map(|u| (u.leaf, u.signal)).collect();
+    assert_eq!(unhandled, UNHANDLED, "the signals no state took");
 }
 
-/// The rows of a log's life that no campaign takes: none repairs a held
-/// log whole. The exploration of holds must (its case `repaired`), and
-/// the units do (`repair.rs`).
-const NEVER: [&str; 1] = ["held.REPAIRED"];
+/// The rows of a log's life that no model takes: none.
+const NEVER: [&str; 0] = [];
+
+/// The signals sent to a log's life that no state took, by the leaf they
+/// arrived in: none. Each signal is sent where the set has done what it
+/// names, so one not taken is a state the set did not expect. A repair of
+/// an open log would send `REPAIRED` to `open`, which does not take it;
+/// no model repairs an open log.
+const UNHANDLED: [(&str, &str); 0] = [];
