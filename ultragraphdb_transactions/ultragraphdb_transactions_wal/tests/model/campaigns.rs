@@ -199,8 +199,9 @@ pub enum Ended {
 }
 
 /// The campaign `campaign` over its seeds, or the one seed `WAL_MODEL`
-/// names for it. A campaign of more than 100 seeds fails if fewer than
-/// half its runs ended judged; `WAL_MODEL_TRACE` prints the counts.
+/// names for it. A campaign of any number of seeds fails if more than
+/// [`SPARE`] of its runs beyond those that ended judged did not;
+/// `WAL_MODEL_TRACE` prints the counts.
 pub fn campaign(campaign: Campaign) {
     let name = format!("{campaign:?}");
     let replay = std::env::var("WAL_MODEL").ok();
@@ -238,11 +239,39 @@ pub fn campaign(campaign: Campaign) {
             steps.len()
         );
     }
+    let unjudged = steps.len() as u64;
     assert!(
-        seeds <= 100 || 2 * judged >= seeds,
-        "{name}: {judged} of {seeds} runs ended judged, {} unjudged; fewer than half",
-        steps.len()
+        enough_judged(judged, unjudged),
+        "{name}: {judged} of {seeds} runs ended judged, {unjudged} unjudged; more than {SPARE} beyond the judged"
     );
+}
+
+/// Unjudged runs a campaign may have beyond its judged ones: a few, for
+/// the first seeds, where `Silent` and `Errors` may end unjudged one
+/// after another (seeds 1 and 2 of `Errors` do).
+const SPARE: u64 = 4;
+
+/// Whether enough of a campaign's runs ended judged: no more unjudged
+/// than judged, but for [`SPARE`]. At the default 40 seeds that is at
+/// least 18 judged; `Silent` has 25, `Errors` 30, every other campaign
+/// all 40; at 400, 264 and 300.
+fn enough_judged(judged: u64, unjudged: u64) -> bool {
+    unjudged <= judged + SPARE
+}
+
+#[test]
+fn the_judged_runs_are_counted_at_every_number_of_seeds() {
+    // The default 40: none judged, or too few, fails.
+    assert!(!enough_judged(0, 40));
+    assert!(!enough_judged(17, 23));
+    assert!(enough_judged(18, 22));
+    // A few seeds, every one unjudged: a start, no failure.
+    assert!(enough_judged(0, 1));
+    assert!(enough_judged(0, SPARE));
+    assert!(!enough_judged(0, SPARE + 1));
+    // Many seeds: as good as half.
+    assert!(!enough_judged(195, 205));
+    assert!(enough_judged(200, 200));
 }
 
 #[test]

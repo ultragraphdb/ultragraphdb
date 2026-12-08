@@ -221,9 +221,10 @@ impl<F: Format> Rig<F> {
             .count()
     }
 
-    /// How many operations the set has submitted.
+    /// How many operations the set has submitted: all of them, not only
+    /// those the spy's record still holds.
     pub fn submitted(&self) -> u64 {
-        self.io.since(0).count() as u64
+        self.io.submitted()
     }
 
     /// Lose power: what no sync covered is kept, lost or torn as the
