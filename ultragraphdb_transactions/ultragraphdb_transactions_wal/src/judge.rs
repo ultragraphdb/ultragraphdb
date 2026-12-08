@@ -112,6 +112,7 @@ impl<F: Format> Logs<F> {
             pos: 0,
             off: e.begin_off,
         };
+        l.ring_head = 0;
         l.first_pos = 0;
         l.links = e.links;
         l.owned = 0;
@@ -119,6 +120,8 @@ impl<F: Format> Logs<F> {
         l.landed = e.target;
         l.last = l.end_of(e.begin_op - 1);
         l.shown = e.flushed.op;
+        l.notes.reported_landed = e.target.op;
+        l.notes.reported_flushed = e.flushed.op;
         l.hold = e.hold & (HOLD_SHORT | HOLD_TABLE | HOLD_CHUNK);
         l.hold_prefix = e.hold_prefix;
         if table != [true, true] {

@@ -30,6 +30,8 @@ pub(crate) enum SetState {
     Poisoned,
     /// Closing.
     Closing,
+    /// Creating or opening failed: draining in-flight ops and closing files.
+    Failing,
 }
 
 /// What a record of the file set is doing for the set of logs.
@@ -108,6 +110,7 @@ impl Usage {
 /// [`Logs::poll`], and take events until [`Logs::next_event`] is `None`.
 pub struct Logs<F: Format> {
     pub(crate) config: WalConfig,
+    pub(crate) limits: Limits,
     pub(crate) files: Files,
     pub(crate) state: SetState,
     pub(crate) pool: Option<File>,
@@ -151,6 +154,10 @@ pub struct Logs<F: Format> {
     pub(crate) poisoned: bool,
     /// Whether the pool's close was submitted.
     pub(crate) closing_sent: bool,
+    /// Failure awaiting drain of in-flight ops and closes before `Failed`.
+    pub(crate) fail_error: Option<crate::WalError>,
+    /// File close operations in flight while failing.
+    pub(crate) fail_closing: u32,
     /// Whether the set is being polled: a barrier starts only then.
     pub(crate) polling: bool,
     /// `Ready` is reported when every log has been.
@@ -218,6 +225,7 @@ impl<F: Format> Logs<F> {
         let area = crate::geometry::record_area(block) as usize;
         Ok(Logs {
             config,
+            limits: *limits,
             files,
             state: SetState::Empty,
             pool: None,
@@ -244,6 +252,8 @@ impl<F: Format> Logs<F> {
             areas: vec![0; area * g.logs as usize].into_boxed_slice(),
             poisoned: false,
             closing_sent: false,
+            fail_error: None,
+            fail_closing: 0,
             polling: false,
             ready_pending: false,
             opening: Opening::IDLE,
@@ -282,9 +292,11 @@ impl<F: Format> Logs<F> {
         match self.state {
             SetState::Ready => self.pool.ok_or(Refused::NotOpen),
             SetState::Poisoned => Err(Refused::Poisoned),
-            SetState::Empty | SetState::Making | SetState::Opening | SetState::Closing => {
-                Err(Refused::NotOpen)
-            }
+            SetState::Empty
+            | SetState::Making
+            | SetState::Opening
+            | SetState::Closing
+            | SetState::Failing => Err(Refused::NotOpen),
         }
     }
 

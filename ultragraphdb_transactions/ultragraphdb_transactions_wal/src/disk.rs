@@ -127,7 +127,8 @@ pub(crate) fn check_pool(block: &[u8], config: &WalConfig, tag: u64) -> PoolChec
         && u32_at(block, 24) == g.chunk_blocks
         && u32_at(block, 28) == g.chunks
         && count == config.sizes.class_count
-        && count as usize <= CLASSES_MOST;
+        && count as usize <= CLASSES_MOST
+        && u32_at(block, 36) == 0;
     if !same {
         return PoolCheck::Mismatch;
     }

@@ -179,9 +179,11 @@ impl<F: Format> Logs<F> {
             return Some(Event::Opened { log, report });
         }
         if let Some(op) = l.notes.landed.take() {
+            l.notes.reported_landed = l.notes.reported_landed.max(op);
             return Some(Event::Landed { log, op });
         }
         if let Some(op) = l.notes.flushed.take() {
+            l.notes.reported_flushed = l.notes.reported_flushed.max(op);
             return Some(Event::Flushed { log, op });
         }
         if core::mem::take(&mut l.notes.record_set) {

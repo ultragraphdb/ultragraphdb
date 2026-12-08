@@ -94,14 +94,15 @@ fn a_table_block_numbered_with_the_highest_number_does_not_verify() {
     assert_eq!(whole.table(), Copies::Two);
 }
 
-// A number one below the highest is one a set could have reached by
-// counting, if not in any lifetime: the set goes on from it, and its
-// barriers do not overflow.
+// A number just below the ceiling (`1 << 63`) is accepted, goes on without
+// overflowing, and what it flushes survives reopening (numbers at or above the
+// ceiling are rejected as corrupt so a barrier never writes an unreadable
+// number).
 #[test]
 fn barriers_go_on_from_a_number_next_to_the_highest() {
     let (mut rig, log) = probe::closed(3);
     let (number, block) = last_written(&mut rig, TABLE_AT, 8);
-    renumber(&mut rig, block, 8, number, u64::MAX - 1);
+    renumber(&mut rig, block, 8, number, (1u64 << 63) - 3);
     let events = rig.open(Policy::Report);
     let (again, report) = opened(&events, log.slot());
     assert_eq!((report.prefix(), report.held()), (3, false), "{report:?}");
@@ -112,6 +113,9 @@ fn barriers_go_on_from_a_number_next_to_the_highest() {
         Event::Flushed { log: again, op: 4 },
     ];
     assert_eq!(rig.drain(), flushed);
+    let reopened = rig.reopen(Policy::Report);
+    let (_, whole) = opened(&reopened, log.slot());
+    assert_eq!((whole.prefix(), whole.held()), (4, false), "{whole:?}");
 }
 
 // The same of a record: its own number, and the `born` it bears, which
