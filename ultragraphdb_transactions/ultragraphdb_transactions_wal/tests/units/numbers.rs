@@ -66,10 +66,19 @@ fn renumber(rig: &mut Rig, block: u64, at: usize, now: u64, then: u64) {
 // through the other copy and held for that, and nothing overflows.
 #[test]
 fn a_table_block_numbered_with_the_highest_number_does_not_verify() {
+    // The ceiling itself (`1 << 63`) is as far beyond what a set writes.
+    for highest in [1u64 << 63, u64::MAX] {
+        table_numbered(highest);
+    }
+}
+
+/// [`a_table_block_numbered_with_the_highest_number_does_not_verify`],
+/// with the number `highest`.
+fn table_numbered(highest: u64) {
     let (mut rig, log) = probe::closed(3);
     let (number, block) = last_written(&mut rig, TABLE_AT, 8);
     assert!(number > 0 && number < 100, "{number}");
-    renumber(&mut rig, block, 8, number, u64::MAX);
+    renumber(&mut rig, block, 8, number, highest);
     let events = rig.open(Policy::Report);
     let (held, report) = opened(&events, log.slot());
     assert_eq!(events.last(), Some(&Event::Ready));
@@ -122,7 +131,11 @@ fn barriers_go_on_from_a_number_next_to_the_highest() {
 // is a barrier's.
 #[test]
 fn a_record_numbered_with_the_highest_number_does_not_verify() {
-    for at in [8, 24] {
+    // The ceiling itself (`1 << 63`), and the highest number there is.
+    let cases = [8, 24]
+        .into_iter()
+        .flat_map(|at| [(at, 1u64 << 63), (at, u64::MAX)]);
+    for (at, highest) in cases {
         let (mut rig, log) = Rig::with_log();
         must(
             rig.logs.set_record(&mut rig.io, &mut rig.x, log, b"a word"),
@@ -132,7 +145,7 @@ fn a_record_numbered_with_the_highest_number_does_not_verify() {
         probe::close(&mut rig);
         let (number, block) = last_written(&mut rig, RECORD_AT, at);
         assert_eq!(number, 1, "the first record, of the first log");
-        renumber(&mut rig, block, at, number, u64::MAX);
+        renumber(&mut rig, block, at, number, highest);
         let events = rig.open(Policy::Report);
         let (again, report) = opened(&events, log.slot());
         assert_eq!(events.last(), Some(&Event::Ready));

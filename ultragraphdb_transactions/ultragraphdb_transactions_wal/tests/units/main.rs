@@ -23,6 +23,7 @@ mod limits;
 mod log;
 mod marks;
 mod misread;
+mod mutants;
 mod numbers;
 mod order;
 mod plan;
