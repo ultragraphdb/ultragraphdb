@@ -86,6 +86,8 @@ pub(crate) struct Bounds {
     pub(crate) chunks: u32,
     /// Blocks of a chunk.
     pub(crate) chunk_blocks: u32,
+    /// Entries the class's index holds (`u64::MAX` when unchecked by `raw`).
+    pub(crate) entries: u64,
 }
 
 fn put_end(out: &mut [u8], at: usize, place: usize, end: &End) {
@@ -179,14 +181,14 @@ pub(crate) fn entry_of(bytes: &[u8], bounds: &Bounds) -> Option<Entry> {
         hold: u32_at(bytes, 116),
         hold_prefix: u64_at(bytes, 120),
     };
-    (ops_hold(&entry) && chain_holds(bytes, &entry, bounds)).then_some(entry)
+    (ops_hold(&entry, bounds) && chain_holds(bytes, &entry, bounds)).then_some(entry)
 }
 
 /// The ops of an entry are in order: the log begins at or after op 1, and
 /// `F` lies from the op before the beginning to `t`, which is below
 /// `u64::MAX` as every op appended is; a hold's prefix lies there too, and
 /// there is none without a hold.
-fn ops_hold(e: &Entry) -> bool {
+fn ops_hold(e: &Entry, bounds: &Bounds) -> bool {
     if e.begin_op == 0 || e.target.op == u64::MAX {
         return false;
     }
@@ -196,7 +198,14 @@ fn ops_hold(e: &Entry) -> bool {
     } else {
         e.hold & !HOLDS == 0 && e.hold_prefix >= before && e.hold_prefix <= e.target.op
     };
-    e.flushed.op >= before && e.flushed.op <= e.target.op && mark_holds
+    let sums_hold = (e.flushed.op != before || e.flushed.sum == e.begin_parent)
+        && (e.flushed.op != e.target.op || e.flushed.sum == e.target.sum)
+        && (e.links > 0 || e.target.sum == e.begin_parent);
+    e.flushed.op >= before
+        && e.flushed.op <= e.target.op
+        && e.target.op - before <= bounds.entries
+        && mark_holds
+        && sums_hold
 }
 
 /// The chain and the places of an entry keep `bounds`, and the places are
@@ -244,6 +253,7 @@ fn chain_holds(bytes: &[u8], e: &Entry, bounds: &Bounds) -> bool {
         && within(e.flushed.at)
         && within(e.target.at)
         && e.target.at.pos + 1 == e.links
+        && e.target.at.off >= 1
         && begin <= e.flushed.at
         && e.flushed.at <= e.target.at
         && (e.flushed.op == e.target.op) == (e.flushed.at == e.target.at)

@@ -93,6 +93,7 @@ fn bounds(b: EntryBounds) -> Bounds {
         quota: b[0],
         chunks: b[1],
         chunk_blocks: b[2],
+        entries: u64::MAX,
     }
 }
 

@@ -191,7 +191,11 @@ impl<F: Format> Logs<F> {
     /// log's entry shows flushed, or less, the prefix of its mark.
     fn walk_sure(&self, walk: &Walk) -> u64 {
         let l = &self.logs[walk.slot as usize];
-        let marked = walk.from == 0 && crate::disk::u32_at(&l.raw, 116) != 0;
+        let marked = if walk.from == 0 {
+            crate::disk::u32_at(&l.raw, 116) != 0
+        } else {
+            l.hold != 0
+        };
         if marked {
             l.flushed.op.min(l.hold_prefix)
         } else {
@@ -212,12 +216,15 @@ impl<F: Format> Logs<F> {
             return;
         };
         let g = self.config.geometry;
-        let whole = result.is_ok_and(|got| got == u64::from(walk.blocks) * u64::from(g.block));
+        let expected = u64::from(walk.blocks) * u64::from(g.block);
+        let whole = result.is_ok_and(|got| got == expected);
         walk.sent = false;
         if walk.leg == Leg::Writing {
             // The entry was written again where it was read: go on.
-            if !whole {
-                return self.broke(io, WalError::Short);
+            match result {
+                Ok(got) if got == expected => {}
+                Ok(_) => return self.broke(io, WalError::Short),
+                Err(e) => return self.broke(io, WalError::File(e)),
             }
             walk.leg = walk.then;
             return self.walk_next(io, x, pool, n, walk);

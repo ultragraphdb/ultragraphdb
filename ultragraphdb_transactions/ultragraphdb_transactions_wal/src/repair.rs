@@ -66,6 +66,7 @@ impl<F: Format> Logs<F> {
         if op > l.landed.op {
             return Err(Refused::Chain);
         }
+        self.validate_spans(x, entry, false)?;
         let size = self.entry_size(io, slot, entry)?;
         let sum = self.seal_or_check(io, slot, entry, size, op, true)?;
         let blocks = g.blocks_of(size);
@@ -110,6 +111,7 @@ impl<F: Format> Logs<F> {
         slot: u32,
         entry: &[Span],
     ) -> Result<(), Refused> {
+        self.validate_spans(x, entry, false)?;
         let size = self.entry_size(io, slot, entry)?;
         let first = entry.first().ok_or(Refused::Unaligned)?;
         let (buf, at, _) = span_range(first);
@@ -180,6 +182,9 @@ impl<F: Format> Logs<F> {
     /// Go on with the repairs that waited: a marked entry's write, a held
     /// log's walk, and the walks that waited for room.
     pub(crate) fn repair_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents) {
+        if self.poisoned {
+            return;
+        }
         let Some(pool) = self.pool else {
             return;
         };
@@ -243,7 +248,10 @@ impl<F: Format> Logs<F> {
                 Self::release_spans(log.spans.as_mut(), x);
             }
             Err(FileError::Full) => {}
-            Err(e) => self.poison(WalError::File(e)),
+            Err(e) => {
+                Self::release_spans(self.logs[slot as usize].spans.as_mut(), x);
+                self.poison(WalError::File(e));
+            }
         }
     }
 

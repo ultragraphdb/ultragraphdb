@@ -44,13 +44,15 @@ impl<F: Format> Logs<F> {
         if area_len > record_area(g.block) {
             return Err(Refused::TooLarge);
         }
+        let next_seq = l.area.seq.saturating_add(1);
+        if next_seq >= crate::copies::NUMBER_LIMIT {
+            return Err(Refused::Full);
+        }
         // Neither copy was read: either may yet verify, with any number,
         // so both are written, copy 0 first.
         let both = l.area.valid == [false, false];
         let record = Record {
-            // Not reached by counting; a number found on the disk may be
-            // near the end, and then it stays there.
-            seq: l.area.seq.saturating_add(1),
+            seq: next_seq,
             slot,
             copy: if both { 0 } else { 1 - l.area.copy },
             born: l.born,

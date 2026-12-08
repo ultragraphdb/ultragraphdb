@@ -32,16 +32,17 @@ How tests are named here:
   longshore_mutant` name (table in section 1).
 - `check::refusals`: a part of the self-check shipped in `src/check.rs`,
   which `wal_contract` runs on the simulator and on the portable backend.
-- `props blocks::…`, `props plan::…`: a property test of `wal_props`.
+- `props blocks::…`, `props plan::…`: a property test of `wal_props`;
+  `props set::…` one of its properties of the whole set on the simulator.
 - `wal_blocks`, `wal_open`: the fuzz targets in `fuzz/fuzz_targets/`.
 
 ## 1. How to run
 
 | Target | What it is | Command | Time |
 |---|---|---|---|
-| Everything a plain test run takes | The five targets below, in debug | `cargo test -p longshore_wal --all-features` | 15.5 s wall with its build; the tests themselves under 4 s |
+| Everything a plain test run takes | The five targets below, in debug | `cargo test -p longshore_wal --all-features` | 15.5 s wall with its build; the tests themselves under 4 s before `props set::`, 8.7 s with it (`wal_model` 4.9 s and `wal_props` 2.9 s of that, measured on the same run) |
 | `wal_units` | 203 focused cases on the simulator, turned by hand, with a spy on what the set submits (`units/rig.rs`, `units/probe.rs`); those of `units/flight.rs` keep a completion back from the set while the disk has carried the operation out | `cargo test -p longshore_wal --test wal_units` | 0.13 s |
-| `wal_props` | Fifteen tests, twelve Hegel properties and three cases: the block codecs, `Plain`'s sum of a body fed in pieces, a log walked on a damaged disk, and the plan | `cargo test -p longshore_wal --test wal_props` | 0.05 s |
+| `wal_props` | Twenty-six tests, twenty-three Hegel properties and three cases: the block codecs, `Plain`'s sum of a body fed in pieces, a log walked on a damaged disk, and the plan; and under `props/set/`, eleven properties of the whole set on the simulator, each written around a fix of carverauto/longshore#84 (the pool's header read canonically, plans that make pools, formats of the user's own, spans refused before they are touched, a ring of chunks of any length, failed makings and openings that leave nothing in flight, open faults reported as what they were, a held log's repair kept durable, a disk faulting at random, pools edited behind the set's back, a log's life drawn against a model) | `cargo test -p longshore_wal --test wal_props` | 2.9 s, of which the eleven take 2.1 s side by side and 6.2 s one after another; with `HEGEL_TEST_CASES=600`, the eleven 11.1 s |
 | `wal_model`, in debug | Nine campaigns of 40 seeds and 400 steps each, the coverage run of a log's life, one test of the explorer's digest, and one of the guard on runs ended judged; 38 tests are ignored: the fourteen explorations, the twenty-one deliberate bugs, `measure`, `replay`, and the coverage run itself, which its test starts in a process of its own | `cargo test -p longshore_wal --test wal_model` | 3.2 s; with `WAL_MODEL_SEEDS=400`, the campaigns alone 10.6 s |
 | `wal_alloc` | Three runs under the allocation guard: a log's life, a close and an opening, a power loss (`nothing_is_allocated_after_build`); a held log found and repaired (`nothing_is_allocated_by_a_hold_and_its_repair`); an opening that fails, refusals (`BadPath` among them), events left over many turns, a failed sync and the poisoning, and a poisoned set's read and close (`nothing_is_allocated_by_failures_refusals_and_a_poisoned_set`) | `cargo test -p longshore_wal --test wal_alloc` | 0.01 s |
 | `wal_contract` | `check::run_all` on the simulator and on the portable backend with real files | `cargo test -p longshore_wal --test wal_contract` | 0.2 s |
@@ -66,6 +67,8 @@ Taken from the code; each was read, and those marked *tried* were run.
 | `WAL_MODEL_TRACE` (any value) | `model/bits.rs`, `model/faults.rs`, `model/campaigns.rs` | With `--nocapture`, a campaign prints each flipped bit and what the opening reported, each silent fault it places and where a misplaced write landed, each reported error and the kind of operation it fell on, and where an opening was cut off; and each campaign's count of runs that ended judged and unjudged. It does not print every step. *Tried* |
 | `WAL_EXPLORE=<exploration>:<answers>` | `model/explored/tests.rs`, test `replay` | Replays one list of answers as an ordinary run that prints every step: `WAL_EXPLORE=flight:0,2,1 cargo test -p longshore_wal --release --test wal_model replay -- --ignored --nocapture`. The exploration is one of `flight`, `crashes`, `holds`, `held`, `syncs`, `torn`, `changes`, `quota`, `bits`, `stale`, `repair`, `three`, `reopened`, always within the bounds kept for CI. The steps print only in a build without `--cfg longshore_explore` (`Run::note`). Not tried; see section 6 for two limits |
 | `WAL_MEASURE="<scenario> <ops> <orders>"` | `model/explored/tests.rs`, test `measure` | Explores one scenario within other bounds and prints the report: `WAL_MEASURE="crashes 4 1" cargo test -p longshore_wal --release --test wal_model measure -- --ignored --nocapture`. Not tried |
+| `HEGEL_TEST_CASES=<n>` | `props/set.rs` (`cases`) | Runs `n` cases of each property of `props set::` in place of its own count (40 to 600); the other properties of `wal_props` keep theirs. *Tried* with 600: all pass, in 11.1 s |
+| `HEGEL_SEED=<s>` | Hegel's own | Draws the cases from seed `s` in place of the one each test's name gives (`derandomize`). *Tried* with 7 on `props set::`: all pass |
 | `LONGSHORE_REDRAW=1` | `longshore_statechart`'s `check_drawing`, used by `life::a_logs_life_is_drawn_as_its_file_has_it` | Writes the drawing of a log's life, `model/log.txt`, again from the machine in `src/life.rs`, in place of comparing them. Not tried |
 
 `WAL_COVER_RUN` is set by the coverage test for the process it starts; it

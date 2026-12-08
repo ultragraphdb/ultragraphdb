@@ -109,13 +109,13 @@ impl<F: Format> Logs<F> {
     /// The entry a read brought in, checked: against its log, which may
     /// have dropped it meanwhile, and against the checksum the index held.
     fn verify<IO: Io>(&self, io: &mut IO, r: &Reading) -> Result<u32, WalError> {
-        let held = self.live(r.log).ok().is_some_and(|slot| {
+        let identity = self.live(r.log).ok().and_then(|slot| {
             let l = &self.logs[slot as usize];
-            l.holds(r.op) && l.note(r.op).sum == r.sum
+            (l.holds(r.op) && l.note(r.op).sum == r.sum).then_some(l.identity)
         });
-        if !held {
+        let Some(identity) = identity else {
             return Err(WalError::Gone);
-        }
+        };
         let (at, size) = (r.at as usize, r.size as usize);
         let bytes = io.buf(r.extent.buf()).get(at..at + size);
         let good = bytes.is_some_and(|bytes| {
@@ -124,6 +124,8 @@ impl<F: Format> Logs<F> {
             F::body_add(&mut body, rest);
             header.len() == F::HEADER
                 && F::header_holds(header)
+                && F::op(header) == r.op
+                && F::log(header) == identity
                 && F::sum(header) == r.sum
                 && F::size(header) == r.size
                 && F::body_holds(header, &body)
