@@ -90,6 +90,12 @@ impl LogState {
     }
 
     /// Send the log's life one change: whether its state took it.
+    ///
+    /// The machine is copied out of `self.life` and put back once the
+    /// change has run, so while it runs `self.life`, and so
+    /// `LogState::slot`, still shows the state before it. No action
+    /// reads either; one that did would see the old state, where the
+    /// assignments this replaced had set the new one first.
     pub(crate) fn life(&mut self, ev: Ev) -> bool {
         let Some(mut life) = self.life else {
             return false;
@@ -105,6 +111,11 @@ impl LogState {
             Some(State::adding) => Slot::Adding,
             Some(State::open) => Slot::Open,
             Some(State::held) => Slot::Held,
+            // `kept` has substates and an initial transition, so it is
+            // never a leaf (`statechart!` refuses a state with substates
+            // and none); it stands here only for the `match` to be whole.
+            // `None` is a slot whose machine is not yet started, inside
+            // `LogState::recycled` alone.
             Some(State::free | State::kept) | None => Slot::Free,
         }
     }
