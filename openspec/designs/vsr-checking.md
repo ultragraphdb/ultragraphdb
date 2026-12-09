@@ -133,11 +133,11 @@ bounds make its own scenario deep and everything else shallow:
 |---|---|---|
 | `normal` | 3 replicas, 3 submissions, no crash, `W` 0 and 1 | Commit, pipelining, an acknowledgement held back by `W`, one at `W = 0` with nothing submitted after it |
 | `view_change` | 3, 2, 1 crash, 2 view changes | `DoViewChange` choosing a log, a divergent suffix truncated, a lost `StartView` sent again, a voter restarting from its disk in the new view |
-| `guarded` | 3, 2, 1 crash | Fast to guarded with its flush first, guarded back to fast |
+| `guarded` | 3, 2, 1 crash | Fast to guarded with its flush first and announced at once, guarded back to fast |
 | `amnesia` | 3, 1, 2 crashes at once | `recovering` stuck, a declared loss ending in a declared view, a loss of at most `W` |
 | `recovery` | 3, 2, 1 crash and restart, duplicating | Recovery completed, a stale response ignored, a replacement ignoring its predecessor's responses |
 | `poison` | 3, 2, 3 crashes, one entry poisoned | The poisoned entry never acknowledged |
-| `shared_link` | 2 groups of 3, 1 submission each, 1 crash | Messages of two groups on one link kept apart |
+| `shared_link` | 2 groups of 3, 1 submission each, 1 crash | Messages of two groups on one link kept apart; the two groups led by different replicas in view 0, and a crash pausing only the group its replica led |
 | `five` | 5 replicas, 1 submission, 3 crashes at once | Amnesia and recovery at `f = 2` |
 | `fast_path` | 3 replicas and 2 senders, commuting and conflicting entries, 1 crash | A fast acknowledgement, a fallback, a replay after a view change (after G1) |
 | `replace` | 3 replicas and 1 joining, 1 submission before and 1 after, 1 crash | One replica replaced: `Reconfigure` committed, the new epoch in view 0, the old replica retired |
@@ -419,6 +419,8 @@ Each level must find its own, under `--cfg longshore_mutant`:
 | A message of a view sent before the view is durable | The driver's exploration; `view_change` with the adapter's record |
 | `EpochStarted` before the epoch's log is flushed | The driver's exploration; `replace` |
 | A replacement reusing its predecessor's nonce | `recovery` |
+| Guarded mode announced only at the next heartbeat | `guarded`; P10 of `vsr-verification.md` |
+| A view's primary chosen by the view alone, not by the view and the group | `shared_link`, with two groups whose view-0 primaries must differ |
 | A fetched entry taken that does not chain | `view_change`, the stress simulator |
 
 `cargo-mutants` then runs over both crates, as it does over the cache (`scripts/test-mutants.sh`): a mutant no check

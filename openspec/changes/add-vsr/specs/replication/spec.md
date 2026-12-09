@@ -80,7 +80,9 @@ The primary SHALL decide its group's mode by the backups it has heard from
 within the peer-missed timeout, fast with more than `f + 1` of its group
 reachable, itself counted, and guarded otherwise, and SHALL name the mode
 in every prepare and commit. A backup SHALL take the mode its primary
-names, and guarded mode on its own when it misses the primary. In guarded
+names, and guarded mode on its own when it misses the primary. On going
+guarded the primary SHALL start its flush and then send a commit naming
+the mode to every backup at once, not at the next heartbeat. In guarded
 mode a replica SHALL answer a prepare only once it is flushed, and the
 primary SHALL count each replica, itself included, as holding an entry
 only through the `flushed` it reported; with fewer than `f + 1` reachable
@@ -92,6 +94,10 @@ be guarded.
 #### Scenario: One replica lost
 - **WHEN** one of three replicas stops answering
 - **THEN** the others flush, enter guarded mode, and every later acknowledgement follows a flush on both
+
+#### Scenario: Guarded mode announced
+- **WHEN** a backup of an idle group of three stops answering and the primary goes guarded
+- **THEN** the other backup is told one one-way delay later, without waiting for the next heartbeat, and starts its flush
 
 #### Scenario: A backup that believes it is fast
 - **WHEN** the primary is guarded and a backup answers a prepare from memory
@@ -119,6 +125,25 @@ those headers SHALL send no `DoViewChange`.
 #### Scenario: The primary fails
 - **WHEN** the primary of three replicas crashes with prepares in flight
 - **THEN** a new primary starts the next view, and every entry acknowledged before the crash is in its log
+
+#### Scenario: The pause bounded
+- **WHEN** the primary of a group crashes with the other two replicas up and in touch
+- **THEN** the group commits again within the view-change timeout with its largest jitter and one tick, three record writes and four one-way delays, six when the new primary fetches the log it chose
+
+### Requirement: Primaries spread over the replicas
+The primary of view `v` of group `g` SHALL be the replica at index
+`(v + g) mod n` of its configuration of `n` replicas, `g` being the
+group's number as every replica's configuration gives it, and the first
+view of a new epoch SHALL be view 0. A replica's failure SHALL pause only
+the groups it is primary of.
+
+#### Scenario: Many groups on three nodes
+- **WHEN** three nodes host one replica of each of thirty groups, every configuration listing the nodes in the same order
+- **THEN** each node is primary of ten groups in view 0
+
+#### Scenario: One node lost
+- **WHEN** one of those nodes crashes
+- **THEN** only the ten groups it led change views, and the other twenty keep committing without a pause
 
 #### Scenario: A voter restarts from its disk
 - **WHEN** a guarded replica sends `StartViewChange` and `DoViewChange` for the next view, crashes before they arrive, and restarts from its disk

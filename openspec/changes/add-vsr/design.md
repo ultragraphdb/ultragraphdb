@@ -173,7 +173,11 @@ bytes of the log from `durable`'s end to `p`'s end are at most `W`.
 The primary decides its group's mode by the backups it has heard from
 within the peer-missed timeout: fast with more than `f + 1` of the group
 reachable, itself counted, guarded otherwise. It names the mode in every
-`Prepare` and `Commit`. A backup takes the mode its primary names, and
+`Prepare` and `Commit`. When it goes guarded it starts its flush and then
+sends `Commit` naming the mode to every backup at once, rather than at the
+next heartbeat, so the time from a backup's failure to the other backups'
+flush is the peer-missed timeout and one one-way delay, with no heartbeat
+added. A backup takes the mode its primary names, and
 takes guarded mode on its own when it misses the primary. A backup cannot
 judge the other backups, which send it nothing, and the bus's link to a
 peer core says nothing of one group's replica on it; so the group's mode
@@ -203,8 +207,7 @@ or `DoViewChange` of a later view, advances its view, takes status
 `view_change`, and sends `StartViewChange`; from then on it accepts no
 `Prepare` of an earlier view, which is what keeps two primaries from
 both committing (8.1). On `StartViewChange` from `f` other replicas it
-sends `DoViewChange` to the new primary (the view number modulo the
-group's size) with its log view (the last view in which it was normal),
+sends `DoViewChange` to the new primary (*Who is primary*, below) with its log view (the last view in which it was normal),
 op, commit number and the headers of its last `pipeline` entries, the
 only ones that can be uncommitted. Both rounds are kept: the first is
 what lets a replica that restarts without its state learn that a view
@@ -224,6 +227,29 @@ number (4.2, step 5), so the new primary can commit them. The new primary
 sends `StartView` again to each backup that has not answered in the view.
 A replica with an unresolved corrupt entry among those headers sends no
 `DoViewChange` (V9).
+
+**Who is primary.** The primary of view `v` of group `g` is the replica
+at index `(v + g) mod n` of its configuration of `n` replicas, where `g` is
+the group's number, which every replica's configuration gives it alike.
+VR Revisited takes the view number alone (4); the group's number added to
+it spreads the groups' primaries over the replicas. A core hosting a
+replica of many groups is then primary for about `1/n` of them, not for
+all, and the loss of one node pauses only the groups it led, not every
+group at once, which taking the view alone would do wherever the
+application lists one node first in every group. A new epoch starts in
+view 0 (V17), so its primary is the replica at index `g mod n'`.
+
+**The pause.** The primary is a role, not a single point of failure:
+whichever replica holds it, `f` failures lose no acknowledged entry (T1,
+T4), and a view change gives the role to the next replica in turn. A group
+whose primary crashes, with `f + 1` other replicas up and in touch,
+commits again within the view-change timeout with its largest jitter and
+one tick, three record writes in sequence (the view before
+`StartViewChange`, the new primary's log view before `StartView`, a
+backup's before its `PrepareOk`), and four one-way delays, six when the new
+primary must fetch the log it chose. Only the groups the crashed replica
+led pause; the others keep their primary. The simulator holds the bound
+as a test (`vsr-verification.md`, P8).
 
 **The view on disk before a message of it.** A replica makes its view
 durable in its record before it sends `StartViewChange`, and its view
@@ -513,7 +539,8 @@ faults stop.
   every submitted entry is committed, applied on every replica in touch,
   and acknowledged, at `W = 0` too, with no later submission.
 - **L2** With `f + 1` replicas up and in touch, a view change that has
-  started ends in a view with a primary.
+  started ends in a view with a primary, within the bound V7 states
+  (*The pause*).
 - **L3** A recovering replica with `f + 1` normal replicas in touch, the
   primary among them, recovers.
 - **L4** A backup whose `StartView` was lost takes the view.
@@ -642,3 +669,6 @@ allowed). Each gap is closed in the contract.
 | F14 | Timers were unordered, so a view change could start before the flush; a full output buffer could drop a journal request | 4.2 | V13, V16 |
 | F15 | No liveness property was stated, so a model could pass while the group stalled | 8.1, 8.2, 8.3 (liveness) | *Liveness*, L1 to L6 |
 | F16 | Trimming kept nothing beyond the checkpoint, so every short absence cost a state transfer | 5.1 | V10: `retain` |
+| F17 | Every group's primary was the replica of index `v mod n`: in view 0 one node could lead every group, carry all their primary work, and pause them all when lost | 4 (primary by view number) | V7: *Who is primary*, by view and group |
+| F18 | Guarded mode reached the other backups only with the next `Prepare` or heartbeat, widening the window before a second failure | SAUCR | V6: `Commit` naming guarded at once |
+| F19 | No bound stated on the pause a primary's failure causes | 8.1 (liveness) | V7: *The pause*; L2 |

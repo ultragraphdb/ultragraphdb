@@ -179,7 +179,7 @@ statechart! {
     state primary_fast : primary {
         PEER_MISSED {
             [more_than_f_plus_one];
-            [else] -> primary_guarded / flush_first;
+            [else] -> primary_guarded / flush_and_announce;   // Commit naming guarded, at once
         }
         PEER_BACK;
     }
@@ -382,9 +382,9 @@ named for the spec's scenarios, then properties.
 |---|---|
 | 2.0 `step` | T11: two replicas given one run's inputs agree byte for byte; nothing allocated in a step; jitter from the seed only; `Phase` agrees with the leaf after every dispatch |
 | 2.1 Normal operation | "Committed and applied in order"; "Submitted to a backup"; "Answers duplicated and reordered", and as a Hegel property over any order and repetition; "Acknowledged from disks"; "A slow disk"; "An idle group at W = 0" (F1) |
-| 2.2 Modes | "One replica lost"; "A backup that believes it is fast" (F2); "Back to fast"; a group of one never fast (F13); a `FAST_DURABLE` arriving after the group went guarded again leaves it guarded |
+| 2.2 Modes | "One replica lost"; "Guarded mode announced" (F18); "A backup that believes it is fast" (F2); "Back to fast"; a group of one never fast (F13); a `FAST_DURABLE` arriving after the group went guarded again leaves it guarded |
 | 2.3 Retransmission | "A lossy bus"; a message of an older view changes nothing; "StartView lost" (F7) |
-| 2.4 View change | "The primary fails"; "A voter restarts from its disk", the paper's 8.2 scenario (F5); the new primary fetching from the log it chose while the others are in `view_change` (F8); a corrupt entry withholding the vote |
+| 2.4 View change | "The primary fails"; "The pause bounded" (F19); "Many groups on three nodes" and "One node lost" (F17); "A voter restarts from its disk", the paper's 8.2 scenario (F5); the new primary fetching from the log it chose while the others are in `view_change` (F8); a corrupt entry withholding the vote |
 | 2.5 Recovery | "A fast replica restarts"; "A replacement"; "A replacement's nonce" (F6); "A corrupt entry found on restart"; a replica rejoining from its disk reports nothing prepared it cannot chain (F12) |
 | 2.6 Catching up | "Behind the trimmed log"; "A fetched entry that does not chain" (F8); `retain` lets a short absence catch up from the log (F16) |
 | 2.7 A declared loss | "All three lose their memory"; "The loss declared" (F11) |
@@ -577,8 +577,10 @@ request. They are numbers of longshore's own behaviour only, never of a dependen
 | P5 | Allocation: none after build, through every scenario of the specification, view changes, recoveries, state transfers and reconfigurations among them |
 | P6 | Work: on the normal path a step examines a bounded number of headers, independent of the log's length; a view change at most `pipeline` headers from each of `f + 1` replicas, besides what it fetches (diagnostic counters, outside explored builds) |
 | P7 | Round trips: with a one-way delay `d` and a sync `s` everywhere, an entry submitted to an idle group is acknowledged at `2d` with `W` at least its size in fast mode, and at `2d + s` at `W = 0` or in guarded mode, to the tick, and never later: no heartbeat, no second round |
-| P8 | A view change: from the primary's crash to the new primary's first commit takes at most the view-change timeout, three record writes in sequence (the view before `StartViewChange`, the new primary's log view before `StartView`, a backup's before its `PrepareOk`), and four one-way delays when the new primary holds the chosen log, two more when it fetches |
+| P8 | A view change: from the primary's crash to the new primary's first commit takes at most the view-change timeout with its largest jitter and one tick, three record writes in sequence (the view before `StartViewChange`, the new primary's log view before `StartView`, a backup's before its `PrepareOk`), and four one-way delays when the new primary holds the chosen log, two more when it fetches; and only the groups the crashed replica led pause, the others committing on without a gap (V7, *The pause*) |
 | P9 | Dispatches: a backup takes at most two events an entry and one a barrier; a primary at most `1 + 2f` an entry and one a barrier |
+| P10 | Mode: when a backup fails, the other backups are told guarded one one-way delay after the primary goes guarded, whatever the heartbeat, and each starts its flush on that message |
+| P11 | Spread: with `G` groups over `n` replicas listed in one order, each replica is primary of `G / n` groups in view 0, give or take one |
 
 P7 would have caught F1: before it, an entry at `W = 0` with nothing after it waited for a later prepare that never
 came.
@@ -617,6 +619,25 @@ their raw lines, and P1 to P3 are checked against the bus's and the journal's co
 No latency on a real network and no comparison with another system: those are X5's and `verify-vsr`'s. No number in
 CI: the budgets are measured and recorded, the properties P1 to P9 are what CI holds.
 
+## The primary is a role, not a single point of failure
+
+One replica of a group is primary in a view and orders its entries, as in every protocol of VR's family. No guarantee
+depends on which replica that is, or on its staying up:
+
+| If the primary fails | Because |
+|---|---|
+| No acknowledged entry is lost | An entry commits on `f + 1` replicas, and a view change takes its log from `f + 1`: the two sets meet (T1, T4) |
+| No two primaries commit | A backup that has started a view change answers no prepare of the old view (V7; 8.1) |
+| The group serves again, within a bound | The next replica in turn takes the role by a view change, within V7's *The pause* (P8, L2) |
+| The other groups do not pause | Primaries are spread by view and group (V7, *Who is primary*; P11): a node leads only its share |
+| The remaining backups flush at once | A backup that misses its primary goes guarded on its own; when a backup fails, the primary tells the others at once (V6; P10) |
+
+Deciding the mode (F2) gives the primary no power over safety: a guarded commit counts only what replicas reported
+flushed, and a view starts guarded. What stays inherent is that a slow but living primary slows its group without a view
+change, since its heartbeats still arrive; a slow disk on it does not, since in fast mode two flushed backups suffice.
+The stress simulator injects such slowness, and a view change on a lack of progress waits for a measured need. The fast
+path after CURP (gate G2) later takes the primary out of the latency of entries that commute.
+
 ## Gaps found and closed
 
 The design and the specification read again beside the paper, section by section, and against themselves. Each gap is
@@ -641,6 +662,9 @@ where they stated it, in `VSR Distribution Protocol.md` and `vsr-checking.md`.
 | F14 | Timers unordered; a full outbox could drop a journal request | A view change before the flush; a lost write | Plan refusals (V13, V16) |
 | F15 | No liveness stated | A model could pass while its group stalled | L1 to L6 |
 | F16 | Nothing kept beyond the checkpoint | Every short absence cost a state transfer | `retain` (V10) |
+| F17 | A view's primary chosen by the view number alone | In view 0 one node could lead every group: all the primary work on its cores, and every group paused at once when it was lost | The primary of view `v` of group `g` at index `(v + g) mod n` (V7, *Who is primary*) |
+| F18 | Guarded mode reached the other backups with the next `Prepare` or heartbeat | At idle, up to a heartbeat more before the remaining backup flushed, widening the window a second failure has | `Commit` naming guarded sent at once (V6) |
+| F19 | No bound on the pause a primary's failure causes | Nothing held the view change to a time, so a slow one would pass every check | The bound of V7, *The pause*, held by P8 |
 
 Examined and left as they are:
 
@@ -661,6 +685,9 @@ Examined and left as they are:
 3. **An event that borrows its message** compiles and dispatches as the macro stands (*Step 0*).
 4. **The agreement of `Phase` with the leaf** stays a check at run time, made where it costs least; the larger saving is
    in counting coverage, which goes to sharded counters and out of explored builds (*The cost of checking at scale*).
+5. **The primary is a role, not a single point of failure**, made explicit with three changes: primaries spread by view
+   and group (F17), guarded mode announced at once (F18), and the pause a primary's failure causes bounded (F19)
+   (*The primary is a role*).
 
 ## Open questions
 

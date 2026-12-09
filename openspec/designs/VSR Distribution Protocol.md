@@ -68,7 +68,9 @@ All memory, the journal's buffers and the replicas' tables included, is allocate
 ## The model
 
 A group is `2f + 1` replicas, with `f` a setting of the group and `f = 1` the common case, or a group of one. Each view
-has one primary. A core hosts replicas of many groups and drives them from one thread. Replicas talk core to core: a
+has one primary, the replica at index `(v + g) mod n` for view `v` of group `g`, so the groups' primaries spread over
+the replicas and one node's loss pauses only the groups it led; the role passes to the next replica in turn by a view
+change, so the primary is a role, not a single point of failure. A core hosts replicas of many groups and drives them from one thread. Replicas talk core to core: a
 core reaches each peer core that hosts a replica of one of its groups over one link of its bus, and every group between
 those cores shares it. Which groups exist and where their replicas sit is the application's configuration, given at build.
 A group's membership changes while it serves, as VR Revisited's section 7 gives it: replicas join, leave and are
@@ -254,7 +256,8 @@ it at 0.
 ## Modes
 
 A group runs in one of two modes, per the replicas its primary can reach. The primary decides, since a backup hears from
-no other backup, and names the mode in every `Prepare` and `Commit`; a backup that misses its primary takes guarded mode
+no other backup, and names the mode in every `Prepare` and `Commit`, sending a `Commit` at once when it goes guarded; a
+backup that misses its primary takes guarded mode
 on its own:
 
 - **Fast**, more than `f + 1` replicas reachable: `PrepareOk` means held in memory.
