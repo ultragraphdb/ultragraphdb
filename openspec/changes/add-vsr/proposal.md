@@ -56,9 +56,12 @@ builds the base protocol of that design.
   - **A declared loss**: a group that cannot recover stops, reports what it
     knows, and serves again only when an operator declares the loss on the
     replica chosen as the source.
-- **Checks** (`vsr-checking.md`, planned in `vsr-verification.md`): the
-  protocol's rules on the replica's statechart checked when the crate
-  compiles, and types that leave wrong states unrepresentable; a stress simulator that drives the real
+- **Proofs** (`update-statechart-proofs`): the replica's chart written in
+  Lean and its declaration generated; T1 to T11 proved in Lean over a model
+  of the group, for every run and size; the protocol's rules proved of the
+  chart's rows; every step the checks take replayed against the model.
+- **Checks** (`vsr-checking.md`, planned in `vsr-verification.md`): types
+  that leave wrong states unrepresentable; a stress simulator that drives the real
   replicas from a seed; stateright's actor model over the real
   replicas, in small bounded models, with the theorems as properties and
   the replica's statechart as the coverage map; longshore's explorer for
@@ -80,11 +83,12 @@ builds the base protocol of that design.
 ## Impact
 - Affected specs: `replication` (ADDED); `model-checking` (ADDED:
   replication model-checked).
-- Depends on: `add-wal` (the journal), amended by this change with a log
+- Depends on: `update-statechart-proofs` (charts in Lean, the emitter,
+  refinement, counting at scale); `add-wal` (the journal), amended by this change with a log
   identity the user gives, shared by a group's replicas, and `reset`, which
   continues a log after a checkpoint it never held; and `add-statechart`
-  (the `statechart!` declaration of the crate `longshore_statechart`), with
-  a fallback if it is not done first.
+  (the `statechart!` declaration of the crate `longshore_statechart`, done
+  and archived on 2026-12-08).
 - UltraGraphDB, outside this repository: its Round frame needs the group,
   commit and epoch fields the note lists.
 - Affected code: new `crates/longshore_vsr`; the workspace `Cargo.toml`;
