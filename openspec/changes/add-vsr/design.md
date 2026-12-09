@@ -72,39 +72,13 @@ and where each is met.
   stateright explores and the stress simulator drives
   (`vsr-checking.md`). The driver alone touches a bus, a `longshore_wal`
   set and `Io`.
-- **The replica is a statechart written in Lean.** Its states,
-  transitions and branches are one chart in Lean
-  (`update-statechart-proofs`), from which its `statechart!` declaration is
-  generated; the declaration gives the dispatch, the coverage marks and the
-  drawing that is reviewed, and building the crate needs no Lean. The
-  chart proposed for task 0.1, and how the chart and the types keep wrong
-  states unrepresentable, are in `openspec/design/vsr-verification.md`.
-- **The theorems are proved in Lean, and the replica held to the proof.**
-  A model of the group in Lean (`crates/longshore_vsr/lean/`), over the
-  replica's chart and the paper's definitions, with its environment (the
-  bus's promise, crashes, the disk) written as the driver's contract, is
-  where T1 to T11 are proved, for every run and every size of group. The
-  protocol's rules on the chart (no vote from `recovering`, fast only on a
-  durable marker, and the rest of R1 to R7) are theorems of its rows.
-  Every step the actor models and the stress simulator take is replayed
-  against the Lean model (`update-statechart-proofs`, refinement of a
-  proved model). What this establishes is stated as it is: the theorems
-  proved for every run; every step of the Rust replica within the models'
-  bounds proved by exhaustion to refine the model, given the trusted base;
-  beyond them, the simulator's runs and steps from generated states at the
-  domains' edges as evidence. Until a theorem is proved, the models check
-  it as an `Always` property, as they do after.
-- **The replica's values are domains generated from Lean.** `GroupSize`
-  (odd, at most the planned size), `Op`, `View` and `Epoch` (each bounded
-  below and above, raised by checked increments), the `Voter` token minted
-  by its configuration and carrying its epoch, and the positions as a
-  record whose constructor checks `durable ≤ committed ≤ prepared` on a
-  primary, are declared in Lean and generated (`update-statechart-proofs`,
-  domains). The primary's rotation `(v + g) mod n` and the quorum's
-  `(f + 1)`-th highest are written in the expression language and
-  generated with Lean's proofs that they land and fit, so they hold for
-  every input, not only the explored ones. An even configuration (F4)
-  cannot be constructed.
+- **The replica is a statechart.** Its states, transitions and branches are
+  one `statechart!` declaration (`add-statechart`, now done), which gives
+  the dispatch, the coverage marks and the drawing that is reviewed. The
+  declaration proposed for task 0.1, the rules of the protocol checked on
+  its graph when the crate compiles, and how the chart and the types keep
+  wrong states unrepresentable, are in
+  `openspec/design/vsr-verification.md`.
 - **One journal set a core.** Every replica on a core keeps its log in the
   core's one `Logs` set, so one sync covers every group of the core. The
   same set's poisoning takes every replica of the core down together,
@@ -148,10 +122,7 @@ the format, then appends it with `append_sealed`, as every backup does.
 
 ### V4 Positions and the exposure bound
 `prepared`, `flushed`, `committed`, `durable` as the note defines them;
-each only rises within a view's history. Positions are 64-bit, and every
-arithmetic on them is checked: an overflow is a refused state, never a
-wrap, so the Lean model's unbounded numbers and the replica's agree on
-every state either reaches. A replica's `prepared` in a view
+each only rises within a view's history. A replica's `prepared` in a view
 counts only entries that chain to a header of that view's primary (V9),
 and its `flushed` only entries of its log as it now stands: a truncation
 after op `t` lowers `flushed` to `t` at most, and a `PrepareOk` reports a
@@ -536,7 +507,7 @@ are in every replica's record, and every message carries the epoch.
   may take (`VsrSizes`); a bus keeps a link a peer of the old and of the
   new configuration while both are needed.
 
-## Theorems (proved in Lean; checked by stateright until and after)
+## Theorems (checked by stateright)
 - **T1** An acknowledged entry is lost only if `f + 1` replicas lose their
   memory before reacting, or more than `f` replicas fail at once under V2;
   a loss of the first kind is at most `W` bytes.

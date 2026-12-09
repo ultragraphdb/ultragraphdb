@@ -9,8 +9,7 @@ order of work*.
 - [ ] 0.1 `design.md`: the replica's statechart in full; each message's header fields and body; the state tables of a replica and of a group; an answer for every bound that can be reached, completing V1 to V17, T1 to T11 and the driver's contract
 - [ ] 0.2 Independent review of the contract, V7 to V9 above all; corrections made there first, and in `openspec/design/VSR Distribution Protocol.md` and `vsr-checking.md` where the review changes the contract (both already brought in line with this proposal on loom, and with the second review against VR Revisited, F1 to F16)
 - [ ] 0.3 `vsr-verification.md` reviewed: the replica's chart as the contract's, its compile-time rules, the order of work, the budgets B1 to B3 (accepted as starting budgets, set again relative to the first measurements if those diverge), the time budgets of the checks on CI
-- [ ] 0.4 `update-statechart-proofs` group 1 before this change's group 4 (counters sharded, none in explored builds), and its groups 2 to 5 before task 2.1 (charts in Lean, the emitter, refinement, domains and generated functions)
-- [ ] 0.5 The replica's chart written in Lean from the contract (`crates/longshore_vsr/lean/`), the rules R1 to R7 proved of its rows; its drawing reviewed with the contract; its domains (`GroupSize`, `Op`, `View`, `Epoch`, `Voter`, the positions record) and its generated functions (the rotation, the quorum's `(f + 1)`-th highest) declared there with their bounds
+- [ ] 0.4 Before group 4, a change of its own to `longshore_statechart`: coverage counters sharded per thread, and no counting in explored builds (`vsr-verification.md`, *The cost of checking at scale*)
 
 ## 1. The crate
 - [ ] 1.1 `crates/longshore_vsr` (Apache headers, workspace lints, `publish = false`, not in the facade); `openspec/project.md`'s crate list
@@ -21,7 +20,7 @@ order of work*.
 
 ## 2. The protocol core, a value
 - [ ] 2.0 `step`: the inputs and outputs of V16, ticks, timeouts with backoff and seeded jitter, the nonce in the record; a test that two replicas given the same inputs agree byte for byte
-- [ ] 2.1 The replica's dispatch, its `statechart!` declaration generated from the Lean chart, its drawing `model/replica.txt`; normal operation, the cumulative rows, the pipeline, `Apply`, the exposure bound in bytes with checked arithmetic, a rising `flushed` reported
+- [ ] 2.1 The replica's states and dispatch (`statechart!`), its drawing `model/replica.txt`, the protocol's rules on its graph as `const` checks with a refused fixture each; normal operation, the cumulative rows, the pipeline, `Apply`, the exposure bound in bytes, a rising `flushed` reported
 - [ ] 2.2 Modes, each replica's own, and the marker in the record area
 - [ ] 2.3 Retransmission on timers; idempotence; older views ignored
 - [ ] 2.4 View change with the last `pipeline` headers; the vote withheld over a corrupt entry
@@ -39,9 +38,7 @@ order of work*.
 ## 4. Checks
 - [ ] 4.1 The actor models of `vsr-checking.md` over the protocol core, with T1 to T11, each model's reachability properties, and coverage of the statechart by their union; the models of a reconfiguration among them (`replace`, `grow_shrink`, `reconfigure_view_change`, `learner`)
 - [ ] 4.1b The stress simulator: the real replicas of several groups driven from one seed, with messages lost, duplicated, reordered and delayed, crashes with and without memory, disk faults and membership changes; T1 to T11 after every step; each replica run twice to check it is deterministic; a failing run replayed from its seed; fuzz targets for every message's parser
-- [ ] 4.1c The deterministic performance properties P1 to P11 of `vsr-verification.md` as tests on the simulator
-- [ ] 4.1d The Lean model of a group (the replica's chart, the paper's definitions, the environment as the driver's contract) and T1 to T11 proved over it, in stages, T4 and T5 first; `#print axioms` held to Lean's standard ones
-- [ ] 4.1e Refinement: the abstraction of a replica's state, events and outputs; every step of the actor models and of the stress simulator replayed against the Lean model, exhaustive by count, every row taken; a concretization, and steps from states generated from the model's invariant; a deliberate bug for each abstract field caught
+- [ ] 4.1c The deterministic performance properties P1 to P9 of `vsr-verification.md` as tests on the simulator
 - [ ] 4.2 The driver's exploration on the simulator, items 1 to 4, 6 and 7 of the driver's contract; item 5 by the conformance suite on `SimIo`, `PosixIo` and `UringIo`
 - [ ] 4.3 Deliberate bugs (`--cfg longshore_mutant`), each found; `cargo-mutants` over the crate in `scripts/test-mutants.sh`
 - [ ] 4.4 The allocation guard; `vsr_uring` in `scripts/test-linux.sh`: three replicas over TCP and Unix-domain sockets on one host, on `io_uring` and `epoll`

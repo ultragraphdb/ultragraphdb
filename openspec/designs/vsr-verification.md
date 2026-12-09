@@ -1,7 +1,6 @@
 # Verifying longshore_vsr: correct, and fast
 
-Dec 9, 2026 · @Marvin Hansen · a plan, revised after its first review the same day, and again for proofs in Lean
-(`update-statechart-proofs`): nothing here is built
+Dec 9, 2026 · @Marvin Hansen · a plan, revised after its first review the same day: nothing here is built
 
 How `longshore_vsr` is shown to be correct and shown to be fast, and in what order its tests are written. It builds on
 three documents and repeats none of them: `VSR Distribution Protocol.md` (the protocol), `add-vsr`'s `design.md` (the
@@ -11,17 +10,14 @@ statechart as a map of coverage). What this plan adds:
 
 1. **Wrong states made unrepresentable**, by types and by the replica's statechart, so that most rules are kept by the
    compiler or by construction and the data path carries no check it does not need (*Unrepresentable by construction*).
-2. **The replica's chart in full**, proposed for task 0.1: written in Lean, shown here as the `statechart!` declaration
-   generated from it, with the protocol's own rules proved of its rows (*The replica's chart*).
+2. **The replica's chart in full**, as the `statechart!` declaration proposed for task 0.1, with the protocol's own rules
+   checked on its graph when the crate compiles (*The replica's chart*).
 3. **The order of work**: which tests are written, red, before which code (*The order of work*).
 4. **The evidence for correctness**, traced from every part of the contract to the checks that hold it (*Correctness*).
 5. **The evidence for speed**: properties of cost that are deterministic, held as tests, and budgets measured on real
    machines, fixed before anything is measured (*Speed*).
 6. **The gaps a second reading of VR Revisited found** in the design and the specification, with the failure each
    allowed and where each is now closed (*Gaps found and closed*).
-7. **Proofs in Lean**: the theorems T1 to T11 proved over a Lean model of the group, for every run and size, and every
-   step of the checks replayed against that model (`update-statechart-proofs`; `add-vsr`, *Replication proved in
-   Lean*). The spike `bench/spikes/lean-refinement/` showed the link on a small chart.
 
 The paper is Liskov and Cowling, *Viewstamped Replication Revisited*, MIT-CSAIL-TR-2012-021 (`ctx/vr-revisited.pdf`),
 read in full for this plan; section numbers below are its.
@@ -35,12 +31,11 @@ leaves less to find later and less to check on the data path.
 | Where a rule is kept | How | Example | Costs at run time |
 |---|---|---|---|
 | The compiler: types | A value that breaks the rule cannot be built | A learner has no `Voter`, so its answer cannot be counted | Nothing |
-| Lean: the chart's rows | Theorems of the Lean chart's rows, by `decide`, each with a counter-chart that breaks it | No row of `recovering` sends a vote | Nothing |
-| Lean: the protocol | T1 to T11 proved over the model of a group, every run and size | The committed log is a prefix everywhere (T4) | Nothing |
+| The compiler: the chart's graph | `const` assertions over `GRAPH`, with a refused fixture each | No row of `recovering` sends a vote | Nothing |
 | Construction | The one function that changes a value keeps the rule | `Rows::raise` takes the larger op, so a duplicate counts once | A `max` |
 | The edge | Checked once, where bytes become a message | A checksum; a message of an older view dropped before dispatch | One check a message |
 | Properties | Hegel, against a reference | Any order and repetition of answers gives the same `committed` | Tests only |
-| Models | stateright over the real replicas, within bounds; every step replayed against the Lean model | Refinement, T1 to T11, L1 to L6 | Tests only |
+| Models | stateright over the real replicas, within bounds | T1 to T11, L1 to L6 | Tests only |
 | Stress | The simulator from a seed, beyond the bounds | Long histories, many faults at once | Tests only |
 | The explorer | Every completion order of the driver on `SimIo` | A fast `PrepareOk` only after its marker is durable | Tests only |
 | Measurement | Benches and X4 | Nanoseconds a step | Nothing |
@@ -51,10 +46,7 @@ outside), the chain of its parent checksum (only the bytes can say), and the com
 
 ## Unrepresentable by construction
 
-The protocol core is a value (V16). These are the types it is made of, and what each makes impossible. Those that hold
-a value (`GroupSize` behind `Configuration`, `Op`, `View`, `Epoch`, the `Voter` token, the positions record) are domains
-declared in Lean with a lower and an upper bound and generated as Rust types whose only constructor checks them
-(`update-statechart-proofs`, P6), so a theorem's domain and the Rust type's are the same set.
+The protocol core is a value (V16). These are the types it is made of, and what each makes impossible.
 
 | Rule | Representation | What it removes from the data path | What else holds it |
 |---|---|---|---|
@@ -84,10 +76,8 @@ their data, was weighed and not taken: it would make the machine a large value t
 
 ## The replica's chart
 
-The replica's dispatch is one `statechart!` declaration (`longshore_statechart`, `docs/statechart.md`), generated from
-the replica's chart written in Lean (`update-statechart-proofs`): the chart the theorems are proved over is the chart
-the replica runs. Status and mode are read from its leaf and kept nowhere else. The declaration below, shown as the
-emitter prints it because it reads more easily than its Lean form, is proposed as the contract's chart for task 0.1;
+The replica's dispatch is one `statechart!` declaration (`longshore_statechart`, `docs/statechart.md`). Status and mode
+are read from its leaf and kept nowhere else. The declaration below is proposed as the contract's chart for task 0.1;
 its drawing, `crates/longshore_vsr/model/replica.txt`, is what the review reads once it compiles.
 `vsr-checking.md`'s outline is the abridged first version of it.
 
@@ -328,13 +318,12 @@ How it reads:
 - **Actions are names**; their code is methods of `Core`, ordinary Rust the compiler, clippy and the mutants see. A
   guard takes `&self`, so deciding never changes state.
 
-### The protocol's rules on the chart, proved of its rows
+### The protocol's rules on the graph, checked when the crate compiles
 
-`statechart!` checks the notation's rules when the generated declaration compiles. The protocol's own rules are
-theorems of the Lean chart's rows, proved by `decide` in `crates/longshore_vsr/lean/`, as the spike proved its
-`commits_are_guarded`; the step theorems of T1 to T11 rest on them rather than on the rows one by one, so a row added
-that keeps the rules needs no new proof. Each rule has a counter-chart, the replica's chart with one row changed, for
-which its negation is proved, so a rule that holds of everything is found.
+`longshore_statechart` checks the notation's rules. The protocol's own rules are checked the same way: `const`
+assertions over `replica::GRAPH.rows()` in `crates/longshore_vsr/src/replica/rules.rs`, each stopping the build with a
+message naming the state and the rule, and each with a fixture under `crates/longshore_vsr/tests/fixtures/bin/` that
+breaks it and must be refused, held by a test as `longshore_statechart`'s own fixtures are.
 
 | Rule | What it says | What it keeps |
 |---|---|---|
@@ -363,11 +352,11 @@ Tests are written first, red, from the contract; code is written until they pass
 `replication` specification becomes a test of the same name before the code it holds exists. Every gap closed by the
 second review (*Gaps found and closed*) gets a test that fails on the gap. The steps follow `tasks.md`'s groups.
 
-### Step 0: the chart is the contract (tasks 0.1 to 0.5)
+### Step 0: the chart is the contract (tasks 0.1 to 0.3)
 
-1. The replica's chart written in Lean; R1 to R7 proved of its rows, each with its counter-chart.
-2. The declaration generated from it, with every guard returning `false` and every action empty, in the new crate. It
-   must compile: the notation's rules hold.
+1. The declaration above, with every guard returning `false` and every action empty, in the new crate. It must compile:
+   the notation's rules and R1 to R7 hold.
+2. A fixture for each of R1 to R7, refused with its message.
 3. `model/replica.txt` written and reviewed with the contract. From here the drawing is the reviewed form.
 
 The event borrows the message it carries (`Input<'_>`). The macro takes the event as a type (`event $Ev:ty`) and uses it
@@ -431,9 +420,7 @@ is at the end of a group, not of a task.
 
 | Level | What | Where | When it runs |
 |---|---|---|---|
-| Compile | The notation's rules (the macro), the types | The generated `src/replica/chart.rs` | Every build |
-| Proofs | R1 to R7 of the chart's rows, T1 to T11 of the model; the generated declaration held to the emitter | `crates/longshore_vsr/lean/` | `scripts/test-lean.sh`, every pull request |
-| Refinement | Every step of the models and the stress simulator replayed against the Lean model, exhaustive by count, every row taken | `tests/model/`, `tests/sim/`, the Lean replay | With the models and the stress runs |
+| Compile | The notation's rules, R1 to R7, the types | `src/replica/rules.rs`; fixtures in `tests/fixtures/bin/` | Every build; the fixtures in every test run |
 | Units | `step` on scripted groups, one test a scenario | `tests/units/` (`vsr_units`) | Every pull request |
 | Properties | Hegel: codecs, `Rows`, positions, the plan, `step` against a reference log | `tests/props/` (`vsr_props`) | Every pull request |
 | Models | stateright over the real replicas, the models of `vsr-checking.md` | `tests/model/` (`vsr_model`), parts of `scripts/test-explore.sh` | Every pull request, in parts, on macOS and in the Linux container |
@@ -469,7 +456,7 @@ left unchecked.
 | V15 Events, refusals | Typed | Every refusal by a unit test | | | |
 | V16 Step | Outbox sizing | T11 by replay | Actors are the real `step` | Each replica run twice | Allocation guard |
 | V17 Membership | `Configuration`; R4, R6 | Scenarios of 2.7b | `replace`, `grow_shrink`, `reconfigure_view_change`, `learner` | Joins, leaves | Contract 7 |
-| T1 to T11 | Lean proofs | | `Always` properties until and after their proofs; every step replayed against the model | Every step, and replayed | |
+| T1 to T11 | | | `Always` properties | Every step | |
 | L1 to L6 | | | `Eventually` properties | After faults stop | |
 | Driver's contract 1 to 7 | `Durable<View>` | | | | The exploration; the suite for 5 |
 
@@ -554,9 +541,8 @@ check that pull requests rely on never moves there in silence.
 ### Deliberate bugs
 
 Each built with `--cfg longshore_mutant` and found by the level named; the table in `vsr-checking.md` lists them with
-the second review's additions. A bug in the chart itself (a vote from `recovering`, a fast leaf entered other than on
-its marker) is a counter-chart for which a rule's negation is proved, rather than a mutant: a chart that breaks a rule
-proves no theorem, so no declaration is generated from it in a passing build.
+the second review's additions. A bug that the compiler refuses (a vote from `recovering`, a fast leaf entered other than
+on its marker) is a refused fixture rather than a mutant, since it cannot be built.
 
 ## Speed
 
@@ -702,16 +688,6 @@ Examined and left as they are:
 5. **The primary is a role, not a single point of failure**, made explicit with three changes: primaries spread by view
    and group (F17), guarded mode announced at once (F18), and the pause a primary's failure causes bounded (F19)
    (*The primary is a role*).
-6. **Proofs in Lean, with the Lean chart as the source.** Google's Anneal was evaluated and rejected. The theorems are
-   proved over a Lean model, the replica's declaration is generated from the Lean chart, and every step of the checks
-   is replayed against the model (`update-statechart-proofs`). R1 to R7 move from `const` checks in Rust to theorems of
-   the chart's rows. What this proves and what it only checks is stated in that change's design.
-7. **Every domain bounded below and above, generated from Lean.** The types of *Unrepresentable by construction* that
-   hold a value (`GroupSize`, `Op`, `View`, `Epoch`, the `Voter` token, the positions record) are declared in Lean
-   with both bounds and generated, and the rotation and the quorum are functions generated with their proofs, so they
-   hold for every input (`update-statechart-proofs`, domains and functions). A replay's exhaustive exploration is a
-   proof by exhaustion within its bounds, given the trusted base; beyond them it is evidence, sharpened by generated
-   states at the domains' edges.
 
 ## Open questions
 
