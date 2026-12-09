@@ -73,11 +73,12 @@ and where each is met.
   (`vsr-checking.md`). The driver alone touches a bus, a `longshore_wal`
   set and `Io`.
 - **The replica is a statechart.** Its states, transitions and branches are
-  one `statechart!` declaration (`add-statechart`), which gives the
-  dispatch, the coverage marks and the drawing that is reviewed. If
-  `add-statechart` is not done when this change starts, the replica is
-  written as hand-written dispatch with the same states and marks, and
-  moves to the declaration when it lands; the protocol does not wait.
+  one `statechart!` declaration (`add-statechart`, now done), which gives
+  the dispatch, the coverage marks and the drawing that is reviewed. The
+  declaration proposed for task 0.1, the rules of the protocol checked on
+  its graph when the crate compiles, and how the chart and the types keep
+  wrong states unrepresentable, are in
+  `openspec/design/vsr-verification.md`.
 - **One journal set a core.** Every replica on a core keeps its log in the
   core's one `Logs` set, so one sync covers every group of the core. The
   same set's poisoning takes every replica of the core down together,
@@ -121,10 +122,24 @@ the format, then appends it with `append_sealed`, as every backup does.
 
 ### V4 Positions and the exposure bound
 `prepared`, `flushed`, `committed`, `durable` as the note defines them;
-each only rises within a view's history. `durable` is computed by the
-primary from the `flushed` every `PrepareOk` carries. The primary reports
-op `p` acknowledged only once it is committed and the bytes of the log from
-`durable`'s end to `p`'s end are at most `W`.
+each only rises within a view's history. A replica's `prepared` in a view
+counts only entries that chain to a header of that view's primary (V9),
+and its `flushed` only entries of its log as it now stands: a truncation
+after op `t` lowers `flushed` to `t` at most, and a `PrepareOk` reports a
+`flushed` no higher than its op.
+
+The primary keeps one row for each voting replica of the configuration,
+itself among them: the highest op the replica has reported prepared in the
+view, and the highest it has reported flushed, each only ever raised. A
+`PrepareOk` is cumulative, as in VR Revisited (4.1, step 4): op `n` means
+every op up to `n`. `committed` is the `(f + 1)`-th highest prepared op of
+the rows, `durable` the `(f + 1)`-th highest flushed one. So a duplicate or
+a reordered `PrepareOk` changes nothing, and a learner, which has no row,
+is counted in nothing. The rows are cleared when a view starts. In guarded
+mode a row's prepared op counts only up to its flushed op (V6).
+
+The primary reports op `p` acknowledged only once it is committed and the
+bytes of the log from `durable`'s end to `p`'s end are at most `W`.
 
 ### V5 Normal operation
 1. `submit(group, entry)` on the primary stamps, seals and appends the
@@ -139,24 +154,47 @@ op `p` acknowledged only once it is committed and the bytes of the log from
    primary for what it lacks (`RequestPrepare`); a duplicate is answered
    again; a prepare of an older view is ignored, of a newer view starts
    catching up (V9).
-4. With `f + 1` holding an entry, counted as a set of replicas, the primary
-   advances `committed`, hands the entry to its application, and reports
-   it acknowledged under V4.
-5. A backup hands an entry to its application once a `Prepare` or `Commit`
+4. A backup whose `flushed` rises past what it last reported sends
+   `PrepareOk` again with the new `flushed`, once for each barrier that
+   raised it, and answers every `Commit` with a `PrepareOk`. Without the
+   first, an entry at `W = 0` that no later prepare follows would wait for
+   its acknowledgement for ever, since nothing else carries a backup's
+   `flushed`; without the second, an idle primary would hear from no
+   backup and take guarded mode (V6), and a lost report would never be
+   repaired.
+5. When `committed` (V4) passes an entry, the primary hands it to its
+   application, and reports it acknowledged under V4.
+6. A backup hands an entry to its application once a `Prepare` or `Commit`
    names it committed. An idle primary sends `Commit` at each heartbeat.
-6. `Apply` lends the entry from memory while held, or reads it from the
+7. `Apply` lends the entry from memory while held, or reads it from the
    journal into a planned buffer, and the application releases it.
 
 ### V6 Modes and the marker
-A mode is each replica's own, decided by which peers it has heard from
+The primary decides its group's mode by the backups it has heard from
 within the peer-missed timeout: fast with more than `f + 1` of the group
-reachable, itself counted, guarded with exactly `f + 1`; a primary with
-fewer commits nothing. A replica that misses a peer starts flushing before
-it sends anything else. The marker ("fast from `p`", "guarded from `p`",
-"clean") lives in the replica's record area (`set_record`): "guarded from
-`p`" is written once everything through `p` is flushed, "fast from `p`"
-before the first `PrepareOk` sent from memory, "clean" at a planned stop
-after a flush; each is durable before the replica acts under it.
+reachable, itself counted, guarded otherwise. It names the mode in every
+`Prepare` and `Commit`. A backup takes the mode its primary names, and
+takes guarded mode on its own when it misses the primary. A backup cannot
+judge the other backups, which send it nothing, and the bus's link to a
+peer core says nothing of one group's replica on it; so the group's mode
+is the primary's to decide.
+
+In guarded mode a replica answers `PrepareOk` for an entry only once the
+entry is flushed, and the primary counts a row, its own among them, only
+through the `flushed` it reported (V4). A guarded commit is therefore on
+`f + 1` disks whatever mode a backup believes itself in. With fewer than
+`f + 1` reachable nothing commits. A replica that misses a peer starts
+flushing before it sends anything else.
+
+The marker ("fast from `p`", "guarded from `p`", "clean") lives in the
+replica's record area (`set_record`): "guarded from `p`" is written once
+everything through `p` is flushed, "fast from `p`" before the first
+`PrepareOk` sent from memory, "clean" at a planned stop after a flush.
+A replica acts fast only while its durable marker says fast: it starts
+every view guarded, and goes fast only when its primary names fast and
+"fast from `p`" has become durable, and only if the primary still has more
+than `f + 1` reachable when it does. A group of one is always guarded and
+never writes "fast": it acknowledges from its disk.
 
 ### V7 View change
 As VR Revisited 4.2 and 5.3. A replica that hears nothing from the
@@ -173,27 +211,61 @@ what lets a replica that restarts without its state learn that a view
 change was under way (8.2). The
 new primary takes the log of the highest log view, then the highest op,
 and the highest commit number, from `f + 1` `DoViewChange`s, its own
-among them; fetches the bodies it
-lacks; truncates any divergent suffix of its own; and sends `StartView`
-with the same headers. A backup truncates to the new primary's log where
-the parent chain shows it diverges and fetches what it lacks. A replica
-with an unresolved corrupt entry among those headers sends no
+among them; truncates any divergent suffix of its own, found by the
+parent chain; fetches the headers and bodies it lacks from the replica
+whose log it chose (`RequestHeaders`, `RequestPrepare`), which holds them,
+since a replica that does not sends no `DoViewChange`; and sends
+`StartView` with the same headers only once it holds every entry of that
+log after its commit number. If it cannot fetch them, the view-change
+timeout starts the next view. A backup that takes `StartView` truncates to
+the new primary's log where the parent chain shows it diverges, fetches
+what it lacks, and sends `PrepareOk` for the entries after the commit
+number (4.2, step 5), so the new primary can commit them. The new primary
+sends `StartView` again to each backup that has not answered in the view.
+A replica with an unresolved corrupt entry among those headers sends no
 `DoViewChange` (V9).
+
+**The view on disk before a message of it.** A replica makes its view
+durable in its record before it sends `StartViewChange`, and its view
+and log view before it sends `StartView` or its first `PrepareOk` of a
+view it has just entered. VR Revisited lets a replica that "records its
+state on disk before sending messages" rejoin from its disk (4.3); a
+replica that rejoins from its disk here (V8) is such a replica only if its
+view is among that state. Without it: a replica sends `StartViewChange`
+and `DoViewChange` for view `v + 1`, crashes, rejoins from its disk in
+view `v` and answers `PrepareOk` to the old primary, which commits an
+entry its delayed `DoViewChange` does not hold; that message then helps
+start view `v + 1` without the entry. A `DoViewChange` is sent after the
+`StartViewChange` that needed the same record, so it waits for no write
+of its own. The cost is two record writes on each replica a view change,
+the view and then the log view, off the normal path.
 
 ### V8 Recovery
 On restart a replica opens its log (`add-wal`, policy `Report`) and reads
 its marker.
 - **Guarded or clean, and the log's report has no corrupt hole:** it
-  rejoins from its disk as a replica out of touch, catching up (V9). Any
-  entry it lost in the log's unjudged range counts as a disk failure of
-  this replica under V2.
+  rejoins from its disk as a replica out of touch, in the view and log view
+  its record holds (V7), catching up (V9). It trusts its log only up to its
+  application's checkpoint and as far as the log chains to a header of its
+  view's primary, and reports nothing above that prepared until it has
+  verified it, since its record does not hold the commit number and a
+  later view may have replaced its suffix (5.2). Any entry it lost in the
+  log's unjudged range counts as a disk failure of this replica under V2.
 - **Fast, or a corrupt hole:** it takes status `recovering`, sends
-  `Recovery` with a fresh nonce (a counter in its record, raised and made
-  durable at each start: the paper's second way, since the core reads no
-  clock) and the op of its application's checkpoint (5.1), and waits for `f + 1` `RecoveryResponse`s
-  with its nonce from replicas whose status is normal in the latest view,
-  the primary among them; it neither votes nor answers until then, and
-  then repairs or truncates its log to the primary's.
+  `Recovery` with a fresh nonce and the op of its application's checkpoint
+  (5.1), and waits for `f + 1` `RecoveryResponse`s with its nonce from
+  replicas whose status is normal in the latest view, the primary among
+  them; it neither votes nor answers until then, and then repairs or
+  truncates its log to the primary's.
+- **The nonce** has two parts: an incarnation, drawn by the driver when the
+  replica's log is made and kept in its record, and a counter in the
+  record, raised at each start (the paper's second way, 4.3, since the core
+  reads no clock). Both are durable before `Recovery` is sent. A
+  replacement's log is made anew, so its incarnation differs from its
+  predecessor's, and a response to the predecessor's `Recovery` still in
+  flight is never taken for one to its own (8.2). The driver's draw is an
+  input of the core like any other, so `step` stays deterministic; the
+  simulator draws it from its seed.
 - A set poisoned by a failed sync is reopened; each of its replicas then
   restarts as above.
 - A replica that would be the primary of a view being changed to while it
@@ -223,20 +295,44 @@ receives the application's checkpoint in chunks (`NewState`), which its
 application installs, and resets its log to continue after the
 checkpoint's op (`add-wal`, `reset`).
 
+**Trust by the chain, not by the sender.** A replica answers
+`RequestPrepare`, `RequestHeaders` and `GetState` from what it holds in
+any status but `starting`, `recovering` and `stopped`, and a checkpoint
+only at or below its commit number. A requester takes a fetched header or
+entry only where it chains to a header it already trusts: one of its own
+log at or below its commit number, or one a `Prepare`, `StartView` or
+`RecoveryResponse` of its view's primary carried, or, for a new primary,
+the `DoViewChange` whose log it chose. So the sender's status never
+matters, and a new primary can fetch while every other replica is still
+in `view_change`, where VR Revisited answers state transfer only from a
+normal replica (5.2) and leaves the new primary's own fetch unspecified
+(5.3).
+
 ### V10 Trimming
 A replica trims its log below both `committed` and its application's
-synced checkpoint.
+synced checkpoint, and keeps at least `retain` entries below `committed`,
+a setting of the group, so a replica out of touch for a short time catches
+up from the log without a state transfer (5.1).
 
 ### V11 A declared loss
 A `recovering` replica that has not recovered within the recovery timeout,
-retried, reports `Stopped` with its highest flushed op and `W`. Its group
-serves nothing while `f + 1` of its replicas are recovering. An operator
-declares the loss with `declare_loss(group, from)` on the replica chosen as
-the source, normally the one with the highest flushed op: it starts a new
-view as primary with its own log, and the others recover from it, truncating
-what it lacks. Each replica's application is told the op the group
-continues from. What else depended on the lost entries is the
-application's to repair.
+retried, reports `Stopped` with its highest flushed op and `W`, and keeps
+recovering: `f + 1` normal responses still end it. Its group serves
+nothing while `f + 1` of its replicas are recovering. An operator declares
+the loss with `declare_loss(group, from)` on the replica chosen as the
+source, normally the one with the highest flushed op. The source truncates
+its log after `from`, takes the next view it would lead above every view
+it knows, makes that view and its log view durable, and starts it as
+primary, sending `StartView` marked as declared. A `stopped` or
+`recovering` replica of the group takes a declared `StartView` of a view
+above its own as the end of its recovery: it truncates to the source's log
+by the parent chain, records the view, and becomes a backup. Without the
+mark it could not, since recovery needs `f + 1` normal replicas and the
+source is the only one. Each replica's application is told the op the
+group continues from (`LossDeclared`). What else depended on the lost
+entries is the application's to repair. Declaring is the operator's act:
+one declaration a stop, on one replica; two on different replicas would
+start two logs, which no protocol can prevent, and `docs/vsr.md` says so.
 
 ### V12 The bus and retransmission
 As the note's *I/O*: send from registered memory or refuse; lend received
@@ -244,28 +340,35 @@ messages in place; hold and release; report reachability. Messages may be
 lost, duplicated, reordered or delayed; never altered unnoticed. A refused
 send is a lost message. So every message the protocol waits on is sent
 again on a timer until it is answered or no longer needed: `Prepare` until
-`PrepareOk` from every backup or commit, `Commit` at each heartbeat, the
-view-change messages until the view starts, `Recovery` until recovered,
-fetches until filled. Every message is handled idempotently, and one of an
-older view is ignored. `NetBus<T: Transport>` and `LocalBus` pass one
-conformance suite.
+`PrepareOk` from every backup or commit, `Commit` at each heartbeat (each
+answered by a `PrepareOk`, which repairs a lost report of `flushed`), the
+view-change messages until the view starts, `StartView` until each backup
+has answered in the view, `Recovery` until recovered, fetches until filled,
+`StartEpoch` until answered (V17). Every message is handled idempotently,
+and one of an older view is ignored. `NetBus<T: Transport>` and `LocalBus`
+pass one conformance suite.
 
 ### V13 Timers
 Heartbeat, view-change timeout, peer-missed timeout, retransmission and
 recovery timeouts are settings of each group (first principle 6), read from
-the driver's clock.
+the driver's clock. The plan refuses a peer-missed timeout that is not
+shorter than the view-change timeout, and a heartbeat that is not shorter
+than the peer-missed timeout: a replica must start its flush before it
+starts a view change, and an idle primary must hear from its backups
+before it would judge them missing.
 
 ### V14 Messages
 | Message | From → to | Carries |
 |---|---|---|
-| `Prepare` | primary → backups | an entry |
-| `PrepareOk` | backup → primary | op, `flushed` |
-| `Commit` | primary → backups | commit number |
+| `Prepare` | primary → backups | an entry; the group's mode (V6) |
+| `PrepareOk` | backup → primary | op, cumulative, and `flushed`; sent for a prepare, when `flushed` rises, and in answer to `Commit` |
+| `Commit` | primary → backups | commit number; the group's mode |
 | `RequestPrepare` | any → peer | op range |
+| `RequestHeaders`, `Headers` | any → peer, back | op range; the headers in it, newest first, so a requester walks the chain back to where its log leaves the other's |
 | `StartViewChange` | any → all | new view |
 | `DoViewChange` | any → new primary | log view, op, commit, last `pipeline` headers |
-| `StartView` | new primary → all | op, commit, last `pipeline` headers |
-| `Recovery` | recovering → all | nonce |
+| `StartView` | new primary → all | op, commit, last `pipeline` headers; marked declared for a declared loss (V11) |
+| `Recovery` | recovering → all | nonce (incarnation, counter); checkpoint op |
 | `RecoveryResponse` | normal → recovering | nonce, view; from the primary: op, commit, last `pipeline` headers |
 | `GetState`, `NewState` | lagging or joining → a normal replica, back | checkpoint op; a chunk |
 | `Reconfigure` | an entry, as `Prepare` | the next configuration |
@@ -302,7 +405,10 @@ randomness. Timeouts are counted in ticks inside the replica, as
 TigerBeetle counts them, with backoff and with jitter from a generator
 seeded by the group's settings and the replica's index. Outputs go into a
 buffer of planned size; when it is full the replica drops what the
-protocol resends (V12) and keeps what it does not. Two replicas given
+protocol resends (V12) and keeps what it does not. The plan sizes the
+buffer for the most journal requests and events one step can give, so a
+full buffer only ever drops messages, and a step never fails for want of
+room. Two replicas given
 the same inputs in the same order are in the same state, byte for byte,
 which the stress simulator checks by running each replica twice.
 
@@ -312,9 +418,13 @@ endpoints in order; its **epoch** numbers its configurations from 0. Both
 are in every replica's record, and every message carries the epoch.
 
 - **Asking.** `reconfigure(group, next)` on the primary, where `next` has
-  at least three replicas, or exactly one, and at most the largest
-  configuration planned. The new threshold is the largest `f'` with
-  `2f' + 1` at most its size. The primary seals a `Reconfigure` entry
+  `2f' + 1` replicas for some `f' ≥ 1`, or exactly one, no endpoint twice,
+  and at most the largest configuration planned; its threshold `f'` is
+  given by its size. A configuration of even size is refused. VR Revisited
+  allows one, with quorums of `K − f` (2.2), but every quorum here counts
+  `f + 1`, and two sets of `f + 1` in four replicas need not meet; an even
+  group tolerates no more failures than the odd one below it. The primary
+  seals a `Reconfigure` entry
   holding `next` and from that moment refuses every other submission with
   `Reconfiguring`: it is the last entry of its epoch.
 - **Committing.** The entry is prepared and committed as any other. It is
@@ -326,16 +436,24 @@ are in every replica's record, and every message carries the epoch.
 - **The new group.** A replica of the next configuration, old or joining,
   that learns of the epoch records it, sets its view to 0, and takes
   status `transitioning`. It brings its log up to the epoch's last op by
-  state transfer from old replicas and new ones, then takes status normal
-  in view 0 of the new epoch and sends `EpochStarted` to the replicas
-  that leave. The new epoch starts in view 0 whatever view the old one
-  ended in, or two primaries could arise from `StartEpoch`s of different
-  views (8.3).
+  state transfer from old replicas and new ones, flushes its log through
+  that op, and makes the epoch, both configurations and view 0 durable in
+  its record; only then does it take status normal in view 0 of the new
+  epoch and send `EpochStarted` to the replicas that leave. The flush is
+  what lets those replicas remove their logs: before it, the new group
+  might hold the old epoch's last entries in memory alone, and the
+  exposure bound, which counts a view's `durable`, says nothing of them.
+  A replica of the new group that receives `StartEpoch` again once it has
+  started answers `EpochStarted` again (7.1.1). The new epoch starts in
+  view 0 whatever view the old one ended in, or two primaries could arise
+  from `StartEpoch`s of different views (8.3).
 - **Leaving.** A replica that is not in the next configuration answers
   state transfer until `f' + 1` replicas of the new group have sent
   `EpochStarted`; then it reports `Retired`, and its log is removed
-  (`add-wal`, `remove`). Until then it resends `StartEpoch` on a timer to
-  the new replicas it has not heard from.
+  (`add-wal`, `remove`). Every old replica, leaving or staying, resends
+  `StartEpoch` on a timer to the joining replicas it has not heard
+  `EpochStarted` from, so joining replicas learn of the epoch when no
+  replica leaves, as when a group grows.
 - **Old epochs.** A replica accepts no message of an earlier epoch and
   answers its sender with `NewEpoch`. A message of a later epoch makes it
   learn that epoch first.
@@ -386,14 +504,38 @@ are in every replica's record, and every message carries the epoch.
 - **T11** A replica given the same inputs in the same order reaches the
   same state and gives the same outputs.
 
+## Liveness (checked by stateright and the stress simulator)
+Each is an `Eventually` property on the paths of a model that end with no
+fault left to inject, and is checked by the stress simulator once its
+faults stop.
+
+- **L1** With `f + 1` replicas, the primary among them, up and in touch,
+  every submitted entry is committed, applied on every replica in touch,
+  and acknowledged, at `W = 0` too, with no later submission.
+- **L2** With `f + 1` replicas up and in touch, a view change that has
+  started ends in a view with a primary.
+- **L3** A recovering replica with `f + 1` normal replicas in touch, the
+  primary among them, recovers.
+- **L4** A backup whose `StartView` was lost takes the view.
+- **L5** A `Reconfigure` committed is followed by `f' + 1` replicas normal
+  in the new epoch, and every replica that leaves retires.
+- **L6** A declared loss ends with every replica of the group in touch
+  normal in the source's view.
+
 ## The driver's contract (checked by the explorer)
 1. In guarded mode a `PrepareOk` leaves only after the sync covering its
    entry has completed.
 2. A fast `PrepareOk` leaves only after the marker "fast from `p`" is
    durable.
-3. `flushed`, as reported, never exceeds what a power loss keeps.
+3. `flushed`, as reported, never exceeds what a power loss keeps, nor
+   covers an entry truncated away.
 4. A replica missing a peer starts its flush before it sends anything else.
 5. Every bus keeps the bus's promise (the conformance suite).
+6. A message of a view leaves only after that view, and for `StartView` and
+   `PrepareOk` its log view, are durable in the record (V7); `Recovery` only
+   after its nonce is (V8).
+7. `EpochStarted` leaves only after the log through the epoch's last op and
+   the record of the epoch are durable (V17).
 
 ## Risks / Trade-offs
 - Protocol-aware recovery is partial: a replica with a corrupt entry it
@@ -404,6 +546,9 @@ are in every replica's record, and every message carries the epoch.
 - A generated dispatch must read well for a protocol this size;
   `add-statechart` shows it first, and the fallback is hand-written dispatch.
 - One sync per core couples the guarded latency of every group on it.
+- A view on disk before a message of it (V7) adds two record writes on
+  each replica to every view change, and a fast marker one to every return
+  to fast mode: all off the normal path.
 - `W > 0` before G1 is the operator's risk; the default is 0 and
   `docs/vsr.md` says so.
 - A large change: five groups of tasks, each reviewed.
@@ -462,7 +607,7 @@ contract above. None is open.
 | Clarity, accuracy | Modes were stated per group; each replica decides its own | V6 |
 | Logic, depth | The log's corrupt holes and unjudged range did not reach recovery, so a replica could vote with a promised entry missing | V2, V8, V9 |
 | Assumptions | The protocol core must be a cheap value for stateright to clone and hash | *Decisions*: the protocol core is a value |
-| Assumptions | `add-statechart` is not yet proposed | *Decisions*: the fallback |
+| Assumptions | `add-statechart` is not yet proposed | *Decisions*: the fallback, no longer needed once `add-statechart` was done |
 | Fairness, accuracy | Raft was dismissed as needing "the disk on every step" | *Alternatives considered* |
 | Completeness | No list of messages, no word on duplicates or stale views | V5, V12, V14 |
 | Clarity | `Apply` did not say where the entry comes from once released | V5 step 6 |
@@ -471,3 +616,29 @@ contract above. None is open.
 | Implications | A failed sync takes every replica of a core down | *Decisions*, V8 |
 | Relevance | loom was promised for submissions across threads, which the crate does not offer | V1: none here; `mailbox_model` covers the queue |
 | Implications | UltraGraphDB's frame lacks two fields | *Migration Plan* |
+
+## Second review, against VR Revisited (2026-12-09)
+
+The contract read again beside the paper, section by section, and against
+itself, while writing its verification plan
+(`openspec/design/vsr-verification.md`, which holds the failure each gap
+allowed). Each gap is closed in the contract.
+
+| # | Gap | Paper | Where it is met |
+|---|---|---|---|
+| F1 | At `W = 0` an entry no later prepare followed was never acknowledged: nothing carried a backup's rising `flushed`; an idle primary heard from no backup | 4.1 (`Commit` gets no answer there) | V5 step 4, V12, V14 |
+| F2 | Each replica was to judge its mode by the peers it heard from, but a backup hears from no other backup | SAUCR, not the paper | V6: the primary decides and names it; guarded counts by `flushed` |
+| F3 | "Counted as a set" left open what a cumulative or duplicate `PrepareOk` counts | 4.1, step 4 (`PrepareOk` is cumulative) | V4: one row a voter, raised only |
+| F4 | Even configurations were allowed, with quorums of `f + 1` that need not intersect | 2.2 (`K − f`) | V17: `2f' + 1` or one |
+| F5 | A replica that voted in a view change and rejoined from its disk could act in the old view: 8.2's lost-commit scenario, which the round of `StartViewChange`s prevents only under the recovery protocol | 4.3, 8.2 | V7: the view durable before a message of it; driver's contract 6 |
+| F6 | A replacement's nonce counter started again, and could match a response to its predecessor's `Recovery` | 4.3, 8.2 | V8: incarnation and counter |
+| F7 | `StartView` was resent only "until the view starts"; a backup that lost it stayed in `view_change`; backups did not answer `StartView` with `PrepareOk` | 4.2, step 5 | V7, V12 |
+| F8 | The new primary's fetch during a view change had no one to answer it; no message walked headers back to a divergence | 5.2, 5.3 | V9: trust by the chain; V14: `RequestHeaders` |
+| F9 | Replicas could retire while the new group held the old epoch's last entries in memory alone | 7.1.2 | V17: flush and record before `EpochStarted`; driver's contract 7 |
+| F10 | Only leaving replicas resent `StartEpoch`, so a group that grew could leave a joiner uninformed; a duplicate `StartEpoch` had no answer | 7.1.1, 7.1.2, 8.3 | V17 |
+| F11 | A declared loss had others "recover from" a source that recovery, needing `f + 1` normal replicas, cannot use | 4.3 | V11: a declared `StartView` |
+| F12 | `flushed` could still count entries truncated away; a rejoining replica trusted a suffix a later view may have replaced | 5.2 | V4, V8; driver's contract 3 |
+| F13 | A group of one had a fast marker and a recovery it can never complete | 2.2 | V6 |
+| F14 | Timers were unordered, so a view change could start before the flush; a full output buffer could drop a journal request | 4.2 | V13, V16 |
+| F15 | No liveness property was stated, so a model could pass while the group stalled | 8.1, 8.2, 8.3 (liveness) | *Liveness*, L1 to L6 |
+| F16 | Trimming kept nothing beyond the checkpoint, so every short absence cost a state transfer | 5.1 | V10: `retain` |

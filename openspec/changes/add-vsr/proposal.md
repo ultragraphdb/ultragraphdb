@@ -32,7 +32,8 @@ builds the base protocol of that design.
     a view change carrying headers rather than whole logs, and a lagging
     replica fetching only what it lacks, found by the parent chain.
   - **Acknowledgement from memory, bounded.** The primary acknowledges op
-    `p` only while `p ≤ durable + W`; `W = 0` acknowledges from a quorum's
+    `p` only while the log from `durable`'s end to `p`'s end holds at most
+    `W` bytes; `W = 0` acknowledges from a quorum's
     disks. Fast and guarded modes after SAUCR, a mode marker synced before
     a replica acts under a mode, and recovery chosen by that marker. `W`
     defaults to 0 and stays there until `verify-vsr` passes G1.
@@ -55,12 +56,17 @@ builds the base protocol of that design.
   - **A declared loss**: a group that cannot recover stops, reports what it
     knows, and serves again only when an operator declares the loss on the
     replica chosen as the source.
-- **Checks** (`vsr-checking.md`): a stress simulator that drives the real
+- **Checks** (`vsr-checking.md`, planned in `vsr-verification.md`): the
+  protocol's rules on the replica's statechart checked when the crate
+  compiles, and types that leave wrong states unrepresentable; a stress simulator that drives the real
   replicas from a seed; stateright's actor model over the real
   replicas, in small bounded models, with the theorems as properties and
   the replica's statechart as the coverage map; longshore's explorer for
   the driver; deliberate bugs each found; `cargo-mutants` over the crate;
   the allocation guard; a real-kernel self-check (`vsr_uring`).
+- **Deterministic performance properties**, held as tests on the
+  simulator: messages and bytes per entry, round trips to an
+  acknowledgement, syncs per barrier, no copy of a body, no allocation.
 - **Measured** (X4 of the design note): the protocol's cost in CPU and bytes
   per entry, disk acknowledgement against memory acknowledgement, on one
   host over Unix sockets with injected delay; a first latency figure on a

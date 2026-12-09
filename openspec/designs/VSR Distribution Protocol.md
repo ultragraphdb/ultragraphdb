@@ -1,6 +1,7 @@
 # longshore_vsr: Viewstamped Replication
 
-Nov 4, 2026 · @Marvin Hansen · revised Dec 4, 2026: made general-purpose, with UltraGraphDB as its first user
+Nov 4, 2026 · @Marvin Hansen · revised Dec 4, 2026: made general-purpose, with UltraGraphDB as its first user · revised
+Dec 9, 2026: the gaps a second reading of VR Revisited found, closed (`add-vsr`'s design, *Second review*)
 
 A replication library for longshore. Groups of replicas agree on one log of opaque entries by Viewstamped Replication,
 acknowledging from memory with a bounded exposure and no silent loss, and with an optional fast path after CURP that
@@ -234,26 +235,33 @@ own bus runs it too.
 2. The primary holds the entry in memory, starts its journal write, and sends it as `Prepare` to every backup. A
    `Prepare` carries `committed`, so the common case needs no separate commit message.
 3. A backup accepts a `Prepare` in order, checking its parent checksum, verifies the body, holds it in memory, starts
-   its journal write, and answers `PrepareOk` with its `flushed`, waiting for no sync in fast mode.
+   its journal write, and answers `PrepareOk` with its `flushed`, waiting for no sync in fast mode. A `PrepareOk` is
+   cumulative, as in VR. The backup sends it again when its `flushed` rises and in answer to each `Commit`, so a primary
+   learns of every flush, at `W = 0` too, without waiting for a later prepare.
 4. With `f + 1` holding the entry, counting itself, the primary advances `committed`, hands the entry to its application
-   and reports it acknowledged, under the exposure bound below.
+   and reports it acknowledged, under the exposure bound below. It keeps, for each replica, the highest op reported
+   prepared and the highest reported flushed: `committed` and `durable` are the `(f + 1)`-th highest of each.
 5. Every replica flushes in the background, continuously and without waiting on the protocol. A backup hands an entry
    to its application once a `Prepare` or `Commit` names it committed, so a store never holds an entry a view change
    could replace.
 
-**The exposure bound.** The primary acknowledges op `p` only while `p ≤ durable + W`, where `W` is a setting of the group
-in bytes. A slow disk therefore slows acknowledgements instead of widening what a whole-group failure can lose. `W` is
+**The exposure bound.** The primary acknowledges op `p` only while the log from the end of `durable` to the end of `p`
+holds at most `W` bytes, where `W` is a setting of the group. A slow disk therefore slows acknowledgements instead of widening what a whole-group failure can lose. `W` is
 what the operator trades: at 0 the protocol waits on a quorum's disks, the classical behaviour. A group stays at 0 until
 gate G1 passes. A group whose loss would cost more than its writes, such as a store of metadata others depend on, keeps
 it at 0.
 
 ## Modes
 
-A group runs in one of two modes, per the replicas it can reach:
+A group runs in one of two modes, per the replicas its primary can reach. The primary decides, since a backup hears from
+no other backup, and names the mode in every `Prepare` and `Commit`; a backup that misses its primary takes guarded mode
+on its own:
 
 - **Fast**, more than `f + 1` replicas reachable: `PrepareOk` means held in memory.
 - **Guarded**, exactly `f + 1` reachable: each replica syncs an entry before `PrepareOk`, having first flushed everything it
-  held. In a group of three, one failure means guarded, so a second failure finds the data on disk.
+  held, and the primary counts a replica as holding an entry only through the `flushed` it reported, so a guarded commit
+  is on `f + 1` disks whatever a backup believes. In a group of three, one failure means guarded, so a second failure
+  finds the data on disk. A group of one is always guarded.
 
 With fewer than `f + 1` reachable, the primary commits nothing.
 
@@ -269,10 +277,12 @@ A replica syncs a mode marker before it acts under a mode: "guarded from `p`" on
 A replica restarting reads its mode marker.
 
 - **Marker guarded, or a clean shutdown's:** it promised nothing past its disk. It rejoins from its disk as a replica that
-  has been out of touch, and catches up.
+  has been out of touch, and catches up. VR allows this only to a replica that records its state before it sends a
+  message (4.3), so a replica makes its view durable before it sends a message of that view.
 - **Marker fast:** it may have promised entries it no longer holds. It takes status `recovering`, and neither votes nor
   answers until it holds a state at least as recent as when it failed, or an entry it prepared could be forgotten in a
-  view change. It sends `Recovery` with a fresh nonce and waits for `f + 1` responses in the latest view from replicas
+  view change. It sends `Recovery` with a fresh nonce, an incarnation drawn when its log was made and a counter raised at each start,
+  so a replacement never takes a response meant for its predecessor, and waits for `f + 1` responses in the latest view from replicas
   whose status is normal, one of them the primary, as VR Revisited specifies.
 
 VR's recovery sends the whole log. Here a replica holds its application's checkpoint and its journal through `flushed`,
@@ -488,10 +498,11 @@ phases through the binaries* holds the full tables.
 
 A group's configuration is its replicas' endpoints in order, and its epoch numbers its configurations from 0. Both are in
 every replica's record, and every message carries the epoch. The application asks the primary to `reconfigure` to a next
-configuration of at least three replicas, or exactly one. The primary seals a `Reconfigure` entry, the last of its epoch,
+configuration of `2f' + 1` replicas, at least three, or exactly one: quorums here are `f + 1`, which in a group of even
+size need not intersect. The primary seals a `Reconfigure` entry, the last of its epoch,
 and refuses submissions until the next epoch serves. When the entry commits, the old replicas take status
-`transitioning`; the replicas of the next configuration bring their logs up to the epoch's last entry by state transfer
-and start the new epoch in view 0, whatever view the old one ended in; the replicas that leave answer state transfer
+`transitioning`; the replicas of the next configuration bring their logs up to the epoch's last entry by state transfer,
+flush them through it, and start the new epoch in view 0, whatever view the old one ended in; the replicas that leave answer state transfer
 until `f' + 1` of the new group have started, and then retire and remove their logs. A replica accepts no message of an
 earlier epoch and answers its sender with the new one.
 

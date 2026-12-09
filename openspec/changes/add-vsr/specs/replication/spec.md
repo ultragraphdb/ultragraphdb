@@ -36,14 +36,26 @@ entries, given to each replica's log when it is created.
 The primary SHALL seal and journal a submitted entry and send it as a
 prepare to every backup, with at most the pipeline depth uncommitted. A
 backup SHALL accept prepares in op order with their chain checked, and
-answer with its `flushed`. With `f + 1` holding an entry the primary SHALL
-commit it and hand it to its application; every replica SHALL hand
-committed entries to its application in op order. A replica other than
-the primary SHALL refuse a submission, naming the primary.
+answer with a cumulative `PrepareOk` carrying its `flushed`; it SHALL
+send `PrepareOk` again when its `flushed` rises, and in answer to every
+`Commit`. The primary SHALL keep for each voting replica the highest op it
+reported prepared and the highest it reported flushed, only ever raised,
+and SHALL commit through the `(f + 1)`-th highest prepared op, itself
+counted, and hand committed entries to its application; every replica
+SHALL hand committed entries to its application in op order. A replica
+other than the primary SHALL refuse a submission, naming the primary.
 
 #### Scenario: Committed and applied in order
 - **WHEN** a primary of three replicas is given ten entries
 - **THEN** each replica's application receives the ten in op order, each once
+
+#### Scenario: Answers duplicated and reordered
+- **WHEN** the primary receives the same backups' `PrepareOk`s again and in another order
+- **THEN** its committed and durable ops are those of the answers taken once, in order
+
+#### Scenario: An idle group at W = 0
+- **WHEN** a group with `W = 0` is given one entry and nothing after it
+- **THEN** the entry is acknowledged once `f + 1` replicas have flushed it, without waiting for a later submission or a heartbeat
 
 #### Scenario: Submitted to a backup
 - **WHEN** an entry is submitted to a backup
@@ -64,30 +76,57 @@ flushed. `W` SHALL default to 0.
 - **THEN** acknowledgements stop one entry past `durable`, while prepares continue up to the pipeline
 
 ### Requirement: Fast and guarded modes
-Each replica SHALL decide its own mode by the peers it has heard from
-within the peer-missed timeout: fast with more than `f + 1` of its group
-reachable, itself counted, and guarded with exactly `f + 1`, where it
-answers a prepare only once the prepare is flushed; a primary with fewer
-SHALL commit nothing. A replica missing a peer SHALL start flushing before
-it sends anything else. A replica SHALL make its mode marker durable
-before it acts under the mode.
+The primary SHALL decide its group's mode by the backups it has heard from
+within the peer-missed timeout, fast with more than `f + 1` of its group
+reachable, itself counted, and guarded otherwise, and SHALL name the mode
+in every prepare and commit. A backup SHALL take the mode its primary
+names, and guarded mode on its own when it misses the primary. In guarded
+mode a replica SHALL answer a prepare only once it is flushed, and the
+primary SHALL count each replica, itself included, as holding an entry
+only through the `flushed` it reported; with fewer than `f + 1` reachable
+nothing SHALL commit. A replica missing a peer SHALL start flushing before
+it sends anything else. A replica SHALL start every view guarded and act
+fast only while its durable marker says fast. A group of one SHALL always
+be guarded.
 
 #### Scenario: One replica lost
 - **WHEN** one of three replicas stops answering
 - **THEN** the others flush, enter guarded mode, and every later acknowledgement follows a flush on both
 
+#### Scenario: A backup that believes it is fast
+- **WHEN** the primary is guarded and a backup answers a prepare from memory
+- **THEN** the primary does not count that backup as holding the entry until the backup reports it flushed
+
+#### Scenario: Back to fast
+- **WHEN** a lost replica returns to a guarded group of three
+- **THEN** the primary names fast, and each replica answers from memory only after its marker "fast from `p`" is durable
+
 ### Requirement: View change
 On a primary's silence the replicas SHALL change views as VR Revisited
 specifies: the new primary SHALL take the log of the highest log view and
 then the highest op among `f + 1` `DoViewChange` messages, which carry the
-headers of each replica's last `pipeline` entries, fetch the bodies it
-lacks, and start the view; backups SHALL truncate a divergent suffix by the
-parent chain and fetch what they lack. A replica with an unrepaired
-corrupt entry among those headers SHALL send no `DoViewChange`.
+headers of each replica's last `pipeline` entries, fetch the headers and
+bodies it lacks from the replica whose log it chose, and start the view
+only once it holds every entry of that log after its commit number;
+backups SHALL truncate a divergent suffix by the parent chain, fetch what
+they lack, and answer `StartView` with `PrepareOk`, and the new primary
+SHALL send `StartView` again to each backup that has not answered in the
+view. A replica SHALL make its view durable before it sends a message of
+that view, and its log view before it sends `StartView` or its first
+`PrepareOk` of the view. A replica with an unrepaired corrupt entry among
+those headers SHALL send no `DoViewChange`.
 
 #### Scenario: The primary fails
 - **WHEN** the primary of three replicas crashes with prepares in flight
 - **THEN** a new primary starts the next view, and every entry acknowledged before the crash is in its log
+
+#### Scenario: A voter restarts from its disk
+- **WHEN** a guarded replica sends `StartViewChange` and `DoViewChange` for the next view, crashes before they arrive, and restarts from its disk
+- **THEN** it restarts in the next view, answers no prepare of the old one, and no entry the old primary commits afterwards is missing from the next view
+
+#### Scenario: StartView lost
+- **WHEN** the new primary's `StartView` to one backup is lost
+- **THEN** it is sent again until that backup answers in the view
 
 ### Requirement: Recovery by the marker
 A replica's log SHALL be made in one of three ways its caller names:
@@ -99,9 +138,17 @@ guarded or clean marker and no corrupt entry reported by its log, it SHALL
 rejoin from its disk; with a fast marker or a corrupt entry it SHALL take
 status `recovering`, send `Recovery` with a fresh nonce, and neither vote
 nor answer until `f + 1` normal replicas of the latest view, the primary
-among them, have answered with its nonce. A replica whose disk lost an
-entry it had reported flushed SHALL count as failed until the entry is
-repaired.
+among them, have answered with its nonce. The nonce SHALL be an
+incarnation drawn when the replica's log is made together with a counter
+raised at each start, both durable before `Recovery` is sent. A replica
+that rejoins from its disk SHALL do so in the view its record holds, and
+SHALL report as prepared only what chains to a header of that view's
+primary. A replica whose disk lost an entry it had reported flushed SHALL
+count as failed until the entry is repaired.
+
+#### Scenario: A replacement's nonce
+- **WHEN** a replacement starts while responses to its predecessor's `Recovery` are still in flight
+- **THEN** it takes none of them, since its incarnation differs
 
 #### Scenario: A fast replica restarts
 - **WHEN** a replica restarts with a fast marker
@@ -120,23 +167,41 @@ A lagging replica SHALL fetch only the entries it lacks, from where its
 log leaves the primary's by the parent chain. A replica behind the
 primary's trimmed log SHALL receive the application's checkpoint in chunks
 and reset its log to continue after the checkpoint's op. A corrupt entry SHALL be fetched from a
-peer and repaired in place.
+peer and repaired in place. A replica SHALL answer fetches of headers,
+entries and checkpoints in every status but starting, recovering and
+stopped, a checkpoint only at or below its commit number, and a requester
+SHALL take a fetched header or entry only where it chains to a header it
+already trusts. A replica SHALL trim only below `committed` and its
+application's synced checkpoint, keeping at least `retain` entries below
+`committed`.
 
 #### Scenario: Behind the trimmed log
 - **WHEN** a replica rejoins after the others have trimmed past its last entry
 - **THEN** it installs a checkpoint and then follows the log after it
+
+#### Scenario: A fetched entry that does not chain
+- **WHEN** a replica is sent an entry whose checksum holds but which does not chain to a header it trusts
+- **THEN** it does not take the entry, and fetches it again elsewhere
 
 ### Requirement: A declared loss
 A `recovering` replica SHALL report that it has stopped when it cannot
 recover within its timeout, retried, with its highest flushed op and `W`; its
 group SHALL serve nothing while `f + 1` replicas are recovering. An
 operator SHALL declare the loss on the replica chosen as the source, which
-starts a new view with its own log; the others SHALL recover from it, and
-every application SHALL be told the op the group continues from.
+truncates its log after the op named, makes a view above every view it
+knows durable, and starts it as primary with a `StartView` marked as
+declared; a stopped or recovering replica SHALL take a declared
+`StartView` of a later view as the end of its recovery, truncating to the
+source's log, and every application SHALL be told the op the group
+continues from.
 
 #### Scenario: All three lose their memory
 - **WHEN** all replicas of a group in fast mode crash at once
 - **THEN** the group serves nothing until a loss is declared, and reports how far each replica had flushed
+
+#### Scenario: The loss declared
+- **WHEN** the operator declares the loss on the replica with the highest flushed op
+- **THEN** the other replicas become its backups in the declared view, each truncated to its log, and every application is told the op the group continues from
 
 ### Requirement: Any bus, with retransmission
 The protocol SHALL send and receive only through the bus trait, which
@@ -180,14 +245,16 @@ A group's replicas SHALL be changed while it serves, as VR Revisited
 section 7 specifies: a `Reconfigure` entry holding the next configuration
 is the last of its epoch, after which the primary refuses submissions;
 when it commits, the replicas of the next configuration bring their logs
-up to it by state transfer, start the next epoch in view 0, and tell the
-replicas that leave, each of which retires only after `f' + 1` replicas
-of the new group have started the epoch. Every message SHALL carry its
+up to it by state transfer, flush their logs through it and make the
+epoch durable, start the next epoch in view 0, and tell the replicas that
+leave, each of which retires only after `f' + 1` replicas of the new group
+have started the epoch. Every old replica SHALL resend `StartEpoch` to the
+joining replicas it has not heard from. Every message SHALL carry its
 epoch; a replica SHALL accept none of an earlier epoch and tell its
 sender of the later one. A replica SHALL be addable as a learner, which
 follows without a vote and is counted in no quorum. The next
-configuration SHALL have at least three replicas, or one, and no more
-than the group was planned for.
+configuration SHALL have `2f' + 1` replicas for some `f' ≥ 1`, or one, no
+endpoint twice, and no more than the group was planned for.
 
 #### Scenario: A replica replaced
 - **WHEN** a group of three is reconfigured to drop one replica and take a new one, with entries submitted before, during and after
@@ -200,6 +267,14 @@ than the group was planned for.
 #### Scenario: The primary fails during a reconfiguration
 - **WHEN** the primary crashes after preparing a `Reconfigure` entry
 - **THEN** the old group's new primary accepts no submission, completes or discards the entry as its view change decides, and at no time do two replicas act as primary of one epoch and view
+
+#### Scenario: A configuration of even size
+- **WHEN** a group of three is asked to reconfigure to four replicas
+- **THEN** the request is refused as a configuration error, and the group serves on in its epoch
+
+#### Scenario: A group grown with no replica leaving
+- **WHEN** a group of three grows to five and the first `StartEpoch` to each joining replica is lost
+- **THEN** the old replicas send it again, and the joining replicas start the epoch
 
 #### Scenario: A message of an old epoch
 - **WHEN** a replica of the new epoch receives a message of the old one

@@ -1,13 +1,15 @@
 Each group ends with a review of its own diff; its findings are fixed before
 the next group starts. The no-mistakes gate runs once, at the end of the
 change. `add-wal` is done first, with the given identity and `reset` this
-change needs. `add-statechart` is done first if it can be; if not, the
-replica starts as hand-written dispatch with the same states and marks
-(design, *Decisions*) and moves to the declaration when it lands.
+change needs; `add-statechart` is done. Tests are written before the code
+they hold, in the order of `openspec/design/vsr-verification.md`, *The
+order of work*.
 
 ## 0. The contract
 - [ ] 0.1 `design.md`: the replica's statechart in full; each message's header fields and body; the state tables of a replica and of a group; an answer for every bound that can be reached, completing V1 to V17, T1 to T11 and the driver's contract
-- [ ] 0.2 Independent review of the contract, V7 to V9 above all; corrections made there first, and in `openspec/design/VSR Distribution Protocol.md` and `vsr-checking.md` where the review changes the contract (both already brought in line with this proposal on loom)
+- [ ] 0.2 Independent review of the contract, V7 to V9 above all; corrections made there first, and in `openspec/design/VSR Distribution Protocol.md` and `vsr-checking.md` where the review changes the contract (both already brought in line with this proposal on loom, and with the second review against VR Revisited, F1 to F16)
+- [ ] 0.3 `vsr-verification.md` reviewed: the replica's chart as the contract's, its compile-time rules, the order of work, the budgets B1 to B3 (accepted as starting budgets, set again relative to the first measurements if those diverge), the time budgets of the checks on CI
+- [ ] 0.4 Before group 4, a change of its own to `longshore_statechart`: coverage counters sharded per thread, and no counting in explored builds (`vsr-verification.md`, *The cost of checking at scale*)
 
 ## 1. The crate
 - [ ] 1.1 `crates/longshore_vsr` (Apache headers, workspace lints, `publish = false`, not in the facade); `openspec/project.md`'s crate list
@@ -18,7 +20,7 @@ replica starts as hand-written dispatch with the same states and marks
 
 ## 2. The protocol core, a value
 - [ ] 2.0 `step`: the inputs and outputs of V16, ticks, timeouts with backoff and seeded jitter, the nonce in the record; a test that two replicas given the same inputs agree byte for byte
-- [ ] 2.1 The replica's states and dispatch (`statechart!`, or the fallback); normal operation, the pipeline, `Apply`, the exposure bound in bytes
+- [ ] 2.1 The replica's states and dispatch (`statechart!`), its drawing `model/replica.txt`, the protocol's rules on its graph as `const` checks with a refused fixture each; normal operation, the cumulative rows, the pipeline, `Apply`, the exposure bound in bytes, a rising `flushed` reported
 - [ ] 2.2 Modes, each replica's own, and the marker in the record area
 - [ ] 2.3 Retransmission on timers; idempotence; older views ignored
 - [ ] 2.4 View change with the last `pipeline` headers; the vote withheld over a corrupt entry
@@ -36,12 +38,13 @@ replica starts as hand-written dispatch with the same states and marks
 ## 4. Checks
 - [ ] 4.1 The actor models of `vsr-checking.md` over the protocol core, with T1 to T11, each model's reachability properties, and coverage of the statechart by their union; the models of a reconfiguration among them (`replace`, `grow_shrink`, `reconfigure_view_change`, `learner`)
 - [ ] 4.1b The stress simulator: the real replicas of several groups driven from one seed, with messages lost, duplicated, reordered and delayed, crashes with and without memory, disk faults and membership changes; T1 to T11 after every step; each replica run twice to check it is deterministic; a failing run replayed from its seed; fuzz targets for every message's parser
-- [ ] 4.2 The driver's exploration on the simulator, items 1 to 4 of the driver's contract; item 5 by the conformance suite on `SimIo`, `PosixIo` and `UringIo`
+- [ ] 4.1c The deterministic performance properties P1 to P9 of `vsr-verification.md` as tests on the simulator
+- [ ] 4.2 The driver's exploration on the simulator, items 1 to 4, 6 and 7 of the driver's contract; item 5 by the conformance suite on `SimIo`, `PosixIo` and `UringIo`
 - [ ] 4.3 Deliberate bugs (`--cfg longshore_mutant`), each found; `cargo-mutants` over the crate in `scripts/test-mutants.sh`
 - [ ] 4.4 The allocation guard; `vsr_uring` in `scripts/test-linux.sh`: three replicas over TCP and Unix-domain sockets on one host, on `io_uring` and `epoll`
 - [ ] 4.5 Review of group 4
 
 ## 5. Measurement and documentation
 - [ ] 5.1 X4 of the note: CPU and bytes per entry, `W = 0` against `W > 0`, on one host over Unix-domain sockets with injected delay; a first latency figure on the Spark pair, stated as deciding nothing; results in `bench/results/`
-- [ ] 5.2 `docs/vsr.md`: the API, sizing, the format, the failure model and what it promises, modes and `W` with its default and why, recovery, membership changes and how an operator runs one, a declared loss, how an application gets exactly-once, what the crate does not do
+- [ ] 5.2 `docs/vsr.md`: the API, sizing, the format, the failure model and what it promises, modes and `W` with its default and why, recovery, membership changes and how an operator runs one, a declared loss, how an application gets exactly-once, how it keeps applying deterministic (VR Revisited 4.4: values it would read from a clock or a random source are chosen before the entry is submitted and carried in it), what the crate does not do
 - [ ] 5.3 Review of group 5
