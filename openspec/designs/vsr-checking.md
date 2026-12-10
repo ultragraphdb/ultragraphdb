@@ -4,7 +4,9 @@ Dec 4, 2026 · @Marvin Hansen
 
 How the replication crate and its log are checked: stateright for the protocol, longshore's own explorer for the log and
 the driver, loom only where threads meet, and a graph of each replica's state machine to show what the checks reached and
-what they missed. The design they check is `VSR Distribution Protocol.md`. Nothing here is built.
+what they missed. The design they check is `VSR Distribution Protocol.md`. Nothing here is built. `vsr-verification.md`
+turns this into a plan: the replica's chart in full, the rules checked on it when the crate compiles, the order in which
+the tests are written, the evidence for speed, and the gaps a second reading of VR Revisited found (Dec 9, 2026).
 
 Lean is not used in longshore. It stays in UltraGraphDB, whose proofs take the theorems below as given.
 
@@ -22,12 +24,15 @@ below, and the level below checks it:
 
 1. In guarded mode a `PrepareOk` leaves only after the sync covering its entry has completed.
 2. A fast `PrepareOk` leaves only after the marker "fast from `p`" is synced.
-3. `flushed`, as reported, never exceeds what a power loss keeps.
+3. `flushed`, as reported, never exceeds what a power loss keeps, nor covers an entry truncated away.
 4. A replica missing a peer starts its flush before it sends anything else.
 5. A bus loses, duplicates, reorders and delays messages, and alters none unnoticed.
+6. A message of a view leaves only after the view, and for `StartView` and `PrepareOk` the log view, are durable;
+   `Recovery` only after its nonce is.
+7. `EpochStarted` leaves only after the log through the epoch's last op and the epoch's record are durable.
 
-The actor model's network is that of 5, and its storage is what 1 to 4 make true. The driver's exploration and the bus
-conformance suite check 1 to 5 against the real code.
+The actor model's network is that of 5, and its storage is what 1 to 4, 6 and 7 make true. The driver's exploration and
+the bus conformance suite check 1 to 7 against the real code.
 
 ## The protocol in stateright's actor model
 
@@ -66,6 +71,11 @@ the old one committed, in its place; no entry is prepared in an epoch after its 
 have at most one primary; a replica retires only when `f' + 1` of the new group have started, and a learner is counted
 in no quorum. And a replica given the same inputs in the same order reaches the same state. `add-vsr` numbers them T1
 to T11.
+
+**Liveness, as `Eventually` properties.** `add-vsr` numbers them L1 to L6: with `f + 1` replicas up and in touch an
+entry is acknowledged, at `W = 0` too with nothing submitted after it; a view change ends; a recovery ends; a lost
+`StartView` is repaired; a reconfiguration completes; a declared loss ends with the group normal. Each is checked on the
+paths of a model that end with no fault left to inject, since a fault injected for ever stalls any protocol.
 
 **Scenarios, as `Sometimes` properties.** Each model also states what it must reach: a commit, a completed view change,
 a recovery, guarded mode, a declared loss. A model that cannot reach its own scenario fails, so a bound set too tight
@@ -121,17 +131,17 @@ bounds make its own scenario deep and everything else shallow:
 
 | Model | Bounds | Must reach |
 |---|---|---|
-| `normal` | 3 replicas, 3 submissions, no crash, `W` 0 and 1 | Commit, pipelining, an acknowledgement held back by `W` |
-| `view_change` | 3, 2, 1 crash, 2 view changes | `DoViewChange` choosing a log, a divergent suffix truncated |
-| `guarded` | 3, 2, 1 crash | Fast to guarded with its flush first, guarded back to fast |
-| `amnesia` | 3, 1, 2 crashes at once | `recovering` stuck, a declared loss, a loss of at most `W` |
-| `recovery` | 3, 2, 1 crash and restart, duplicating | Recovery completed, a stale response ignored |
+| `normal` | 3 replicas, 3 submissions, no crash, `W` 0 and 1 | Commit, pipelining, an acknowledgement held back by `W`, one at `W = 0` with nothing submitted after it |
+| `view_change` | 3, 2, 1 crash, 2 view changes | `DoViewChange` choosing a log, a divergent suffix truncated, a lost `StartView` sent again, a voter restarting from its disk in the new view |
+| `guarded` | 3, 2, 1 crash | Fast to guarded with its flush first and announced at once, guarded back to fast |
+| `amnesia` | 3, 1, 2 crashes at once | `recovering` stuck, a declared loss ending in a declared view, a loss of at most `W` |
+| `recovery` | 3, 2, 1 crash and restart, duplicating | Recovery completed, a stale response ignored, a replacement ignoring its predecessor's responses |
 | `poison` | 3, 2, 3 crashes, one entry poisoned | The poisoned entry never acknowledged |
-| `shared_link` | 2 groups of 3, 1 submission each, 1 crash | Messages of two groups on one link kept apart |
+| `shared_link` | 2 groups of 3, 1 submission each, 1 crash | Messages of two groups on one link kept apart; the two groups led by different replicas in view 0, and a crash pausing only the group its replica led |
 | `five` | 5 replicas, 1 submission, 3 crashes at once | Amnesia and recovery at `f = 2` |
 | `fast_path` | 3 replicas and 2 senders, commuting and conflicting entries, 1 crash | A fast acknowledgement, a fallback, a replay after a view change (after G1) |
 | `replace` | 3 replicas and 1 joining, 1 submission before and 1 after, 1 crash | One replica replaced: `Reconfigure` committed, the new epoch in view 0, the old replica retired |
-| `grow_shrink` | 3 to 5 and 5 to 3, 1 submission in each epoch | A threshold changed; a message of the old epoch answered with `NewEpoch` |
+| `grow_shrink` | 3 to 5 and 5 to 3, 1 submission in each epoch | A threshold changed; a message of the old epoch answered with `NewEpoch`; a joining replica told again by a replica that stays |
 | `reconfigure_view_change` | 3 and 1 joining, 1 submission, 1 crash of the primary after `Reconfigure` is prepared | A new primary finishing a reconfiguration; one that finds it uncommitted |
 | `learner` | 3 and 1 learner, 2 submissions | A learner following with no vote, then named in a configuration |
 
@@ -243,6 +253,9 @@ stopped
   DECLARE_LOSS                            -> backup
 ```
 
+This outline is abridged, and was written before membership and the second review: the full chart, with `transitioning`,
+`leaving`, learners, the declared view and the mode named by the primary, is proposed in `vsr-verification.md`.
+
 The graph is not a file of its own: it is written in Rust, in the crate it describes, as the next section shows.
 `longshore_wal` gets a graph too: opening, scanning, a torn end, a corrupt entry, writing, syncing, truncating,
 trimming.
@@ -308,7 +321,7 @@ the order of the drawing's rows, a state after its parent, so the declaration re
 | The drawing as text | Section 2.11 of the paper, ported: rows, indentation, nesting guides, lanes shortest first, a glyph where a line joins a lane and where a lane arrives, stubs, choices, folded states, levels | The reference renderer |
 | The QModel export | For the reference implementation's interactive view and its focus | The model file |
 
-All of it is one crate, `longshore_statechart` (`add-statechart`), unpublished like its users, with the counting and the
+All of it is one crate, `ultrastate_graph` (`add-statechart`; since 2026-12-10 in the repository ultrastate), unpublished like its users, with the counting and the
 renderer behind features its users turn on for their tests, so `longshore_vsr`, `longshore_wal` and any other machine
 longshore explores share it. The counts are kept per machine type in a process, and a binary's explorations run side
 by side in one. So counts are read only by coverage runs: test targets of their own that run their models one after
@@ -401,6 +414,14 @@ Each level must find its own, under `--cfg longshore_mutant`:
 | A replica retired before `f' + 1` of the new group started | `replace`, `grow_shrink` |
 | A learner's `PrepareOk` counted | `learner` |
 | A message of an earlier epoch accepted | `grow_shrink` |
+| A backup's rising `flushed` never reported | `normal` (L1 at `W = 0`) |
+| A guarded primary counting a replica that has not flushed | `guarded`, `amnesia` |
+| A message of a view sent before the view is durable | The driver's exploration; `view_change` with the adapter's record |
+| `EpochStarted` before the epoch's log is flushed | The driver's exploration; `replace` |
+| A replacement reusing its predecessor's nonce | `recovery` |
+| Guarded mode announced only at the next heartbeat | `guarded`; P10 of `vsr-verification.md` |
+| A view's primary chosen by the view alone, not by the view and the group | `shared_link`, with two groups whose view-0 primaries must differ |
+| A fetched entry taken that does not chain | `view_change`, the stress simulator |
 
 `cargo-mutants` then runs over both crates, as it does over the cache (`scripts/test-mutants.sh`): a mutant no check
 catches fails the run unless listed with a reason.
@@ -418,7 +439,7 @@ catches fails the run unless listed with a reason.
   Tests of malformed input keep the grammar honest. If the errors prove too poor, a procedural macro on `std`'s
   `proc_macro` alone, without `syn`, gives better ones, at the cost of a small crate of its own.
 - Settled in `add-statechart`: the other machines longshore explores (`Net`'s connections, `Files`, the cache) move to
-  `statechart!` one a change, the cache's first, and the published crates' only once `longshore_statechart` is
+  `statechart!` one a change, the cache's first, and the published crates' only once `ultrastate_graph` is
   published; a machine moves when its coverage has a known gap or it is being changed anyway.
 - What floors should pair and configuration coverage hold to before G1?
 
