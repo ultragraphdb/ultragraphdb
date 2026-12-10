@@ -321,7 +321,7 @@ the order of the drawing's rows, a state after its parent, so the declaration re
 | The drawing as text | Section 2.11 of the paper, ported: rows, indentation, nesting guides, lanes shortest first, a glyph where a line joins a lane and where a lane arrives, stubs, choices, folded states, levels | The reference renderer |
 | The QModel export | For the reference implementation's interactive view and its focus | The model file |
 
-All of it is one crate, `stategraph` (`add-statechart`; since 2026-12-10 in the repository ultrastate), unpublished like its users, with the counting and the
+All of it is one crate, `ultrastate_graph` (`add-statechart`; since 2026-12-10 in the repository ultrastate), unpublished like its users, with the counting and the
 renderer behind features its users turn on for their tests, so `longshore_vsr`, `longshore_wal` and any other machine
 longshore explores share it. The counts are kept per machine type in a process, and a binary's explorations run side
 by side in one. So counts are read only by coverage runs: test targets of their own that run their models one after
@@ -439,7 +439,7 @@ catches fails the run unless listed with a reason.
   Tests of malformed input keep the grammar honest. If the errors prove too poor, a procedural macro on `std`'s
   `proc_macro` alone, without `syn`, gives better ones, at the cost of a small crate of its own.
 - Settled in `add-statechart`: the other machines longshore explores (`Net`'s connections, `Files`, the cache) move to
-  `statechart!` one a change, the cache's first, and the published crates' only once `stategraph` is
+  `statechart!` one a change, the cache's first, and the published crates' only once `ultrastate_graph` is
   published; a machine moves when its coverage has a known gap or it is being changed anyway.
 - What floors should pair and configuration coverage hold to before G1?
 

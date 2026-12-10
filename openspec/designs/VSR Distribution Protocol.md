@@ -368,7 +368,7 @@ these.
   `longshore_mailbox`'s, already checked with loom.
 - **What was covered** against a graph of each replica's state machine: every state, transition and branch must be
   reached by some model, so bounds that cut a scenario out show up as unreached transitions. The graph is the
-  replica's own Rust, a `statechart!` declaration of the crate `stategraph` that expands to its dispatch and
+  replica's own Rust, a `statechart!` declaration of the crate `ultrastate_graph` that expands to its dispatch and
   draws itself as text in the Linear Statechart Notation (`vsr-checking.md`, *The statechart in Rust*).
 - **Buses and real kernels**: every bus passes the conformance suite (*I/O*), and the driver's contract tests run
   replicas over Unix-domain and TCP connections on `io_uring` and `epoll` on one host, under `alloc_guard` past setup.

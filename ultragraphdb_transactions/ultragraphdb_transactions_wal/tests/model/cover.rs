@@ -3,7 +3,7 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! The coverage run of a log's life (`stategraph`, contract
+//! The coverage run of a log's life (`ultrastate_graph`, contract
 //! S4): every campaign as its model, one after another, and a held log
 //! repaired whole (`repairs.rs`), which no campaign does; each one's
 //! counts of the machine's rows written as its drawing, every row that
@@ -19,9 +19,9 @@ use super::campaigns::campaign;
 use super::repairs::repairs;
 use super::world::Campaign;
 use longshore_wal::machine::{COVER, GRAPH};
-use stategraph::{Coverage, Tran, COVER_ON};
 use std::path::PathBuf;
 use std::process::Command;
+use ultrastate_graph::{Coverage, Tran, COVER_ON};
 
 /// The name of the run, as the test harness knows it.
 const RUN: &str = "cover::the_coverage_run";
@@ -97,7 +97,11 @@ fn the_coverage_run() {
         .map(|tran| GRAPH.label(tran).to_string())
         .collect();
     assert_eq!(never, NEVER, "the rows no model takes");
-    let unhandled: Vec<(&str, &str)> = all.unhandled.iter().map(|u| (u.leaf, u.signal)).collect();
+    let unhandled: Vec<(&str, &str)> = all
+        .unhandled()
+        .iter()
+        .map(|u| (u.leaf(), u.signal()))
+        .collect();
     assert_eq!(unhandled, UNHANDLED, "the signals no state took");
 }
 
