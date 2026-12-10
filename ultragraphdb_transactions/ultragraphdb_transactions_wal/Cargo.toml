@@ -21,7 +21,7 @@ longshore_common.workspace = true
 longshore_crc.workspace = true
 longshore_file.workspace = true
 # A log's life is a machine declared with `statechart!`.
-longshore_statechart.workspace = true
+ultrastate_graph.workspace = true
 
 [dev-dependencies]
 longshore_wal = { path = ".", default-features = false, features = ["sim"] }
@@ -30,7 +30,7 @@ longshore_common = { workspace = true, features = ["sim"] }
 longshore_file = { workspace = true, features = ["sim"] }
 hegeltest.workspace = true
 # The machine's counters and its drawing, for the coverage run.
-longshore_statechart = { workspace = true, features = ["cover", "draw"] }
+ultrastate_graph = { workspace = true, features = ["cover", "draw"] }
 # The explorer the log model's explorations run in.
 stateright.workspace = true
 

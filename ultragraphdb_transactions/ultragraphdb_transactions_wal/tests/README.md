@@ -69,7 +69,7 @@ Taken from the code; each was read, and those marked *tried* were run.
 | `WAL_MEASURE="<scenario> <ops> <orders>"` | `model/explored/tests.rs`, test `measure` | Explores one scenario within other bounds and prints the report: `WAL_MEASURE="crashes 4 1" cargo test -p longshore_wal --release --test wal_model measure -- --ignored --nocapture`. Not tried |
 | `HEGEL_TEST_CASES=<n>` | `props/set.rs` (`cases`) | Runs `n` cases of each property of `props set::` in place of its own count (40 to 600); the other properties of `wal_props` keep theirs. *Tried* with 600, before `set::told`: all pass, in 11.1 s |
 | `HEGEL_SEED=<s>` | Hegel's own | Draws the cases from seed `s` in place of the one each test's name gives (`derandomize`). *Tried* with 7 on `props set::`: all pass |
-| `LONGSHORE_REDRAW=1` | `longshore_statechart`'s `check_drawing`, used by `life::a_logs_life_is_drawn_as_its_file_has_it` | Writes the drawing of a log's life, `model/log.txt`, again from the machine in `src/life.rs`, in place of comparing them. Not tried |
+| `ULTRASTATE_REDRAW=1` | `ultrastate_graph`'s `check_drawing`, used by `life::a_logs_life_is_drawn_as_its_file_has_it` | Writes the drawing of a log's life, `model/log.txt`, again from the machine in `src/life.rs`, in place of comparing them. Not tried |
 
 `WAL_COVER_RUN` is set by the coverage test for the process it starts; it
 is no handle.
