@@ -5,10 +5,10 @@
 
 //! A log's life as it is drawn: `model/log.txt`, kept beside the crate
 //! and reviewed with the machine's declaration (`src/life.rs`).
-//! `LONGSHORE_REDRAW=1` writes it again.
+//! `STATEGRAPH_REDRAW=1` writes it again.
 
-use longshore_statechart::{check_drawing, View};
 use longshore_wal::machine::GRAPH;
+use stategraph::{check_drawing, View};
 use std::path::Path;
 
 #[test]

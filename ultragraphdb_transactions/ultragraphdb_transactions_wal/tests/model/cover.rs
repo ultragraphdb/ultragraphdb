@@ -3,7 +3,7 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! The coverage run of a log's life (`longshore_statechart`, contract
+//! The coverage run of a log's life (`stategraph`, contract
 //! S4): every campaign as its model, one after another, and a held log
 //! repaired whole (`repairs.rs`), which no campaign does; each one's
 //! counts of the machine's rows written as its drawing, every row that
@@ -18,8 +18,8 @@
 use super::campaigns::campaign;
 use super::repairs::repairs;
 use super::world::Campaign;
-use longshore_statechart::{Coverage, Tran, COVER_ON};
 use longshore_wal::machine::{COVER, GRAPH};
+use stategraph::{Coverage, Tran, COVER_ON};
 use std::path::PathBuf;
 use std::process::Command;
 

@@ -11,7 +11,7 @@
 //! the set learns of it; nothing else writes the state.
 
 use crate::state::{LogState, Slot};
-use longshore_statechart::{signals, statechart, Event};
+use stategraph::{signals, statechart, Event};
 
 signals! {
     /// What changes a log's life.

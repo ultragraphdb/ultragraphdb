@@ -71,12 +71,12 @@ Two of these are kept partly at run time, and the plan says so rather than claim
 chart's leaf, since a statechart's leaf and its context's data are two values, and the `Configuration`'s size, which
 comes from the application's call. Making the first a matter of construction, by letting a statechart's states own
 their data, was weighed and not taken: it would make the machine a large value that is no longer `Copy`, change
-`longshore_statechart` throughout, and check nothing faster than a one-byte comparison a state does
+`stategraph` throughout, and check nothing faster than a one-byte comparison a state does
 (*The cost of checking at scale*).
 
 ## The replica's chart
 
-The replica's dispatch is one `statechart!` declaration (`longshore_statechart`, `docs/statechart.md`). Status and mode
+The replica's dispatch is one `statechart!` declaration (`stategraph`, ultrastate's `docs/stategraph.md`). Status and mode
 are read from its leaf and kept nowhere else. The declaration below is proposed as the contract's chart for task 0.1;
 its drawing, `crates/longshore_vsr/model/replica.txt`, is what the review reads once it compiles.
 `vsr-checking.md`'s outline is the abridged first version of it.
@@ -320,10 +320,10 @@ How it reads:
 
 ### The protocol's rules on the graph, checked when the crate compiles
 
-`longshore_statechart` checks the notation's rules. The protocol's own rules are checked the same way: `const`
+`stategraph` checks the notation's rules. The protocol's own rules are checked the same way: `const`
 assertions over `replica::GRAPH.rows()` in `crates/longshore_vsr/src/replica/rules.rs`, each stopping the build with a
 message naming the state and the rule, and each with a fixture under `crates/longshore_vsr/tests/fixtures/bin/` that
-breaks it and must be refused, held by a test as `longshore_statechart`'s own fixtures are.
+breaks it and must be refused, held by a test as `stategraph`'s own fixtures are.
 
 | Rule | What it says | What it keeps |
 |---|---|---|
@@ -342,8 +342,8 @@ an action that does more than its name.
 ### The drawing, and a change to the chart
 
 `cargo test` holds the declaration to `crates/longshore_vsr/model/replica.txt` (`check_drawing`), and
-`LONGSHORE_REDRAW=1` writes it again. A pull request that changes the chart changes the drawing in the same commit,
-and the review reads the drawing's diff beside the declaration's (`docs/statechart.md`, *Reviewing a change*). The
+`STATEGRAPH_REDRAW=1` writes it again. A pull request that changes the chart changes the drawing in the same commit,
+and the review reads the drawing's diff beside the declaration's (ultrastate's `docs/stategraph.md`, *Reviewing a change*). The
 QModel export opens in the reference implementation for a focused view.
 
 ## The order of work
@@ -362,7 +362,7 @@ second review (*Gaps found and closed*) gets a test that fails on the gap. The s
 The event borrows the message it carries (`Input<'_>`). The macro takes the event as a type (`event $Ev:ty`) and uses it
 only as `ev: &$Ev` and in `<$Ev as Event>::signal(ev)`, so a lifetime passes through. Checked on Dec 9, 2026: a machine
 declared with `event Input<'_>` compiled, and dispatched an event borrowing a buffer that was not `'static` to the branch
-its guard read from that buffer. No change to `longshore_statechart` is needed for it.
+its guard read from that buffer. No change to `stategraph` is needed for it.
 
 ### Group 1: the crate (tasks 1.1 to 1.5)
 
@@ -480,7 +480,7 @@ The models, the stress simulator and the explorations are where the state space 
 state costs to make, hash and store, and how many states there are, decide whether a check runs in minutes or not at
 all. The choices below are the fastest found, measured where they could be.
 
-**Coverage counting off the shared table.** `longshore_statechart` counts into one static table of atomic counters for
+**Coverage counting off the shared table.** `stategraph` counts into one static table of atomic counters for
 a machine type, and every checker thread that dispatches a replica increments the same cache lines. Measured on
 Dec 9, 2026 on the Mac (Apple M3 Max, release build), a three-signal machine of this chart's shape:
 
@@ -492,13 +492,14 @@ Dec 9, 2026 on the Mac (Apple M3 Max, release build), a three-signal machine of 
 With counting on, eight threads dispatch some 340 times slower than with it off. The replica dispatches on every step, so
 counting as it is now would dominate every multi-threaded model. Counters kept a shard a thread instead, each shard
 aligned to its own cache lines and the shards summed when the table is read, cost 1.21 ns a hit at eight threads,
-against 215 ns for one shared table, in the same run. So, as a change to `longshore_statechart` of its own, before
-`add-vsr`'s group 4:
+against 215 ns for one shared table, in the same run. So, as a change to `stategraph` of its own (in ultrastate, group 1 of its
+`add-core-generation`), before `add-vsr`'s group 4:
 
 1. **Counters sharded per thread**: a fixed number of shards, a thread taking one at its first count and sharing it only
    past that number, the shards summed by `read` and cleared by `reset`. No allocation; the counts stay exact.
-2. **No counting in explored builds** (`--cfg longshore_explore`), which `openspec/project.md` already says of coverage
-   tables and `longshore_statechart` does not yet do: `longshore_wal`'s explorations count today. Coverage is read from
+2. **No counting in explored builds**, which `openspec/project.md` already says of coverage tables
+   (`--cfg longshore_explore`) and `stategraph` does not yet do: it is to read its own `--cfg ultrastate_explore`, which
+   longshore's explorations then set beside theirs. `longshore_wal`'s explorations count today. Coverage is read from
    coverage runs, which are ordinary builds; explorations and the large stress runs check correctness and count
    nothing.
 
@@ -600,7 +601,7 @@ may not: the protocol's share of an entry's time on a core (B1, B2), and the dis
 |---|---|---|
 | B1 | A backup's protocol work for one entry (the `PREPARE` step with its header's checksum, the chain, the journal request and the `PrepareOk`, and a share of `FLUSHED`): at most 100 ns, the body's checksum excluded | `benches/vsr_step.rs` (criterion, `longshore-bench`), on a DGX Spark's performance core and on the Mac |
 | B2 | A primary's for one entry (`SUBMIT`, `2f` `PREPARE_OK`s, a share of `FLUSHED`), `f = 1`: at most 200 ns | The same bench |
-| B3 | The chart's dispatch: at most a fifth of a step. Measured today at 7.4 ns an event declared against 4.1 ns flattened (`bench/results/statechart-dispatch.md`); at two events an entry on a backup, some 15 ns of B1 | The same bench, against the step with its dispatch replaced by a direct call |
+| B3 | The chart's dispatch: at most a fifth of a step. Measured today at 7.4 ns an event declared against 4.1 ns flattened (ultrastate's `bench/results/stategraph-dispatch.md`); at two events an entry on a backup, some 15 ns of B1 | The same bench, against the step with its dispatch replaced by a direct call |
 
 The body's checksum is the format's and bound by memory bandwidth; `longshore_crc`'s benches measure it. A bench
 asserts `!COVER_ON`, so it never measures the coverage counters.
@@ -702,6 +703,6 @@ Examined and left as they are:
   read in full on Dec 9, 2026.
 - `openspec/design/VSR Distribution Protocol.md`, `openspec/design/vsr-checking.md`, `openspec/changes/add-vsr/`
   (`design.md`, `proposal.md`, `tasks.md`, `specs/`).
-- `docs/statechart.md` and `crates/longshore_statechart/` (the declaration, its rules, coverage, the drawing);
+- ultrastate's `docs/stategraph.md` and `crates/stategraph/` (the declaration, its rules, coverage, the drawing);
   `crates/longshore_wal/src/life.rs` and its coverage run, the one machine declared with it so far.
-- `bench/results/statechart-dispatch.md` (dispatch), `bench/results/wal-compared.md` (syncs on the target drives).
+- ultrastate's `bench/results/stategraph-dispatch.md` (dispatch), `bench/results/wal-compared.md` (syncs on the target drives).

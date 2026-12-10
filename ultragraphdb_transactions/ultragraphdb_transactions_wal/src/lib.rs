@@ -49,7 +49,7 @@ mod table;
 mod walk;
 
 /// A log's life as data: the machine's graph, for its drawing, and its
-/// counters, for a coverage run (`longshore_statechart`).
+/// counters, for a coverage run (`stategraph`).
 pub mod machine {
     pub use crate::life::{COVER, GRAPH};
 }
