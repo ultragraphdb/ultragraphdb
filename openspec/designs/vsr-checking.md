@@ -1,22 +1,24 @@
 # Checking ultragraphdb_cluster_vsr and ultragraphdb_transactions_wal
 
-Dec 4, 2026 · @Marvin Hansen
+Dec 4, 2026 · @Marvin Hansen · revised Dec 9, 2026: the second review · revised Dec 11, 2026: developed in UltraGraphDB
+(longshore#96)
 
-How the replication crate and its log are checked: stateright for the protocol, longshore's own explorer for the log and
-the driver, loom only where threads meet, and a graph of each replica's state machine to show what the checks reached and
-what they missed. The design they check is `VSR Distribution Protocol.md`. Nothing here is built. `vsr-verification.md`
+How the replication crate and its log are checked: stateright for the protocol, `longshore_explore` for the log and the
+driver, loom only where threads meet, and a graph of each replica's state machine to show what the checks reached and
+what they missed. The design they check is `UltraGraphDB Distribution Protocol.md`. Nothing here is built. `vsr-verification.md`
 turns this into a plan: the replica's chart in full, the rules checked on it when the crate compiles, the order in which
 the tests are written, the evidence for speed, and the gaps a second reading of VR Revisited found (Dec 9, 2026).
 
-Lean is not used in longshore. It stays in UltraGraphDB, whose proofs take the theorems below as given.
+The crates are checked without Lean, as the log is today. The database's Lean proofs take the theorems below as given
+(`UltraGraphDB Distribution Protocol.md`, *What this asks of the layers below*).
 
 ## Three levels, one contract between them
 
 | Level | What is checked | With | Assumes |
 |---|---|---|---|
 | The protocol | Replicas, views, modes, recovery, the exposure bound, witnesses | stateright's actor model, the real replicas as its actors | The driver keeps the contract below |
-| The log and the driver | `ultragraphdb_transactions_wal` on its own; one replica's driver: what it writes, syncs and sends, in what order | longshore's explorer (`longshore_common/tests/explore`) on `SimIo` with the disk's faults | The bus keeps its promise |
-| Where threads meet | Nothing in `ultragraphdb_cluster_vsr`, which offers no API across threads; an application's queue to a replica's core is `longshore_mailbox`'s | loom (`--cfg longshore_model`), `mailbox_model` | `longshore_mailbox`'s own checks |
+| The log and the driver | `ultragraphdb_transactions_wal` on its own; one replica's driver: what it writes, syncs and sends, in what order | `longshore_explore` on `SimIo` with the disk's faults, as the log's `wal_model` is explored | The bus keeps its promise |
+| Where threads meet | Nothing in `ultragraphdb_cluster_vsr`, which offers no API across threads; an application's queue to a replica's core is the application's own, in the database a partition's `PartitionMailbox` | loom (`--cfg loom`), the owning crate's `loom` target | `openspec/notes/Loom-List.md`, item 22 |
 
 The actor model treats a step's writes as atomic, so it cannot see whether a sync completed before a message left. The
 driver's exploration sees exactly that and nothing of the protocol. So each level states what it assumes of the one
@@ -36,7 +38,8 @@ the bus conformance suite check 1 to 7 against the real code.
 
 ## The protocol in stateright's actor model
 
-The fork longshore uses (`marvin-hansen/stateright`) has an actor model and two consensus examples, `examples/raft.rs`
+The fork `longshore_explore` builds on (`marvin-hansen/stateright`), pinned once in `[workspace.dependencies]` as a
+development dependency so that one copy is in the tree, has an actor model and two consensus examples, `examples/raft.rs`
 and `examples/paxos.rs`, that are the template. Because the protocol does no I/O, its replicas are the actors
 themselves, not a model of them: what is checked is the code that ships. A replica is one deterministic function,
 `step(input, outputs)`, with no I/O, clock, allocation or randomness in it, so an actor's handler is one call of it and
@@ -52,7 +55,7 @@ the outputs it leaves are the actor's sends and saves.
 | `Network::UnorderedNonDuplicating`, `UnorderedDuplicating` | The bus's promise: any order, with or without duplicates |
 | `property(Always, …)`, `Sometimes`, `Eventually` | The theorems, the scenarios that must be reachable, progress |
 | `within_boundary` | The bounds below |
-| `record_msg_in`, `record_msg_out` | The history of submissions and acknowledgements, judged linearizable by stateright's tester, as `tests/explore/history.rs` judges the mailbox's |
+| `record_msg_in`, `record_msg_out` | The history of submissions and acknowledgements, judged linearizable by stateright's tester |
 
 **Syncs as timers.** `Out::save` makes storage durable within the step that calls it, but a replica's writes become
 durable only when a sync completes, later. A test adapter keeps the written, unsynced entries in the replica's memory
@@ -69,10 +72,10 @@ a `recovering` replica's vote is never counted; the committed log is a prefix on
 has at most one primary; a backup never applies an uncommitted entry. For membership: a new epoch starts with every entry
 the old one committed, in its place; no entry is prepared in an epoch after its `Reconfigure`, and an epoch and view
 have at most one primary; a replica retires only when `f' + 1` of the new group have started, and a learner is counted
-in no quorum. And a replica given the same inputs in the same order reaches the same state. `add-vsr` numbers them T1
-to T11.
+in no quorum. And a replica given the same inputs in the same order reaches the same state. `stage-8-vsr`
+numbers them T1 to T11.
 
-**Liveness, as `Eventually` properties.** `add-vsr` numbers them L1 to L6: with `f + 1` replicas up and in touch an
+**Liveness, as `Eventually` properties.** `stage-8-vsr` numbers them L1 to L6: with `f + 1` replicas up and in touch an
 entry is acknowledged, at `W = 0` too with nothing submitted after it; a view change ends; a recovery ends; a lost
 `StartView` is repaired; a reconfiguration completes; a declared loss ends with the group normal. Each is checked on the
 paths of a model that end with no fault left to inject, since a fault injected for ever stalls any protocol.
@@ -92,7 +95,7 @@ A state the checker stores is everything that hashes into it. Whatever does not 
 out of that hash, or out of the build.
 
 - **Diagnostics are compiled out.** Counters, traces and statistics exist only outside `--cfg longshore_explore`, as
-  in every explored crate today (*Diagnostics omitted from explored builds*, `model-checking`).
+  `longshore_common`'s are compiled out of the log's explorations (`scripts/explore.sh`).
 - **Where memory sits is incidental.** A replica holds entries in registered buffers. Two states holding the same
   entries in different buffers are one state, so a replica hashes the entries it holds, not the slots.
 - **Arrival order that decides nothing.** `PrepareOk`s counted toward a quorum are a set of replicas, never a list.
@@ -106,8 +109,8 @@ out of that hash, or out of the build.
   property inspects the network. Models run without loss, and timers fire early, so retransmission paths are explored
   without the states loss adds.
 
-**A hash that leaves out too much hides bugs.** longshore's explorer audits each merge of two states, and the same
-check belongs here. Until the fork reports merges to a visitor (*Open questions*), each model runs once at its smallest
+**A hash that leaves out too much hides bugs.** `longshore_explore` audits each merge of two states, and the same check
+belongs here. Until the fork reports merges to a visitor (*Open questions*), each model runs once at its smallest
 bounds with every field hashed, and must give the same discoveries and the same coverage as the reduced run.
 
 ### Bound the space
@@ -147,7 +150,13 @@ bounds make its own scenario deep and everything else shallow:
 
 Their union, not any one of them, must cover the graph. Seeded random walks (`spawn_simulation`)
 run the same properties at bounds too large to exhaust, to reach long histories the small models
-cannot. Models run side by side as parts of `scripts/explore.sh`, on macOS and in the Linux container.
+cannot. Models run side by side as parts of `scripts/explore.sh` (`make explore`), on macOS and in the Linux container.
+
+Where the checks run was decided on 2026-12-11: `make test` runs the fast checks, `make explore` the rest. The checks
+within a pull request's time budget run in `make test`: units, properties, the scenarios, the allocation guard, short
+seeded runs of the models and of the stress simulator, and the coverage run where it fits the budget. The models' full
+runs at their bounds, the driver's exploration, the deliberate bugs and the stress simulator's long campaigns run under
+`make explore`, which `make test` never runs.
 
 ### The stress simulator
 
@@ -267,7 +276,7 @@ there is one. The statechart is a Rust macro invocation, `statechart!`, which ke
 line, names never positions, flat states each naming its parent, rows in the drawing's order) and is the only source.
 `rustc` checks it, the same declaration expands to the dispatch, and the drawing, the QModel file and the coverage map
 are derived from it by tests. The paper's direction is turned around: the model is not the source of the code, the
-code is the source of the model. Nothing needs Node, XML or a generator step, and nothing is added outside longshore.
+code is the source of the model. Nothing needs Node, XML or a generator step, and no dependency is added beyond `ultrastate_graph`, already in the tree.
 
 ```rust
 statechart! {
@@ -321,9 +330,9 @@ the order of the drawing's rows, a state after its parent, so the declaration re
 | The drawing as text | Section 2.11 of the paper, ported: rows, indentation, nesting guides, lanes shortest first, a glyph where a line joins a lane and where a lane arrives, stubs, choices, folded states, levels | The reference renderer |
 | The QModel export | For the reference implementation's interactive view and its focus | The model file |
 
-All of it is one crate, `ultrastate_graph` (`add-statechart`; since 2026-12-10 in the repository ultrastate), unpublished like its users, with the counting and the
-renderer behind features its users turn on for their tests, so `ultragraphdb_cluster_vsr`, `ultragraphdb_transactions_wal` and any other machine
-longshore explores share it. The counts are kept per machine type in a process, and a binary's explorations run side
+All of it is one crate, `ultrastate_graph` (`add-statechart`, done; in the repository ultrastate, a git dependency
+pinned in `[workspace.dependencies]`), with the counting and the renderer behind features its users turn on for their
+tests, so `ultragraphdb_cluster_vsr`, `ultragraphdb_transactions_wal` and any other machine of this repository share it. The counts are kept per machine type in a process, and a binary's explorations run side
 by side in one. So counts are read only by coverage runs: test targets of their own that run their models one after
 another, reading and resetting the table between them. A row counted as taken was executed, even if the checker then
 dropped its successor at a boundary; that a scenario's result was seen is what the model's reachability properties show.
@@ -332,9 +341,9 @@ dropped its successor at a boundary; that a scenario's result was seen is what t
 
 1. The AI edits the macro.
 2. `cargo check` reports a broken rule at its line, in seconds.
-3. `cargo test` writes the drawing, `crates/ultragraphdb_cluster_vsr/model/replica.txt`.
-4. The person reviews the diff of that drawing, in the terminal or the pull request: the paper's "review the drawing
-   and the diff", in plain git. For focus on a state or a transition, the exported QModel opens in the reference
+3. The drawing is rendered from the declaration on demand; no copy is kept as a file or compared by a test.
+4. The person reviews the declaration's diff and the drawing rendered before and after it: the paper's "review the
+   drawing and the diff". For focus on a state or a transition, the exported QModel opens in the reference
    implementation.
 
 The departure from the paper: its model holds the code and generates the implementation, so the model can be edited
@@ -342,12 +351,13 @@ without the code. Here the model is the code's skeleton and is edited with it.
 
 ### The observed graph
 
-A run of the checks writes `replica.cover.txt`: the same drawing, each row with the times it was taken and each row
-never taken marked. Since the drawing is computed and changes only where its input does, the diff of the declared
-drawing against the observed one is exactly the coverage gap, line by line, in its context. This is the paper's diff of
+A run of the checks compares the counters of every row taken with the declared graph in memory, as the log's coverage
+run does, and fails naming each row never taken; it writes no file. Rendered on demand, the observed drawing is the
+declared one with each row's count and each row never taken marked, so its difference from the declared drawing is
+exactly the coverage gap, line by line, in its context. This is the paper's diff of
 two versions, used to compare what the protocol can do with what the checks made it do.
 
-Each model writes its own observed drawing, and the union is written too. The pstack plugin's statechart skill (cited
+Each model is compared on its own, and their union too. The pstack plugin's statechart skill (cited
 in the paper, section 5.2) goes the other way: it draws the states a TLA+ model checker reached. Here the declared graph
 comes first and the checker is measured against it.
 
@@ -355,9 +365,9 @@ comes first and the checker is measured against it.
 
 | Level | Covered when | Checked |
 |---|---|---|
-| States | Every state entered | Every pull request: the union of the models |
-| Transitions and branches | Every transition and branch, the `else` included, taken | Every pull request: the union |
-| Inherited transitions | Every transition of a superstate taken from each leaf state below it | Every pull request: the union |
+| States | Every state entered | Every pull request (`make test`): the union of the models |
+| Transitions and branches | Every transition and branch, the `else` included, taken | Every pull request (`make test`): the union |
+| Inherited transitions | Every transition of a superstate taken from each leaf state below it | Every pull request (`make test`): the union |
 | Pairs | Every pair of transitions one replica can take in a row | Reported; a floor that only rises. The previous transition is kept outside the hashed state, so a pair seen only on a merged path is not counted: the figure can fall short, never overstate |
 | Group configurations | Every tuple of the replicas' leaf states, up to symmetry, the graph allows | Reported; tuples the protocol forbids, such as two primaries in a view, are `Always` properties |
 | Ignored signals | Each signal a leaf state received and no state handled | Reported: a message a protocol drops in silence shows here, and either is declared as a transition or is shown harmless |
@@ -375,9 +385,9 @@ The graph serves both halves of the aim: no scenario over-explored, as many scen
 - **Measure the cost of coverage.** A run reports states explored per transition or pair first reached. A model whose
   states grow while its coverage does not is exploring one scenario over and over, and is the first to cut.
 
-## The log and the driver in longshore's explorer
+## The log and the driver in `longshore_explore`
 
-The log is explored as `Files` is today: real code on `SimIo`, every decision asked of a chooser, states merged by a
+The log is explored as it is today (`wal_model`, `make explore`): real code on `SimIo`, every decision asked of a chooser, states merged by a
 digest that leaves out history, with every merge audited. Its scenarios: writes completing out of order and a power
 loss among them; a torn write of the state record; a corrupt entry with a valid successor against a torn end; a trim and
 a truncate across a crash. The properties: what the log reports flushed survives any power loss, recovery finds every
@@ -389,14 +399,15 @@ bug for each must be found.
 ## Loom where threads meet
 
 A replica's core is one thread, so nothing inside it shares memory, and `ultragraphdb_cluster_vsr` offers no API across threads
-(`add-vsr`, V1). An application on another core that submits entries to a replica's core does so through its own
-`longshore_mailbox` queue, which `mailbox_model` already checks with loom, its history judged by stateright's
-linearizability tester. So `add-vsr` adds no loom model. If a later change gives the crate a cross-core API, such as
+(`stage-8-vsr`, V1). An application on another core that submits entries to a replica's core does so through its own
+queue: in the database a partition's `PartitionMailbox`, whose loom model `openspec/notes/Loom-List.md` lists (item 22).
+So `stage-8-vsr` adds no loom model. If a later change gives the crate a cross-core API, such as
 publishing `durable` or `committed` to other cores, a loom model `vsr_model` comes with it.
 
 ## Deliberate bugs
 
-Each level must find its own, under `--cfg longshore_mutant`:
+Each level must find its own, under `--cfg longshore_mutant`, each bug built into a library of its own and run as a
+target `vsr_mutant_<bug>`, as the log's are as `wal_mutant_<bug>` (`make explore`):
 
 | Bug | Found by |
 |---|---|
@@ -423,12 +434,12 @@ Each level must find its own, under `--cfg longshore_mutant`:
 | A view's primary chosen by the view alone, not by the view and the group | `shared_link`, with two groups whose view-0 primaries must differ |
 | A fetched entry taken that does not chain | `view_change`, the stress simulator |
 
-`cargo-mutants` then runs over both crates, as it does over the cache (`scripts/test-mutants.sh`): a mutant no check
-catches fails the run unless listed with a reason.
+`cargo-mutants` then runs over both crates (`scripts/mutants.sh <crate> --diff <base>`): a mutant no check catches
+fails the run unless `.cargo/mutants.toml` lists it with a reason.
 
 ## Open questions
 
-- The fork could report merged states to a visitor, so the merge audit of longshore's explorer applies to actor models
+- The fork could report merged states to a visitor, so the merge audit of `longshore_explore` applies to actor models
   too, in place of the run with every field hashed.
 - Symmetry: clients are interchangeable, and so are identical groups. Replicas are not, because a view fixes its
   primary. A rewrite that renumbers replicas and rotates views with them would make them so, if the fork's `Rewrite`
@@ -438,10 +449,11 @@ catches fails the run unless listed with a reason.
 - `macro_rules!` parses nested choices by recursion, but a slip in its syntax gives a terse "no rules expected" error.
   Tests of malformed input keep the grammar honest. If the errors prove too poor, a procedural macro on `std`'s
   `proc_macro` alone, without `syn`, gives better ones, at the cost of a small crate of its own.
-- Settled in `add-statechart`: the other machines longshore explores (`Net`'s connections, `Files`, the cache) move to
-  `statechart!` one a change, the cache's first, and the published crates' only once `ultrastate_graph` is
-  published; a machine moves when its coverage has a known gap or it is being changed anyway.
+- Settled in `add-statechart`: other machines move to `statechart!` one a change, a machine when its coverage has a
+  known gap or it is being changed anyway; in this repository the log's life (`LIFE_GRAPH`) is the first.
 - What floors should pair and configuration coverage hold to before G1?
+- Settled 2026-12-11: the replica's drawing is rendered on demand and kept as no file, and coverage is compared in
+  memory, as the log's drawing (`model/log.txt`) was removed when it came to this repository.
 
 ## Sources
 
@@ -451,5 +463,6 @@ catches fails the run unless listed with a reason.
   preprint, Nov 25, 2026, CC BY 4.0: read in full on Dec 4, 2026.
 - [ai-statechart](https://github.com/QuantumLeaps/ai-statechart), the reference implementation: README,
   `schema/qmodel-1.xsd`, `models/toaster.qmodel`.
-- longshore: `openspec/specs/model-checking/spec.md`, `crates/longshore_common/tests/explore/`, `scripts/test-explore.sh`,
-  `scripts/test-model.sh`, `scripts/test-mutants.sh`.
+- This repository: `openspec/changes/stage-8-vsr/specs/model-checking/spec.md`; `ultragraphdb_transactions_wal`'s
+  `tests/model/` (`wal_model`, its explorations and campaigns) and `tests/README.md`; `scripts/explore.sh`,
+  `scripts/mutants.sh`, `scripts/fuzz.sh`.

@@ -575,8 +575,9 @@ The system group acknowledges from disk.
 These rules are Viewstamped Replication's, as TigerBeetle runs them in production with no outside service
 (read in its sources, 2026-11-12).
 
-- **The primary is arithmetic.** A group's members are an ordered list, and the primary of a view is the view number
-  modulo the list's length. No election runs and no process records who leads.
+- **The primary is arithmetic.** A group's members are an ordered list, and the primary of view `v` of group `g` is the
+  member at `(v + g) mod n`, `n` the list's length, so the groups' primaries spread over the replicas (F17 of the
+  protocol note). No election runs and no process records who leads.
 - **A view changes only by a quorum.** A backup that stops hearing its primary asks to leave the view, and the view
   changes once a quorum asks. A replica that can send but cannot hear therefore deposes no healthy primary. A primary
   that cannot gather a quorum stops leading.

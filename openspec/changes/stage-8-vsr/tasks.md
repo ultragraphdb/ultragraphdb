@@ -37,7 +37,7 @@ bugs and the long stress campaigns (decided 2026-12-11).
 
 ## 2. The protocol core, a value
 - [ ] 2.0 `step`: the inputs and outputs of V16, ticks, timeouts with backoff and seeded jitter, the nonce in the record; a test that two replicas given the same inputs agree byte for byte
-- [ ] 2.1 The replica's states and dispatch (`statechart!`), its drawing `model/replica.txt`, the protocol's rules on its graph as `const` checks with a refused fixture each; normal operation, the cumulative rows, the pipeline, `Apply`, the exposure bound in bytes, a rising `flushed` reported
+- [ ] 2.1 The replica's states and dispatch (`statechart!`), its drawing rendered on demand from the declaration and kept as no file, the protocol's rules on its graph as `const` checks with a refused fixture each; normal operation, the cumulative rows, the pipeline, `Apply`, the exposure bound in bytes, a rising `flushed` reported
 - [ ] 2.2 Modes, each replica's own, and the marker in the record area
 - [ ] 2.3 Retransmission on timers; idempotence; older views ignored
 - [ ] 2.4 View change with the last `pipeline` headers; the vote withheld over a corrupt entry
