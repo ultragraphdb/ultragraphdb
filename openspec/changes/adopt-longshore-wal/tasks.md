@@ -39,4 +39,7 @@
 ## 2. The VSR plan
 
 - [x] 2.1 `add-vsr` and its three notes moved, with the crates' names changed; `openspec validate add-vsr --strict`
-- [ ] 2.2 Its place in the stage scheme (stage 8), decided by the maintainer
+- [x] 2.2 Its place in the stage scheme, decided by the maintainer on 2026-12-11: VSR is built in this repository, as
+  `openspec/changes/stage-8-vsr` (renamed from `add-vsr`, rewritten for this repository), in stage 8; a new stage 6.4 puts
+  the pooled WAL behind `OrderedLog` on longshore's I/O first; the two protocol notes are one,
+  `UltraGraphDB Distribution Protocol.md`
