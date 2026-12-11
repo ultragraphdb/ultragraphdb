@@ -184,11 +184,26 @@ pub fn break_list_rule(
     parts: &mut Parts,
     rule: usize,
 ) -> ProtocolErrorEnum {
+    let node = within(tc, 0, nodes.len() - 1);
+    match rule {
+        0..=4 => break_list_sections(tc, command, nodes, parts, rule),
+        5..=10 => break_node_record(tc, command, nodes, parts, node, rule),
+        _ => break_addresses_and_tags(tc, command, nodes, parts, node, rule),
+    }
+}
+
+/// Rules 0 to 4 of [`break_list_rule`]: a section's length, the count of addresses or tag strings, or a tag reference
+/// past the tags.
+fn break_list_sections(
+    tc: &TestCase,
+    command: u16,
+    nodes: &[Drawn],
+    parts: &mut Parts,
+    rule: usize,
+) -> ProtocolErrorEnum {
     let n = nodes.len();
     let tags = interned(nodes);
     let references: usize = nodes.iter().map(|node| node.tags.len()).sum();
-    let addresses: Vec<String> = nodes.iter().map(|node| node.address.clone()).collect();
-    let node = within(tc, 0, n - 1);
     let as64 = |value: usize| value as u64;
     match rule {
         0 => {
@@ -197,7 +212,7 @@ pub fn break_list_rule(
             section_length(command, 0, 16 * n + extra, 16)
         }
         1 => {
-            let mut more = addresses.clone();
+            let mut more: Vec<String> = nodes.iter().map(|node| node.address.clone()).collect();
             more.push("tcp://zzz:1".to_string());
             parts.strings(2, &more);
             count(command, "addresses", as64(n + 1), as64(n))
@@ -213,7 +228,7 @@ pub fn break_list_rule(
             parts.sections[1].extend(vec![0; extra]);
             section_length(command, 1, 4 * references + extra, 4)
         }
-        4 => {
+        _ => {
             let at = within(tc, 0, references - 1);
             let value = u32::try_from(tags.len() + within(tc, 0, 3)).unwrap_or(u32::MAX);
             parts.put(1, 4 * at, &value.to_le_bytes());
@@ -225,6 +240,21 @@ pub fn break_list_rule(
                 limit: u32::try_from(tags.len()).unwrap_or(u32::MAX),
             }
         }
+    }
+}
+
+/// Rules 5 to 10 of [`break_list_rule`]: a field of the 16-byte record of `node`, or of the last node for rule 9.
+fn break_node_record(
+    tc: &TestCase,
+    command: u16,
+    nodes: &[Drawn],
+    parts: &mut Parts,
+    node: usize,
+    rule: usize,
+) -> ProtocolErrorEnum {
+    let n = nodes.len();
+    let as64 = |value: usize| value as u64;
+    match rule {
         5 => {
             let byte = within(tc, 11, 15);
             parts.put(0, 16 * node + byte, &[nonzero_byte(tc)]);
@@ -254,7 +284,7 @@ pub fn break_list_rule(
             parts.put(0, 16 * last + 8, &tag_count.to_le_bytes());
             field(command, "node", as64(last))
         }
-        10 => {
+        _ => {
             let state = if tc.draw(gs::booleans()) {
                 0
             } else {
@@ -263,6 +293,25 @@ pub fn break_list_rule(
             parts.put(0, 16 * node + 10, &[state]);
             field(command, "node", as64(node))
         }
+    }
+}
+
+/// Rules 11 to 16 of [`break_list_rule`]: an address's form or order, `node`'s tag references, the references' count,
+/// or a tag's form or order.
+fn break_addresses_and_tags(
+    tc: &TestCase,
+    command: u16,
+    nodes: &[Drawn],
+    parts: &mut Parts,
+    node: usize,
+    rule: usize,
+) -> ProtocolErrorEnum {
+    let n = nodes.len();
+    let tags = interned(nodes);
+    let references: usize = nodes.iter().map(|drawn| drawn.tags.len()).sum();
+    let addresses: Vec<String> = nodes.iter().map(|drawn| drawn.address.clone()).collect();
+    let as64 = |value: usize| value as u64;
+    match rule {
         11 => {
             let mut changed = addresses.clone();
             changed[node].push('/');
@@ -282,7 +331,10 @@ pub fn break_list_rule(
             field(command, "address", as64(at))
         }
         13 => {
-            let first = nodes[..node].iter().map(|n| n.tags.len()).sum::<usize>();
+            let first = nodes[..node]
+                .iter()
+                .map(|earlier| earlier.tags.len())
+                .sum::<usize>();
             let a = parts.u32_at(1, 4 * first);
             let b = parts.u32_at(1, 4 * first + 4);
             if tc.draw(gs::booleans()) {
@@ -398,7 +450,10 @@ fn break_ranked(
             field(command, "address", as64(node))
         }
         (5, _) => {
-            let first = nodes[..node].iter().map(|n| n.tags.len()).sum::<usize>();
+            let first = nodes[..node]
+                .iter()
+                .map(|earlier| earlier.tags.len())
+                .sum::<usize>();
             let a = parts.u32_at(1, 4 * first);
             let b = parts.u32_at(1, 4 * first + 4);
             parts.put(1, 4 * first, &b.to_le_bytes());

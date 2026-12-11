@@ -196,8 +196,28 @@ pub async fn answer_on(client: &mut EndpointClient, read: &ClientRead) -> TestRe
 /// The next frame of `client`, a batch or a refusal.
 pub async fn next_of(client: &mut EndpointClient) -> TestResult<Result<Batch, Refused>> {
     let frame = client.next_frame("a batch or a refusal").await?;
-    match refusal_of(&frame)? {
+    batch_or_refusal(&frame)
+}
+
+/// The next frame of `client`, a batch or a refusal answering the read sent on `stream`.
+pub async fn next_on(
+    client: &mut EndpointClient,
+    stream: u64,
+) -> TestResult<Result<Batch, Refused>> {
+    let frame = client.next_frame("a batch or a refusal").await?;
+    if frame.stream() != stream {
+        return Err(TestError::new(format!(
+            "the answer to the read on stream {stream} came on stream {}",
+            frame.stream()
+        )));
+    }
+    batch_or_refusal(&frame)
+}
+
+/// `frame` as a batch, or as the refusal it carries.
+fn batch_or_refusal(frame: &ReceivedFrame) -> TestResult<Result<Batch, Refused>> {
+    match refusal_of(frame)? {
         Some(refused) => Ok(Err(refused)),
-        None => Ok(Ok(batch_of(&frame)?)),
+        None => Ok(Ok(batch_of(frame)?)),
     }
 }

@@ -51,8 +51,8 @@ fn key_cases() -> Vec<(TomlFeature, Vec<&'static str>)> {
     ]
 }
 
-/// The features of numbers, dates and structures, each with lines using it.
-fn value_cases() -> Vec<(TomlFeature, Vec<&'static str>)> {
+/// The features of numbers and dates, each with lines using it.
+fn number_and_date_cases() -> Vec<(TomlFeature, Vec<&'static str>)> {
     vec![
         (
             TomlFeature::Floats,
@@ -89,6 +89,24 @@ fn value_cases() -> Vec<(TomlFeature, Vec<&'static str>)> {
             ],
         ),
         (
+            TomlFeature::HexadecimalIntegers,
+            vec!["hex1 = 0xDEADBEEF", "hex3 = 0xdead_beef", "h = 0x"],
+        ),
+        (
+            TomlFeature::OctalIntegers,
+            vec!["oct1 = 0o01234567", "oct2 = 0o755"],
+        ),
+        (
+            TomlFeature::BinaryIntegers,
+            vec!["bin1 = 0b11010110", "b = 0b1_0"],
+        ),
+    ]
+}
+
+/// The features of arrays and tables, each with lines using it.
+fn structure_cases() -> Vec<(TomlFeature, Vec<&'static str>)> {
+    vec![
+        (
             TomlFeature::ArraysOfOtherValues,
             vec![
                 "peers = [1, 2]",
@@ -121,24 +139,16 @@ fn value_cases() -> Vec<(TomlFeature, Vec<&'static str>)> {
             ],
         ),
         (TomlFeature::ArraysOfTables, vec!["[[products]]", "[[ a ]]"]),
-        (
-            TomlFeature::HexadecimalIntegers,
-            vec!["hex1 = 0xDEADBEEF", "hex3 = 0xdead_beef", "h = 0x"],
-        ),
-        (
-            TomlFeature::OctalIntegers,
-            vec!["oct1 = 0o01234567", "oct2 = 0o755"],
-        ),
-        (
-            TomlFeature::BinaryIntegers,
-            vec!["bin1 = 0b11010110", "b = 0b1_0"],
-        ),
     ]
 }
 
 #[test]
 fn test_each_unsupported_feature_is_refused_by_name_and_line() -> TestResult {
-    for (feature, lines) in key_cases().into_iter().chain(value_cases()) {
+    for (feature, lines) in key_cases()
+        .into_iter()
+        .chain(number_and_date_cases())
+        .chain(structure_cases())
+    {
         for line in lines {
             // Line 2, after a line the subset reads, so the error's line is not the first by accident.
             let document = format!("ok = 1\n{line}\nlater = 2\n");

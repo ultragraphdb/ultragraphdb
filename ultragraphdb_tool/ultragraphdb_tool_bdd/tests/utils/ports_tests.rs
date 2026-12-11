@@ -26,7 +26,7 @@ fn child_reports_the_port() -> TestResult {
 /// Runs `child_reports_the_port` in a fresh process, its base `base` or none.
 fn run_child(base: Option<&str>) -> TestResult<Output> {
     let mut command = Command::new(env::current_exe()?);
-    command
+    let child = command
         .args([
             "utils::ports_tests::child_reports_the_port",
             "--exact",
@@ -35,10 +35,11 @@ fn run_child(base: Option<&str>) -> TestResult<Output> {
         ])
         .env(CHILD, "1")
         .env_remove(PORT_BASE);
-    if let Some(base) = base {
-        command.env(PORT_BASE, base);
-    }
-    Ok(command.output()?)
+    let based = match base {
+        Some(base) => child.env(PORT_BASE, base),
+        None => child,
+    };
+    Ok(based.output()?)
 }
 
 #[test]

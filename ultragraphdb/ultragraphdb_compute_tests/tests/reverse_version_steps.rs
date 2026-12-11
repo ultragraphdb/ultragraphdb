@@ -12,7 +12,7 @@ use ultragraphdb_protocol_wire::{
 };
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
 
-use crate::client::{self, ClientRead, EndpointClient, next_of};
+use crate::client::{self, ClientRead, EndpointClient, next_on};
 use crate::scene::{
     DEADLINE_MS, KNOWS, NAME, Pattern, ReadAnswer, Scene, edge_with, iri, run, string,
 };
@@ -44,18 +44,20 @@ fn later_reverse(w: &mut Steps) -> TestResult {
             .begin(&first.begin)
             .await?
             .map_err(|refused| TestError::new(format!("the Begin was refused: {refused:?}")))?;
-        let _stream = client.send_read(transaction, &first).await?;
-        let bound = next_of(&mut client).await?.map_err(|refused| {
-            TestError::new(format!("the first read was refused: {refused:?}"))
-        })?;
+        let first_stream = client.send_read(transaction, &first).await?;
+        let bound = next_on(&mut client, first_stream)
+            .await?
+            .map_err(|refused| {
+                TestError::new(format!("the first read was refused: {refused:?}"))
+            })?;
         if !bound.last {
             return Err(TestError::new(format!(
                 "the first read answered more than one batch: {bound:?}"
             )));
         }
-        let _stream = client.send_read(transaction, &reverse).await?;
+        let reverse_stream = client.send_read(transaction, &reverse).await?;
         let mut answer = ReadAnswer::default();
-        match next_of(&mut client).await? {
+        match next_on(&mut client, reverse_stream).await? {
             Ok(batch) => answer.batches.push(batch),
             Err(refused) => answer.refused = Some(refused),
         }

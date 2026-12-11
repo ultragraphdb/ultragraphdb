@@ -252,7 +252,13 @@ impl PlayedConnection {
             Push::StrayInCatalog(stray) if version <= PENDING_VERSIONS => {
                 (connection == 0 && version == 1).then_some((stray, false))
             }
-            _ => {
+            Push::LateInCatalog
+            | Push::StrayInCatalog(_)
+            | Push::OutOfOrder
+            | Push::Ending
+            | Push::Nothing
+            | Push::ConnectionError
+            | Push::StrayAhead => {
                 // The played system group holds no catalog version, so it refuses each as the group refuses one a
                 // tenant never held.
                 return Answer::Refuse(ErrorReply::new(

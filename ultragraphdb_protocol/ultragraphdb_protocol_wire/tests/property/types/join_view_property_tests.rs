@@ -153,6 +153,13 @@ fn test_a_storage_join_round_trips(tc: TestCase) {
     assert_eq!(again.and_then(|rebuilt| built(&rebuilt).ok()), Some(bytes));
 }
 
+/// `tags` laid out as a string list in a compute Join's `parts`.
+fn retag(parts: &mut [Vec<u8>], tags: &[String]) {
+    let [ends, text] = string_list(tags);
+    parts[3] = ends;
+    parts[4] = text;
+}
+
 /// One rule of a compute Join broken in its `fields` and `parts`, and its refusal.
 fn break_compute(
     tc: &TestCase,
@@ -163,11 +170,6 @@ fn break_compute(
 ) -> ProtocolErrorEnum {
     let as64 = |value: usize| value as u64;
     let index = within(tc, 0, drawn.tags.len() - 1);
-    let retag = |parts: &mut [Vec<u8>], tags: &[String]| {
-        let [ends, text] = string_list(tags);
-        parts[3] = ends;
-        parts[4] = text;
-    };
     match rule {
         0 => {
             let at = within(tc, 2, 127);

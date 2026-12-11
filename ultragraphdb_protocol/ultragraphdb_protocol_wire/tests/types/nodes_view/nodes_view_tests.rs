@@ -200,18 +200,18 @@ fn test_the_string_lists_are_read_as_section_4_3_states() -> TestResult {
         refusal(&framed(&sections)?)?,
         ProtocolError::section_length(NODES, 2, 13, 4)
     );
-    let mut sections = golden_sections();
-    let text = as_u32(sections[3].len());
-    sections[2][8..12].copy_from_slice(&(text + 1).to_le_bytes());
+    let mut end_past_text = golden_sections();
+    let text = as_u32(end_past_text[3].len());
+    end_past_text[2][8..12].copy_from_slice(&(text + 1).to_le_bytes());
     assert_eq!(
-        refusal(&framed(&sections)?)?,
+        refusal(&framed(&end_past_text)?)?,
         ProtocolError::index_out_of_range(NODES, 2, 2, text + 1, text)
     );
-    let mut sections = golden_sections();
+    let mut tags_not_utf8 = golden_sections();
     // "high_memory" is the first tag: its byte 0 made 0xFF.
-    sections[5][0] = 0xFF;
+    tags_not_utf8[5][0] = 0xFF;
     assert_eq!(
-        refusal(&framed(&sections)?)?,
+        refusal(&framed(&tags_not_utf8)?)?,
         ProtocolError::not_utf8(NODES, 5, 0)
     );
     Ok(())
@@ -538,19 +538,25 @@ fn test_a_nodes_tags_ascend_by_their_bytes() -> TestResult {
         ProtocolError::field_value(NODES, "node tags", 0)
     );
     // Node 2's references [1, 2], "query" before "gpu".
-    let mut sections = golden_sections();
-    sections[1] = u32s(&[0, 1, 1, 1, 2]);
+    let mut tags_descending = golden_sections();
+    tags_descending[1] = u32s(&[0, 1, 1, 1, 2]);
     assert_eq!(
-        refusal(&framed(&sections)?)?,
+        refusal(&framed(&tags_descending)?)?,
         ProtocolError::field_value(NODES, "node tags", 2)
     );
     // Tags interned "query", "gpu": node 0's references [0, 1] ascend by index and name them descending.
-    let mut sections = node_sections(&[("tcp://a:1", &["gpu", "query"][..], 1)]);
+    let mut references_ascending = node_sections(&[("tcp://a:1", &["gpu", "query"][..], 1)]);
     let [ends, text] = string_list(&["query", "gpu"]);
-    sections[4] = ends;
-    sections[5] = text;
-    sections[1] = u32s(&[0, 1]);
-    let frame = list_frame(Command::Nodes, list_header(1, ABSENT), &sections, 0, 0)?;
+    references_ascending[4] = ends;
+    references_ascending[5] = text;
+    references_ascending[1] = u32s(&[0, 1]);
+    let frame = list_frame(
+        Command::Nodes,
+        list_header(1, ABSENT),
+        &references_ascending,
+        0,
+        0,
+    )?;
     assert_eq!(
         refusal(&frame)?,
         ProtocolError::field_value(NODES, "node tags", 0)
@@ -612,17 +618,17 @@ fn test_an_earlier_rule_is_named_first() -> TestResult {
         refusal(&framed(&sections)?)?,
         ProtocolError::field_value(NODES, "node", 0)
     );
-    let mut sections = golden_sections();
-    sections[1] = u32s(&[1, 1, 1, 2, 1]);
+    let mut address_and_tags = golden_sections();
+    address_and_tags[1] = u32s(&[1, 1, 1, 2, 1]);
     let [ends, text] = string_list(&[
         "unix:///c.sock",
         "tcp://[2001:db8::7]:7080",
         "tcp://c1.db.example:7080",
     ]);
-    sections[2] = ends;
-    sections[3] = text;
+    address_and_tags[2] = ends;
+    address_and_tags[3] = text;
     assert_eq!(
-        refusal(&framed(&sections)?)?,
+        refusal(&framed(&address_and_tags)?)?,
         ProtocolError::field_value(NODES, "address", 0)
     );
     Ok(())

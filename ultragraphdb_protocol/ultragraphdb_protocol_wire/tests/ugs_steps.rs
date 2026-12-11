@@ -10,8 +10,9 @@ use cucumber::{then, when};
 use ultragraphdb_error_protocol::ProtocolErrorEnum;
 use ultragraphdb_protocol_wire::{
     ABSENT, BodyBuilder, BodyView, Command, CommitOperation, Describe, DescribeEntry,
-    DescribeFrames, DropCommandView, EntryKind, FLAG_LAST, Header, Install, InstallView, Language,
-    Operation, OperationView, Query, QueryView, RequestTermView, ResultView, TermTable, Warning,
+    DescribeFrames, DropCommandView, EntryKind, FLAG_LAST, FrameView, Header, Install, InstallView,
+    Language, Operation, OperationView, Query, QueryView, RequestTermView, ResultView, TermTable,
+    Warning,
 };
 use ultragraphdb_tool_bdd::{Context, TestResult};
 
@@ -273,14 +274,19 @@ fn golden_frames_read(w: &mut Steps) -> TestResult {
     Ok(())
 }
 
-/// Whether `bytes` decode through their command's view and build again to the same bytes.
-fn rebuilt_equals(bytes: &[u8]) -> TestResult<bool> {
-    let view = frame_of(bytes)?;
-    let header = Header::new(CLUSTER, view.command())
+/// The header of a frame built again from `view`: its command, sequence, release, stream and flags.
+fn header_again(view: &FrameView<'_>) -> Header {
+    Header::new(CLUSTER, view.command())
         .with_sequence(view.header().sequence())
         .with_release(view.header().release())
         .with_stream(view.header().stream())
-        .with_flags(view.header().flags());
+        .with_flags(view.header().flags())
+}
+
+/// Whether `bytes` decode through their command's view and build again to the same bytes.
+fn rebuilt_equals(bytes: &[u8]) -> TestResult<bool> {
+    let view = frame_of(bytes)?;
+    let header = header_again(&view);
     let rebuilt = match view.command() {
         Command::Result => ResultView::from_frame(&view)?.to_body()?.frame(header)?,
         Command::Prepare => ultragraphdb_protocol_wire::PrepareView::from_frame(&view)?

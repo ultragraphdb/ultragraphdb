@@ -90,8 +90,8 @@ fn refused(w: &mut Steps) -> TestResult {
     assert!(
         matches!(
             &cause.0,
-            ClientErrorEnum::Protocol { error } if matches!(
-                error.0,
+            ClientErrorEnum::Protocol { error: protocol } if matches!(
+                protocol.0,
                 ProtocolErrorEnum::FieldValue { command: 12, field: "describe", value } if value > bound
             )
         ),
