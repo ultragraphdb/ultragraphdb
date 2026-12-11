@@ -8,7 +8,6 @@
 
 use super::run::{Explored, Run};
 use longshore_common::sim::digest::{Digest, Digester};
-use ultragraphdb_transactions_wal::Event;
 
 /// Every field is named, so that a new one cannot be left out without a
 /// decision.
@@ -44,10 +43,8 @@ impl Digest for Run {
         d.add(&rig.io().outstanding());
         rig.logs().digest(d);
         d.add(rig.x());
-        // The rig's events, as the explored run keeps them for this: a
-        // slice digests as the vector it is taken from.
-        let events: &[Event] = explored.as_ref().map_or(&[], |e| e.events.as_slice());
-        d.add(events);
+        // A slice digests as the vector it is taken from.
+        d.add(rig.events());
         d.add(&(slots, poisoned, clean, flipped));
         if let Some(explored) = explored {
             let Explored {
@@ -65,7 +62,6 @@ impl Digest for Run {
                 damaged,
                 trace: _,
                 // Digested above, in the rig's place.
-                events: _,
             } = explored;
             d.add(&(ops_left, unpolled, reading, flip_done, damaged));
         }

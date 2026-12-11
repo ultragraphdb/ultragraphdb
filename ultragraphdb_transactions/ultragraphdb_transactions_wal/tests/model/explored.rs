@@ -175,7 +175,6 @@ impl Scenario for Wal {
     fn step(&self, w: &mut World) -> Stepped {
         let r = &mut w.run;
         let stepped = caught(|| r.explore_step());
-        r.keep_events_seen();
         match stepped {
             Some(false) => Stepped::Going,
             Some(true) => {

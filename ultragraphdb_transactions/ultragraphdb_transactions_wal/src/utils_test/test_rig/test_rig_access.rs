@@ -82,6 +82,11 @@ impl<F: Format> TestRig<F> {
     }
 
     /// The events [`TestRig::turn`] kept and no call has taken yet.
+    pub const fn events(&self) -> &[Event] {
+        self.events.as_slice()
+    }
+
+    /// The events [`TestRig::turn`] kept and no call has taken yet.
     pub const fn events_mut(&mut self) -> &mut Vec<Event> {
         &mut self.events
     }

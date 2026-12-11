@@ -167,7 +167,6 @@ impl Run {
             flipped: false,
             damaged: None,
             trace,
-            events: Vec::new(),
         };
         let mut run = Run {
             rig,
@@ -197,18 +196,7 @@ impl Run {
             r.settle();
             r.settled();
         });
-        run.keep_events_seen();
         run
-    }
-
-    /// Keep the rig's events as they are now, for the digest: an explored
-    /// run's are copied after it is built and after every step, which is
-    /// when the explorer digests it.
-    pub fn keep_events_seen(&mut self) {
-        if let Some(explored) = self.explored.as_mut() {
-            explored.events.clear();
-            explored.events.extend_from_slice(self.rig.events_mut());
-        }
     }
 
     /// Say what a step did, when tracing; nothing in an exploration's

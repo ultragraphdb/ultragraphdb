@@ -99,10 +99,6 @@ pub struct Explored {
     pub damaged: Option<(usize, u64)>,
     /// Print each step.
     pub trace: bool,
-    /// The rig's events as the last step, or the build, left them: what
-    /// the digest takes of them, since the rig lends them only mutably
-    /// and the digest reads the run (`Run::keep_events_seen`).
-    pub events: Vec<Event>,
 }
 
 pub struct Run {

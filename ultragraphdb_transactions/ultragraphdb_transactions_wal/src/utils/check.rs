@@ -29,6 +29,8 @@ use crate::types::rig::Rig;
 use crate::types::wal_sizes::WalSizes;
 use core::fmt;
 use core::panic::Location;
+
+use longshore_common::io::alloc_guard::allow_alloc;
 use longshore_common::io::{Io, Limits};
 
 /// Bytes of a block in the checks.
@@ -290,18 +292,24 @@ pub fn run_all<IO: Io>(make: &mut impl FnMut(Limits) -> IO, root: &str) -> Resul
 #[track_caller]
 pub(crate) fn must<V, E: fmt::Debug>(value: Result<V, E>, what: &str) -> Result<V, CheckError> {
     let at = Location::caller();
-    value.map_err(|e| CheckError::failed(format!("{what}: {e:?} (at {at})")))
+    value.map_err(|e| failure(at, format_args!("{what}: {e:?}")))
 }
 
 /// The value, or the check's failure naming `what` and the caller's line.
 #[track_caller]
 pub(crate) fn some<V>(value: Option<V>, what: &str) -> Result<V, CheckError> {
     let at = Location::caller();
-    value.ok_or_else(|| CheckError::failed(format!("{what}: none (at {at})")))
+    value.ok_or_else(|| failure(at, format_args!("{what}: none")))
 }
 
 /// The check's failure: why, and the caller's line.
 #[track_caller]
 pub(crate) fn failed(why: fmt::Arguments<'_>) -> CheckError {
-    CheckError::failed(format!("{why} (at {})", Location::caller()))
+    failure(Location::caller(), why)
+}
+
+/// The failure `why` at `at`. A check that fails inside a region sealed against allocation still says why: its message
+/// is the one allocation allowed there.
+fn failure(at: &Location<'_>, why: fmt::Arguments<'_>) -> CheckError {
+    allow_alloc(|| CheckError::failed(format!("{why} (at {at})")))
 }
