@@ -7,12 +7,11 @@
 //! taken through them together, and every reopening checked.
 
 use super::model::Version;
-use super::rig::BLOCK;
 use super::run::Run;
 use super::world::Campaign;
 use longshore_common::sim::{DiskFaults, PlacedFault};
 use longshore_file::check::{Kind, fail, must, some};
-use ultragraphdb_transactions_wal::Log;
+use ultragraphdb_transactions_wal::{Log, TestRig};
 
 impl Run {
     /// One operation, drawn; a refusal changes nothing in the model.
@@ -73,23 +72,27 @@ impl Run {
         // The writes in flight hold the extents: let them land first.
         let free = self
             .rig
-            .x
+            .x_mut()
             .take()
-            .is_some_and(|e| self.rig.x.release(e).is_ok());
+            .is_some_and(|e| self.rig.x_mut().release(e).is_ok());
         if !free {
             self.settle();
             return false;
         }
-        let size = 64 + u32::try_from(self.draw.below(u64::from(2 * BLOCK - 64))).unwrap_or(0);
+        let size =
+            64 + u32::try_from(self.draw.below(u64::from(2 * TestRig::BLOCK - 64))).unwrap_or(0);
         let fill = u8::try_from(self.draw.below(250)).unwrap_or(0) + 1;
-        let (extent, spans) = self.rig.entry(size, fill);
+        let (extent, spans) = must(self.rig.entry(size, fill), "an entry");
         let next = self.rig.submitted();
         if let Some(fault) = fault {
-            self.rig.io.inner_mut().place_disk_fault(next + 1, fault);
+            self.rig
+                .io_mut()
+                .inner_mut()
+                .place_disk_fault(next + 1, fault);
         }
         let taken = self.append_spans(s, log, now, (size, fill), (extent, &spans));
         if taken && fault.is_some() {
-            let first = self.rig.io.since(next).next().map(|op| op.describe().0);
+            let first = self.rig.io().since(next).next().map(|op| op.describe().0);
             assert_eq!(
                 first,
                 Some(Kind::WriteSpans),
@@ -97,14 +100,17 @@ impl Run {
                 self.what
             );
         }
-        let _: bool = must(self.rig.x.release(extent), "release");
+        let _: bool = must(self.rig.x_mut().release(extent), "release");
         taken
     }
 
     /// Lose power and open again.
     fn crash(&mut self) {
         self.power_loss();
-        self.rig.io.inner_mut().set_disk_faults(DiskFaults::NONE);
+        self.rig
+            .io_mut()
+            .inner_mut()
+            .set_disk_faults(DiskFaults::NONE);
         self.reopen_checked(false);
         // What opening reported is durable: a second loss changes nothing.
         if self.draw.below(3) == 0 {
@@ -116,7 +122,7 @@ impl Run {
     /// Close the pool, flip one bit of it on the medium, anywhere, and
     /// open it.
     fn flip(&mut self) {
-        let bytes = self.rig.config.pool_bytes();
+        let bytes = self.rig.config().pool_bytes();
         let at = self.draw.below(bytes);
         let bit = u8::try_from(self.draw.below(8)).unwrap_or(0);
         // Where the bit falls, asked of the open set.
@@ -165,7 +171,7 @@ impl Run {
                 (Campaign::Power | Campaign::Syncs | Campaign::Sectors, 0) => self.crash(),
                 (Campaign::Syncs, 1) => {
                     let faults = DiskFaults::NONE.with_sync_fail(300_000);
-                    self.rig.io.inner_mut().set_disk_faults(faults);
+                    self.rig.io_mut().inner_mut().set_disk_faults(faults);
                 }
                 (_, 2..=9) => self.settle(),
                 (_, 10..=19) => self.turn(),

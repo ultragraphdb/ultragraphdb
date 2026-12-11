@@ -154,7 +154,7 @@ impl Run {
     pub fn explored(chooser: Chooser, how: How, trace: bool) -> Run {
         let mut rig = explored_rig(chooser, how.wide);
         let buffers = (0..BUFFERS)
-            .map(|_| some(rig.x.take(), "a buffer of the run's"))
+            .map(|_| some(rig.x_mut().take(), "a buffer of the run's"))
             .collect();
         let explored = Explored {
             how,
@@ -167,6 +167,7 @@ impl Run {
             flipped: false,
             damaged: None,
             trace,
+            events: Vec::new(),
         };
         let mut run = Run {
             rig,
@@ -186,17 +187,28 @@ impl Run {
         };
         run.quiet(|r| {
             must(
-                r.rig.logs.create(&mut r.rig.io, &mut r.rig.x, "/pool"),
+                r.rig.call(|logs, io, x| logs.create(io, x, "/pool")),
                 "create",
             );
-            assert_eq!(r.rig.settle(), vec![Event::Ready]);
+            assert_eq!(must(r.rig.settle(), "settle"), vec![Event::Ready]);
             for pre in how.before {
                 r.before(*pre);
             }
             r.settle();
             r.settled();
         });
+        run.keep_events_seen();
         run
+    }
+
+    /// Keep the rig's events as they are now, for the digest: an explored
+    /// run's are copied after it is built and after every step, which is
+    /// when the explorer digests it.
+    pub fn keep_events_seen(&mut self) {
+        if let Some(explored) = self.explored.as_mut() {
+            explored.events.clear();
+            explored.events.extend_from_slice(self.rig.events_mut());
+        }
     }
 
     /// Say what a step did, when tracing; nothing in an exploration's
@@ -217,13 +229,13 @@ impl Run {
         let Some(faults) = self.explored.as_ref().map(|e| e.how.faults) else {
             return f(self);
         };
-        let io = self.rig.io.inner_mut();
+        let io = self.rig.io_mut().inner_mut();
         io.set_disk_faults(DiskFaults::NONE);
         let asked = core::mem::replace(io.chooser_mut(), Chooser::seeded(QUIET));
         // A check that fails unwinds: the exploration's chooser is put
         // back first, for the explorer reads it.
         let done = catch_unwind(AssertUnwindSafe(|| f(self)));
-        let back = self.rig.io.inner_mut();
+        let back = self.rig.io_mut().inner_mut();
         *back.chooser_mut() = asked;
         back.set_disk_faults(faults);
         match done {
@@ -241,15 +253,12 @@ impl Run {
             return;
         };
         let one = &mut explored.one;
-        must(self.rig.io.tick(true, one), "tick");
+        must(self.rig.io_mut().tick(true, one), "tick");
         while let Some(c) = one.pop() {
-            let _: bool = self
-                .rig
-                .logs
-                .on_completion(&mut self.rig.io, &mut self.rig.x, c);
+            let _: bool = self.rig.call(|logs, io, x| logs.on_completion(io, x, c));
         }
         self.events_taken("a completion");
-        let unpolled = self.rig.logs.poll_due();
+        let unpolled = self.rig.logs().poll_due();
         if let Some(after) = self.explored.as_mut() {
             after.unpolled = unpolled;
         }
@@ -257,7 +266,7 @@ impl Run {
 
     /// Poll the set, and take what it reports.
     fn poll_now(&mut self) {
-        self.rig.logs.poll(&mut self.rig.io, &mut self.rig.x);
+        self.rig.call(|logs, io, x| logs.poll(io, x));
         self.events_taken("a poll");
         if let Some(explored) = self.explored.as_mut() {
             explored.unpolled = false;
@@ -266,10 +275,14 @@ impl Run {
 
     /// Take the set's events into the model.
     fn events_taken(&mut self, after: &str) {
-        while let Some(event) = self.rig.logs.next_event() {
-            self.rig.events.push(event);
+        while let Some(event) = self.rig.logs_mut().next_event() {
+            self.rig.events_mut().push(event);
         }
-        self.note(format_args!("{after}: {:?}", self.rig.events));
+        // Moved out to be shown, and back: the rig lends its events only
+        // mutably, and `note` reads the run.
+        let events = std::mem::take(self.rig.events_mut());
+        self.note(format_args!("{after}: {events:?}"));
+        *self.rig.events_mut() = events;
         self.take_kept();
     }
 
@@ -279,10 +292,10 @@ impl Run {
     fn crash_explored(&mut self, exit: bool) {
         self.note(format_args!("{}", if exit { "exit" } else { "power loss" }));
         if exit {
-            self.rig.io.inner_mut().process_exit();
-            self.rig.io.lost();
-            self.rig.logs.lost(&mut self.rig.x);
-            self.rig.events.clear();
+            self.rig.io_mut().inner_mut().process_exit();
+            self.rig.io_mut().lost();
+            self.rig.call(|logs, _, x| logs.lost(x));
+            self.rig.events_mut().clear();
             self.poisoned = false;
             self.clean = false;
             self.mark(EXIT);
@@ -340,8 +353,8 @@ impl Run {
         let mut list = [None; super::acts::MOST];
         let unpolled = self.explored.as_ref().is_some_and(|e| e.unpolled);
         let count = if unpolled { 0 } else { self.choices(&mut list) };
-        let complete = usize::from(self.rig.io.outstanding() > 0);
-        let poll = usize::from(self.rig.logs.poll_due());
+        let complete = usize::from(self.rig.io().outstanding() > 0);
+        let poll = usize::from(self.rig.logs().poll_due());
         let total = (complete + poll + count) as u64;
         if total == 0 {
             self.note(format_args!("the end"));

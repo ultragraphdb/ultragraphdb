@@ -22,7 +22,7 @@ impl Run {
             let Some(log) = slot.handle else {
                 continue;
             };
-            let logs = &self.rig.logs;
+            let logs = self.rig.logs();
             let (Ok(first), Ok(last), Ok(flushed)) =
                 (logs.beginning(log), logs.last(log), logs.flushed(log))
             else {

@@ -10,12 +10,11 @@
 //! chunk, a few more a log's quota, and a world is copied and digested
 //! for little.
 
-use super::rig::Rig;
-use longshore_common::io::{Completions, Limits};
+use longshore_common::io::Limits;
 use longshore_common::sim::choose::Chooser;
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
 use longshore_file::check::{Spy, must};
-use ultragraphdb_transactions_wal::{Extents, LogClass, Logs, WalConfig, WalSizes};
+use ultragraphdb_transactions_wal::{LogClass, TestRig, WalConfig, WalSizes};
 use ultragraphdb_transactions_wal::{Part, part_at};
 
 /// What a campaign does to the set between its operations.
@@ -215,7 +214,11 @@ fn the_explored_pools_layout_is_the_sets() {
 /// A set for an exploration, every decision of its simulator answered by
 /// `chooser`, on a disk with room for the pool and what a short run
 /// writes before a sync; its logs take entries of two blocks if `wide`.
-pub fn explored_rig(chooser: Chooser, wide: bool) -> Rig {
+///
+/// The set, its plan and its buffers are the rig's, of the same limits
+/// and sizes; its backend is then replaced by this one, the rig having no
+/// way to be built on a chooser and a disk of a caller's.
+pub fn explored_rig(chooser: Chooser, wide: bool) -> TestRig {
     let disk = DiskConfig::BASE
         .with_max_files(2)
         .with_max_dirs(2)
@@ -225,20 +228,11 @@ pub fn explored_rig(chooser: Chooser, wide: bool) -> Rig {
         .with_write_log_bytes(160 << 10)
         .with_read_error_sectors(4)
         .with_sector_size(BLOCK);
-    let (limits, config) = must(WalConfig::plan(limits(), sizes(wide)), "the plan");
+    let mut rig: TestRig = must(TestRig::built(limits(), sizes(wide), 1, BLOCK), "the set");
+    let (limits, _) = must(WalConfig::plan(limits(), sizes(wide)), "the plan");
     let mut sim = SimIo::with_chooser(limits, 1, Faults::NONE, chooser);
     sim.setup_disk(disk);
-    let io = Spy::new(sim, 64);
-    let mut x = Extents::new(limits.aligned(0), limits.aligned_buffers());
-    let logs = must(Logs::new(config, &limits, &mut x), "the set");
-    Rig {
-        io,
-        logs,
-        x,
-        config,
-        out: Completions::new(64),
-        events: Vec::with_capacity(16),
-        block: BLOCK,
-        synced: None,
-    }
+    *rig.io_mut() = Spy::new(sim, 64);
+    rig.events_mut().reserve_exact(16);
+    rig
 }

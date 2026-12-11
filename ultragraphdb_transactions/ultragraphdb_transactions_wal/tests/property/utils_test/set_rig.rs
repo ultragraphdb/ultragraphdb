@@ -3,16 +3,18 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! A whole set on the simulator, for the properties of `set`: its shape
+//! A whole set on the simulator, for the properties of a whole set: its shape
 //! chosen by the property, a spy on what it submits, faults placed by
 //! submission number, and a file set of its own that reads and writes the
 //! pool's blocks behind the set's back.
 
+use crate::utils_test::must::must;
 use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::{Completions, Io, Limits, OpenFlags};
 use longshore_common::sim::{DiskConfig, DiskFaults, Faults, PlacedFault, SimIo};
-use longshore_file::check::{Kind, Spy, fail, must, some};
+use longshore_file::check::{Kind, Spy};
 use longshore_file::{Event as FileEvent, File, FileConfig, FileSizes, Files, Ticket};
+use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
 use ultragraphdb_transactions_wal::{
     Event, Format, LogClass, Logs, Plain, Policy, WalConfig, WalSizes,
 };
@@ -35,8 +37,9 @@ pub struct Shape<'a> {
 }
 
 /// Give `ext` back to the extents; it may be held still.
-pub fn release(x: &mut Extents, ext: Extent) {
-    let _: bool = must(x.release(ext), "release");
+pub fn release(x: &mut Extents, ext: Extent) -> TestResult {
+    let _: bool = must(x.release(ext), "release")?;
+    Ok(())
 }
 
 /// The set, its backend, its buffers, and a file set that edits the pool.
@@ -55,7 +58,7 @@ pub struct Rig<F: Format = Plain> {
 
 impl Rig<Plain> {
     /// A set of the default format, of shape `s`.
-    pub fn with_shape(s: &Shape<'_>) -> Self {
+    pub fn with_shape(s: &Shape<'_>) -> TestResult<Self> {
         let mut sizes = WalSizes::new(u64::from(s.chunk_blocks) * u64::from(BLOCK), s.chunks)
             .with_writes(s.writes)
             .with_reads(s.reads)
@@ -79,12 +82,12 @@ impl Rig<Plain> {
 impl<F: Format> Rig<F> {
     /// A set of `sizes` and of the format `F`, planned over `base`, on a
     /// fresh simulated disk of sectors of `sector` bytes following `seed`.
-    pub fn built(base: Limits, sizes: WalSizes, seed: u64, sector: u32) -> Self {
-        let (limits, config) = must(WalConfig::plan(base, sizes), "the plan");
+    pub fn built(base: Limits, sizes: WalSizes, seed: u64, sector: u32) -> TestResult<Self> {
+        let (limits, config) = must(WalConfig::plan(base, sizes), "the plan")?;
         let editor_sizes = FileSizes::new(1, 2)
             .with_paths(1)
             .with_token_base(config.token_base() + config.tokens());
-        let (limits, editor_cfg) = must(FileConfig::plan(limits, editor_sizes), "the editor");
+        let (limits, editor_cfg) = must(FileConfig::plan(limits, editor_sizes), "the editor")?;
         let mut sim = SimIo::new(limits, seed, Faults::NONE);
         sim.setup_disk(
             DiskConfig::BASE
@@ -99,10 +102,10 @@ impl<F: Format> Rig<F> {
         );
         let io = Spy::new(sim, 8192);
         let mut x = Extents::new(limits.aligned(0), limits.aligned_buffers());
-        let logs = must(Logs::new(config, &limits, &mut x), "the set");
+        let logs = must(Logs::new(config, &limits, &mut x), "the set")?;
         let editor = Files::new(editor_cfg, &limits);
         let block = limits.block_size();
-        Self {
+        Ok(Self {
             io,
             logs,
             editor,
@@ -113,14 +116,14 @@ impl<F: Format> Rig<F> {
             events: Vec::new(),
             block,
             pool_blocks: config.pool_bytes() / u64::from(block),
-        }
+        })
     }
 
     /// Turn the backend once, route what completed, poll both file sets,
     /// and keep the set's events if `drain`; whether anything moved.
-    pub fn step_once(&mut self, drain: bool) -> bool {
+    pub fn step_once(&mut self, drain: bool) -> TestResult<bool> {
         let wait = self.io.outstanding() > 0;
-        must(self.io.tick(wait, &mut self.out), "tick");
+        must(self.io.tick(wait, &mut self.out), "tick")?;
         let mut moved = false;
         while let Some(c) = self.out.pop() {
             moved = true;
@@ -136,20 +139,21 @@ impl<F: Format> Rig<F> {
                 self.events.push(e);
             }
         }
-        moved
+        Ok(moved)
     }
 
     /// Turn `steps` times, taking no event: what the set has to report
     /// waits in it.
-    pub fn step_no_drain(&mut self, steps: usize) {
+    pub fn step_no_drain(&mut self, steps: usize) -> TestResult {
         for _ in 0..steps {
             let wait = self.io.outstanding() > 0;
-            must(self.io.tick(wait, &mut self.out), "tick");
+            must(self.io.tick(wait, &mut self.out), "tick")?;
             while let Some(c) = self.out.pop() {
                 let _: bool = self.logs.on_completion(&mut self.io, &mut self.x, c);
             }
             self.logs.poll(&mut self.io, &mut self.x);
         }
+        Ok(())
     }
 
     /// Every event kept and every event the set has to report now.
@@ -162,30 +166,30 @@ impl<F: Format> Rig<F> {
 
     /// Turn until nothing moves for a few turns; the events since the
     /// last call.
-    pub fn settle(&mut self) -> Vec<Event> {
+    pub fn settle(&mut self) -> TestResult<Vec<Event>> {
         let mut idle = 0u32;
         for _ in 0..50_000 {
-            let moved = self.step_once(true);
+            let moved = self.step_once(true)?;
             if moved || self.io.outstanding() > 0 {
                 idle = 0;
             } else {
                 idle += 1;
                 if idle > 6 {
-                    return core::mem::take(&mut self.events);
+                    return Ok(core::mem::take(&mut self.events));
                 }
             }
         }
-        fail(format_args!("the set did not settle within 50,000 turns"))
+        Err(TestError::new("the set did not settle within 50,000 turns"))
     }
 
     /// Turn until the editor comes to rest; the file its last operation
     /// opened, if one did.
-    fn settle_editor(&mut self) -> Option<File> {
+    fn settle_editor(&mut self) -> TestResult<Option<File>> {
         let mut done = None;
         let mut idle = 0u32;
         for _ in 0..20_000 {
             let wait = self.io.outstanding() > 0;
-            must(self.io.tick(wait, &mut self.out), "tick");
+            must(self.io.tick(wait, &mut self.out), "tick")?;
             let mut moved = false;
             while let Some(c) = self.out.pop() {
                 moved = true;
@@ -196,7 +200,7 @@ impl<F: Format> Rig<F> {
             self.editor.poll(&mut self.io, &mut self.x);
             while let Some(FileEvent::Done { file, result, .. }) = self.editor.next_event() {
                 moved = true;
-                let _: u64 = must(result, "an editor's operation");
+                let _: u64 = must(result, "an editor's operation")?;
                 done = file;
             }
             if moved || self.io.outstanding() > 0 {
@@ -204,25 +208,25 @@ impl<F: Format> Rig<F> {
             } else {
                 idle += 1;
                 if idle > 4 {
-                    return done;
+                    return Ok(done);
                 }
             }
         }
-        fail(format_args!("the editor did not settle"))
+        Err(TestError::new("the editor did not settle"))
     }
 
     /// Make a pool at `path`; what making it reports.
-    pub fn create(&mut self, path: &str) -> Vec<Event> {
-        must(self.logs.create(&mut self.io, &mut self.x, path), "create");
+    pub fn create(&mut self, path: &str) -> TestResult<Vec<Event>> {
+        must(self.logs.create(&mut self.io, &mut self.x, path), "create")?;
         self.settle()
     }
 
     /// Open the pool at `path` with `policy`; what opening reports.
-    pub fn open(&mut self, path: &str, policy: Policy) -> Vec<Event> {
+    pub fn open(&mut self, path: &str, policy: Policy) -> TestResult<Vec<Event>> {
         must(
             self.logs.open(&mut self.io, &mut self.x, path, policy),
             "open",
-        );
+        )?;
         self.settle()
     }
 
@@ -271,47 +275,67 @@ impl<F: Format> Rig<F> {
     }
 
     /// Block `block` of the file at `path`, as the medium holds it.
-    pub fn read_raw_block(&mut self, path: &str, block: u64) -> Vec<u8> {
+    pub fn read_raw_block(&mut self, path: &str, block: u64) -> TestResult<Vec<u8>> {
         let flags = OpenFlags::NONE.with_read(true).with_direct(true);
-        let _: Ticket = must(self.editor.open(&mut self.io, path, flags), "editor open");
-        let file = some(self.settle_editor(), "the editor's file");
-        let ext = some(self.x.take(), "an extent");
+        let _: Ticket = must(self.editor.open(&mut self.io, path, flags), "editor open")?;
+        let file = self.settle_editor()?.context("the editor's file")?;
+        let ext = self.x.take().context("an extent")?;
         let off = block * u64::from(self.block);
         let _: Ticket = must(
             self.editor
                 .read_at(&mut self.io, &mut self.x, file, (ext, 0, self.block), off),
             "editor read",
-        );
-        let _: Option<File> = self.settle_editor();
+        )?;
+        let _: Option<File> = self.settle_editor()?;
         let data = self.io.buf(ext.buf())[..self.block as usize].to_vec();
-        release(&mut self.x, ext);
-        let _: Ticket = must(self.editor.close(&mut self.io, file), "editor close");
-        let _: Option<File> = self.settle_editor();
-        data
+        release(&mut self.x, ext)?;
+        let _: Ticket = must(self.editor.close(&mut self.io, file), "editor close")?;
+        let _: Option<File> = self.settle_editor()?;
+        Ok(data)
     }
 
     /// Write `data` over block `block` of the file at `path`, durably.
-    pub fn write_raw_block(&mut self, path: &str, block: u64, data: &[u8]) {
+    pub fn write_raw_block(&mut self, path: &str, block: u64, data: &[u8]) -> TestResult {
         assert_eq!(data.len(), self.block as usize);
         let flags = OpenFlags::NONE
             .with_read(true)
             .with_write(true)
             .with_direct(true);
-        let _: Ticket = must(self.editor.open(&mut self.io, path, flags), "editor open");
-        let file = some(self.settle_editor(), "the editor's file");
-        let ext = some(self.x.take(), "an extent");
+        let _: Ticket = must(self.editor.open(&mut self.io, path, flags), "editor open")?;
+        let file = self.settle_editor()?.context("the editor's file")?;
+        let ext = self.x.take().context("an extent")?;
         self.io.buf(ext.buf())[..self.block as usize].copy_from_slice(data);
         let off = block * u64::from(self.block);
         let _: Ticket = must(
             self.editor
                 .write_at(&mut self.io, &mut self.x, file, (ext, 0, self.block), off),
             "editor write",
-        );
-        let _: Option<File> = self.settle_editor();
-        let _: Ticket = must(self.editor.sync(&mut self.io, file, true), "editor sync");
-        let _: Option<File> = self.settle_editor();
-        release(&mut self.x, ext);
-        let _: Ticket = must(self.editor.close(&mut self.io, file), "editor close");
-        let _: Option<File> = self.settle_editor();
+        )?;
+        let _: Option<File> = self.settle_editor()?;
+        let _: Ticket = must(self.editor.sync(&mut self.io, file, true), "editor sync")?;
+        let _: Option<File> = self.settle_editor()?;
+        release(&mut self.x, ext)?;
+        let _: Ticket = must(self.editor.close(&mut self.io, file), "editor close")?;
+        let _: Option<File> = self.settle_editor()?;
+        Ok(())
     }
+}
+
+/// A set of two logs of entries up to two blocks, three chunks each, in a
+/// pool of six chunks of `chunk_blocks` blocks, on a disk of sectors of
+/// `sector` bytes following `seed`.
+pub fn rig_of(seed: u64, chunk_blocks: u32, sector: u32) -> TestResult<Rig> {
+    let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK))
+        .with_chunks(3)
+        .with_entries(32);
+    Rig::with_shape(&Shape {
+        seed,
+        classes: &[class],
+        chunk_blocks,
+        chunks: 6,
+        sector,
+        writes: 4,
+        reads: 2,
+        durable_writes: false,
+    })
 }

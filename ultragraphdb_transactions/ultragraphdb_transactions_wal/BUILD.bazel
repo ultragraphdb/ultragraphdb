@@ -39,7 +39,7 @@ MUTANTS = [
 # (`--cfg longshore_explore`, which `--config=explore` gives every crate) and the deliberate bugs. Bazel runs no build
 # script, so the same declarations are made here.
 CHECK_CFG = [
-    "--check-cfg=cfg(feature, values(\"sim\"))",
+    "--check-cfg=cfg(feature, values(\"sim\", \"test-utils\"))",
     "--check-cfg=cfg(longshore_explore)",
     "--check-cfg=cfg(longshore_mutant, values(none(), %s))" % ", ".join(["\"%s\"" % bug for bug in MUTANTS]),
 ]
@@ -49,13 +49,17 @@ LIB_SRCS = glob(
     exclude = ["src/bin/**"],
 )
 
-MODEL_SRCS = glob(["tests/model/**/*.rs"]) + ["tests/units/rig.rs"]
+MODEL_SRCS = glob(["tests/model/**/*.rs"])
 
 rust_library(
     name = "ultragraphdb_transactions_wal",
     srcs = LIB_SRCS,
-    # The simulator: for the tests here and for the tests of the crates that use the log.
-    crate_features = ["sim"],
+    # The simulator, for the tests here and for the tests of the crates that use the log, and `TestRig`, the rig the test
+    # targets here share.
+    crate_features = [
+        "sim",
+        "test-utils",
+    ],
     crate_root = "src/lib.rs",
     lint_config = lint_config(),
     rustc_flags = CHECK_CFG,
@@ -88,9 +92,17 @@ rust_binary(
 )
 
 rust_test(
-    name = "wal_units",
-    srcs = glob(["tests/units/**/*.rs"]),
-    crate_root = "tests/units/main.rs",
+    name = "unit",
+    srcs = glob(
+        ["tests/**/*.rs"],
+        exclude = [
+            "tests/alloc/**",
+            "tests/bdd.rs",
+            "tests/model/**",
+            "tests/property/**",
+        ],
+    ),
+    crate_root = "tests/mod.rs",
     rustc_flags = CHECK_CFG,
     tags = ["unit-test"],
     deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(
@@ -102,15 +114,30 @@ rust_test(
 # The property tests, Hegel's. Derandomized and without an example database, so a run is a function of its sources and
 # Bazel may cache it.
 rust_test(
-    name = "wal_props",
-    srcs = glob(["tests/props/**/*.rs"]) + ["tests/units/rig.rs"],
-    crate_root = "tests/props/main.rs",
+    name = "property",
+    srcs = glob(["tests/property/**/*.rs"]),
+    crate_root = "tests/property/mod.rs",
     env = {
         "HEGEL_DATABASE": "disabled",
         "HEGEL_DERANDOMIZE": "true",
     },
     rustc_flags = CHECK_CFG,
     tags = ["property-test"],
+    deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+# The scenarios of `openspec/changes/adopt-longshore-wal/specs/pooled-log/spec.md`, on the simulator.
+rust_test(
+    name = "bdd",
+    srcs = ["tests/bdd.rs"],
+    crate_root = "tests/bdd.rs",
+    data = glob(["features/**/*.feature"]),
+    rustc_flags = CHECK_CFG,
+    tags = ["bdd-test"],
+    use_libtest_harness = False,
     deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(
         normal = True,
         normal_dev = True,
@@ -132,20 +159,8 @@ rust_test(
 
 rust_test(
     name = "wal_alloc",
-    srcs = glob(["tests/alloc/**/*.rs"]) + ["tests/units/rig.rs"],
+    srcs = glob(["tests/alloc/**/*.rs"]),
     crate_root = "tests/alloc/main.rs",
-    rustc_flags = CHECK_CFG,
-    tags = ["unit-test"],
-    deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(
-        normal = True,
-        normal_dev = True,
-    ),
-)
-
-rust_test(
-    name = "wal_contract",
-    srcs = glob(["tests/contract/**/*.rs"]),
-    crate_root = "tests/contract/main.rs",
     rustc_flags = CHECK_CFG,
     tags = ["unit-test"],
     deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(
@@ -161,7 +176,10 @@ rust_test(
     rust_library(
         name = "ultragraphdb_transactions_wal_" + bug,
         srcs = LIB_SRCS,
-        crate_features = ["sim"],
+        crate_features = [
+            "sim",
+            "test-utils",
+        ],
         crate_name = "ultragraphdb_transactions_wal",
         crate_root = "src/lib.rs",
         rustc_flags = CHECK_CFG + [

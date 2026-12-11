@@ -19,8 +19,8 @@ impl Run {
     /// after the last sync the set was told of: not yet durable, so that
     /// a power loss now may tear it.
     fn table_unsynced(&self) -> bool {
-        let io = &self.rig.io;
-        let block = u64::from(self.rig.block);
+        let io = self.rig.io();
+        let block = u64::from(self.rig.block());
         let to = io.submitted();
         let table = |at: Option<u64>| {
             at.is_some_and(|at| matches!(self.layout.part(at / block), Some(Part::Table(..))))
@@ -32,7 +32,7 @@ impl Run {
                 let (kind, _, at) = s.describe();
                 kind == Kind::Write && table(at)
             });
-        last.is_some_and(|w| self.rig.synced.is_none_or(|n| n < w.number()))
+        last.is_some_and(|w| self.rig.synced().is_none_or(|n| n < w.number()))
     }
 
     /// Lose power.
@@ -62,14 +62,14 @@ impl Run {
 
     /// Close, and open again.
     pub fn restart(&mut self) {
-        must(
-            self.rig.logs.close(&mut self.rig.io, &mut self.rig.x),
-            "close",
-        );
+        must(self.rig.call(|logs, io, x| logs.close(io, x)), "close");
         self.settle();
         self.closed_reported();
         self.poisoned = false;
-        self.rig.io.inner_mut().set_disk_faults(DiskFaults::NONE);
+        self.rig
+            .io_mut()
+            .inner_mut()
+            .set_disk_faults(DiskFaults::NONE);
         self.reopen_checked(false);
     }
 }

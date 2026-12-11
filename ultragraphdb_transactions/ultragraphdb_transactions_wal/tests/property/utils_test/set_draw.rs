@@ -3,6 +3,8 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
+//! The settings and draws of the properties of a whole set (`types::logs`).
+//!
 //! Properties of a whole set on the simulated disk, each held to a fix it
 //! guards: the pool's header read canonically, plans that make pools,
 //! formats of the user's own, spans refused before anything is touched,
@@ -16,19 +18,6 @@
 //! cases of each instead, and `HEGEL_SEED=<s>` draws them from seed `s`
 //! in place of a random one, or of the one derived from the test's name
 //! under `HEGEL_DERANDOMIZE=true`.
-
-mod api;
-mod chaos;
-mod codecs;
-mod corrupt;
-mod edits;
-mod entries;
-mod faults;
-mod formats;
-mod lifecycle;
-mod model;
-mod rig;
-mod told;
 
 use hegel::generators as gs;
 use hegel::{Settings, TestCase};

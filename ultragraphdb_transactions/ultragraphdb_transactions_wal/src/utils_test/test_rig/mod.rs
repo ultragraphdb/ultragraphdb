@@ -94,7 +94,12 @@ impl<F: Format> TestRig<F> {
     /// A set of `sizes` and of the format `F`, planned on top of `base`,
     /// on a fresh simulated disk of sectors of `sector` bytes whose
     /// choices follow `seed`.
-    pub fn built(base: Limits, sizes: WalSizes, seed: u64, sector: u32) -> Result<TestRig<F>, CheckError> {
+    pub fn built(
+        base: Limits,
+        sizes: WalSizes,
+        seed: u64,
+        sector: u32,
+    ) -> Result<TestRig<F>, CheckError> {
         let (limits, config) = must(WalConfig::plan(base, sizes), "the plan")?;
         let mut sim = SimIo::new(limits, seed, Faults::NONE);
         sim.setup_disk(disk(sector));
@@ -211,7 +216,9 @@ impl<F: Format> TestRig<F> {
         let log = must(self.logs.add(&mut self.io, &mut self.x, 0, identity), "add")?;
         let events = self.settle()?;
         if events != [Event::Added { log }] {
-            return Err(failed(format_args!("adding log {identity} reported {events:?}")));
+            return Err(failed(format_args!(
+                "adding log {identity} reported {events:?}"
+            )));
         }
         Ok(log)
     }
@@ -242,7 +249,10 @@ impl<F: Format> TestRig<F> {
 
     /// Open the pool with `policy`, and give what opening reports.
     pub fn open(&mut self, policy: Policy) -> Result<Vec<Event>, CheckError> {
-        must(self.logs.open(&mut self.io, &mut self.x, "/pool", policy), "open")?;
+        must(
+            self.logs.open(&mut self.io, &mut self.x, "/pool", policy),
+            "open",
+        )?;
         self.settle()
     }
 
@@ -304,7 +314,10 @@ impl TestRig {
     /// extent goes back when its write has completed.
     pub fn append(&mut self, log: Log, size: u32, fill: u8) -> Result<u64, CheckError> {
         let (extent, spans) = self.entry(size, fill)?;
-        let op = must(self.logs.append(&mut self.io, &mut self.x, log, &spans), "append")?;
+        let op = must(
+            self.logs.append(&mut self.io, &mut self.x, log, &spans),
+            "append",
+        )?;
         let _: bool = must(self.x.release(extent), "release")?;
         Ok(op)
     }

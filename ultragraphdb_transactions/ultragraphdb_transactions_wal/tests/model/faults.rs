@@ -9,12 +9,14 @@
 //! effect; the process ended with its writes kept; and the power lost
 //! again while the pool is being opened.
 
-use super::rig::{BLOCK, opened};
 use super::run::Run;
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::{fail, must};
 use ultragraphdb_transactions_wal::Part;
-use ultragraphdb_transactions_wal::{Event, Policy, WalError};
+use ultragraphdb_transactions_wal::{Event, Policy, TestRig, WalError};
+
+/// Bytes of a block of the campaigns' pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 impl Run {
     /// An entry appended whose write the disk loses, tears or puts
@@ -42,9 +44,9 @@ impl Run {
         }
         let free = self
             .rig
-            .x
+            .x_mut()
             .take()
-            .is_some_and(|e| self.rig.x.release(e).is_ok());
+            .is_some_and(|e| self.rig.x_mut().release(e).is_ok());
         if !free {
             self.settle();
             return true;
@@ -55,9 +57,9 @@ impl Run {
     /// Note the writes the disk has put elsewhere since the last look:
     /// the simulator misplaces one when it carries the write out.
     pub fn landings(&mut self) {
-        let count = self.rig.io.inner().misdirected_write_count();
+        let count = self.rig.io().inner().misdirected_write_count();
         while self.noted < count {
-            let Some(landed) = self.rig.io.inner().misdirected_write(self.noted) else {
+            let Some(landed) = self.rig.io().inner().misdirected_write(self.noted) else {
                 fail(format_args!(
                     "{}: a misplaced write went unnoted",
                     self.what
@@ -101,7 +103,7 @@ impl Run {
         let silent = format!("{}, after silent faults", self.what);
         let gone = self.header_gone();
         self.landed.clear();
-        let events = self.rig.open(Policy::Report);
+        let events = must(self.rig.open(Policy::Report), "open");
         if gone {
             let refused = [Event::Failed(WalError::not_a_pool())];
             assert_eq!(events, refused, "{silent}: no copy of the header is left");
@@ -148,7 +150,7 @@ impl Run {
         self.settle();
         let next = self.rig.submitted();
         self.rig
-            .io
+            .io_mut()
             .inner_mut()
             .place_disk_fault(next + 1 + ahead, fault);
         if !self.append_with(s, log, &now, None) {
@@ -159,7 +161,7 @@ impl Run {
             let came = self.rig.submitted() > next + ahead;
             let kind = self
                 .rig
-                .io
+                .io()
                 .since(next + ahead)
                 .next()
                 .map(|op| op.describe().0);
@@ -180,10 +182,10 @@ impl Run {
     }
 
     fn process_exit(&mut self) {
-        self.rig.io.inner_mut().process_exit();
-        self.rig.io.lost();
-        self.rig.logs.lost(&mut self.rig.x);
-        self.rig.events.clear();
+        self.rig.io_mut().inner_mut().process_exit();
+        self.rig.io_mut().lost();
+        self.rig.call(|logs, _, x| logs.lost(x));
+        self.rig.events_mut().clear();
         self.poisoned = false;
         self.clean = false;
     }
@@ -195,16 +197,19 @@ impl Run {
     /// (W3, W4); and what that opening reports is durable.
     pub fn crash_opening(&mut self) {
         self.power_loss();
-        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
-        must(self.rig.logs.open(io, x, "/pool", Policy::Report), "open");
+        must(
+            self.rig
+                .call(|logs, io, x| logs.open(io, x, "/pool", Policy::Report)),
+            "open",
+        );
         for _ in 0..self.draw.below(24) {
-            self.rig.turn();
+            must(self.rig.turn(), "turn");
         }
         if std::env::var("WAL_MODEL_TRACE").is_ok() {
-            let done = self.rig.events.contains(&Event::Ready);
+            let done = self.rig.events_mut().contains(&Event::Ready);
             eprintln!(
                 "opening cut off: done {done}, in flight {}",
-                self.rig.io.outstanding()
+                self.rig.io().outstanding()
             );
         }
         let reported = self.reported_ready();
@@ -217,7 +222,7 @@ impl Run {
         // What the cut-off opening reported was durable before it did
         // (C7): the next finds each log to at least that prefix.
         for &(slot, prefix) in &reported {
-            let (_, found) = opened(&events, slot);
+            let (_, found) = must(TestRig::opened(&events, slot), "opened");
             if found.prefix() < prefix {
                 fail(format_args!(
                     "{}: slot {slot} reported to {prefix} by an opening cut off after it was \
@@ -235,8 +240,8 @@ impl Run {
 
     /// The prefix each log was reported opened to, if the opening has
     /// reported it is ready; none otherwise.
-    fn reported_ready(&self) -> Vec<(u32, u64)> {
-        let events = &self.rig.events;
+    fn reported_ready(&mut self) -> Vec<(u32, u64)> {
+        let events = &*self.rig.events_mut();
         if !events.contains(&Event::Ready) {
             return Vec::new();
         }

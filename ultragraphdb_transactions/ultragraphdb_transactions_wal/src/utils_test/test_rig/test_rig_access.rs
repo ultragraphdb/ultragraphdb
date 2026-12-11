@@ -18,7 +18,10 @@ use crate::utils_test::test_rig::TestRig;
 
 impl<F: Format> TestRig<F> {
     /// Call the set with its backend and its buffers, as its user's loop does.
-    pub fn call<V>(&mut self, f: impl FnOnce(&mut Logs<F>, &mut Spy<SimIo>, &mut Extents) -> V) -> V {
+    pub fn call<V>(
+        &mut self,
+        f: impl FnOnce(&mut Logs<F>, &mut Spy<SimIo>, &mut Extents) -> V,
+    ) -> V {
         f(&mut self.logs, &mut self.io, &mut self.x)
     }
 

@@ -122,7 +122,7 @@ impl Run {
             return;
         }
         let log = some(self.slots[s].handle, "the slot's log");
-        let waits = self.rig.logs.usage().writes() > 0;
+        let waits = self.rig.logs().usage().writes() > 0;
         match act {
             Act::Append => self.append_fixed(s, log, &now),
             Act::Truncate => {
@@ -160,7 +160,7 @@ impl Run {
         };
         let extent = explored.buffers[2 * s + (self.slots[s].made % 2) as usize];
         // The last write from the buffer is still in flight: not now.
-        if self.rig.x.holds(extent) != Some(1) {
+        if self.rig.x().holds(extent) != Some(1) {
             return;
         }
         let fill = u8::try_from(self.slots[s].made % 250).unwrap_or(0) + 1;
@@ -188,12 +188,9 @@ impl Run {
         let extent = self.reader();
         // No entry's fill is 0: a read that writes nothing into the
         // buffer reads as no entry, never as the last one read into it.
-        self.rig.io.buf(extent.buf())[..2 * BLOCK as usize].fill(0);
+        self.rig.io_mut().buf(extent.buf())[..2 * BLOCK as usize].fill(0);
         let into = (extent, 0, 2 * BLOCK);
-        let asked = self
-            .rig
-            .logs
-            .read(&mut self.rig.io, &mut self.rig.x, log, op, into);
+        let asked = self.rig.call(|logs, io, x| logs.read(io, x, log, op, into));
         match asked {
             Ok(()) => {
                 if let Some(explored) = self.explored.as_mut() {
@@ -225,7 +222,7 @@ impl Run {
         // Only the entry damaged on the medium may read as corrupt.
         let damaged = explored.damaged == Some((log.slot() as usize, op));
         let extent = self.reader();
-        let bytes = self.rig.io.buf(extent.buf());
+        let bytes = self.rig.io_mut().buf(extent.buf());
         let fill = bytes[super::ops::HEADER];
         // Every byte of the body, each the fill it was appended with.
         let whole = |size: u32| {
@@ -265,12 +262,11 @@ impl Run {
             return;
         };
         let extent = explored.buffers[explored.buffers.len() - 1];
-        if self.rig.x.holds(extent) != Some(1) {
+        if self.rig.x().holds(extent) != Some(1) {
             return;
         }
         let spans = self.write_sealed(extent, &sealed);
-        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
-        let taken = self.rig.logs.repair(io, x, log, &spans);
+        let taken = self.rig.call(|logs, io, x| logs.repair(io, x, log, &spans));
         self.note(format_args!("repair with op {op}: {taken:?}"));
         if taken.is_ok() {
             self.slots[s].repairing = true;
@@ -366,7 +362,7 @@ impl Run {
             Pre::Damage(s, op) => {
                 let log = some(self.slots[s].handle, "the slot's log");
                 let at = some(self.entry_at(log, op), "where the entry lies");
-                let sim = self.rig.io.inner_mut();
+                let sim = self.rig.io_mut().inner_mut();
                 must(sim.corrupt_medium_bit("/pool", at + 30, 3), "a bit");
                 if let Some(explored) = self.explored.as_mut() {
                     explored.damaged = Some((s, op));

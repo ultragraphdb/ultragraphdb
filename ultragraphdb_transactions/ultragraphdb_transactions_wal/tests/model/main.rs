@@ -26,11 +26,6 @@ static ALLOC: explore::arena::Arena<std::alloc::System> =
     explore::arena::Arena::new(std::alloc::System);
 
 #[cfg(test)]
-#[path = "../units/rig.rs"]
-#[expect(dead_code, reason = "the units' rig, of which the model uses a part")]
-mod rig;
-
-#[cfg(test)]
 use longshore_explore as explore;
 
 #[cfg(test)]

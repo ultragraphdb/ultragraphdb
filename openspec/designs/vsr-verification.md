@@ -704,5 +704,5 @@ Examined and left as they are:
 - `openspec/designs/VSR Distribution Protocol.md`, `openspec/designs/vsr-checking.md`, `openspec/changes/add-vsr/`
   (`design.md`, `proposal.md`, `tasks.md`, `specs/`).
 - ultrastate's `docs/ultrastate_graph.md` and `crates/ultrastate_graph/` (the declaration, its rules, coverage, the drawing);
-  `crates/ultragraphdb_transactions_wal/src/life.rs` and its coverage run, the one machine declared with it so far.
+  `ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/life.rs` and its coverage run, the one machine declared with it so far.
 - ultrastate's `bench/results/ultrastate_graph_dispatch.md` (dispatch), `ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-compared.md` (syncs on the target drives).

@@ -7,7 +7,7 @@
 //! entry may lie in several spans, and the pieces are the caller's to
 //! choose. Fed in any pieces, a body sums as it does whole.
 
-use super::common::between;
+use crate::utils_test::draw::between;
 use hegel::TestCase;
 use hegel::generators as gs;
 use ultragraphdb_transactions_wal::{Format, Plain, PlainBody};

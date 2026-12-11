@@ -10,14 +10,13 @@
 
 use super::model::{Held, Version};
 use super::ops::HEADER;
-use super::rig::opened;
 use super::run::Run;
 use super::world::Campaign;
 use longshore_common::io::extents::Extent;
 use longshore_common::io::{Io, Op};
 use longshore_file::check::{fail, must};
 use ultragraphdb_transactions_wal::Part;
-use ultragraphdb_transactions_wal::{Copies, Event, Format, Log, Plain, Policy, Report};
+use ultragraphdb_transactions_wal::{Copies, Event, Format, Log, Plain, Policy, Report, TestRig};
 
 impl Run {
     /// A buffer to read an entry into: an explored run's own, or a free
@@ -26,7 +25,7 @@ impl Run {
         if let Some(explored) = &self.explored {
             return explored.buffers[explored.buffers.len() - 2];
         }
-        match self.rig.x.take() {
+        match self.rig.x_mut().take() {
             Some(extent) => extent,
             None => fail(format_args!("no extent left to read into")),
         }
@@ -35,21 +34,19 @@ impl Run {
     /// The reader's buffer is done with.
     pub fn reader_done(&mut self, extent: Extent) {
         if self.explored.is_none() {
-            let _: bool = must(self.rig.x.release(extent), "release");
+            let _: bool = must(self.rig.x_mut().release(extent), "release");
         }
     }
 
     /// Read op `op` of `log` into `extent`, and wait for it: the size the
     /// set reports of it, if it read and verified.
     pub fn read_now(&mut self, log: Log, op: u64, extent: Extent) -> Option<u32> {
-        let into = (extent, 0, 2 * self.rig.block);
+        let into = (extent, 0, 2 * self.rig.block());
         must(
-            self.rig
-                .logs
-                .read(&mut self.rig.io, &mut self.rig.x, log, op, into),
+            self.rig.call(|logs, io, x| logs.read(io, x, log, op, into)),
             "read",
         );
-        let events = self.rig.settle();
+        let events = must(self.rig.settle(), "settle");
         events.iter().find_map(|e| {
             if let Event::Read {
                 op: o,
@@ -106,11 +103,11 @@ impl Run {
         op: u64,
         extent: Extent,
     ) -> Option<(u64, u64)> {
-        let from = self.rig.io.submitted();
+        let from = self.rig.io().submitted();
         let size = self.read_now(log, op, extent)?;
         let reads: Vec<(u64, u64)> = self
             .rig
-            .io
+            .io()
             .since(from)
             .filter_map(|sent| {
                 if let Op::FileRead { len, file_off, .. } = sent.op() {
@@ -120,13 +117,13 @@ impl Run {
                 }
             })
             .collect();
-        let block = u64::from(self.rig.block);
+        let block = u64::from(self.rig.block());
         let layout = self.layout;
         let in_chunks = |&(at, len): &(u64, u64)| {
             (at / block..(at + len).div_ceil(block))
                 .all(|b| matches!(layout.part(b), Some(Part::Chunk(_))))
         };
-        let bytes = &self.rig.io.buf(extent.buf())[..size as usize];
+        let bytes = &self.rig.io_mut().buf(extent.buf())[..size as usize];
         let (header, body) = bytes.split_at(HEADER.min(bytes.len()));
         let kept = self.slots[s].now().entry(op);
         let whole = kept.is_some_and(|(k, fill)| k == size && body.iter().all(|&b| b == fill))
@@ -157,7 +154,7 @@ impl Run {
                 break;
             };
             let read = self.read_now(log, op, extent) == Some(size);
-            let bytes = &self.rig.io.buf(extent.buf())[64..size as usize];
+            let bytes = &self.rig.io_mut().buf(extent.buf())[64..size as usize];
             if !read || !bytes.iter().all(|&b| b == fill) {
                 same = false;
                 break;
@@ -171,7 +168,7 @@ impl Run {
     /// for an empty record. A run sets records of four bytes of one fill:
     /// any other is a mix of two, or one never set (W5).
     pub fn record_of(&self, log: Log) -> u8 {
-        let record = must(self.rig.logs.record(log), "a record");
+        let record = must(self.rig.logs().record(log), "a record");
         let fill = record.first().copied().unwrap_or(0);
         assert!(
             matches!(record.len(), 0 | 4) && record.iter().all(|&b| b == fill),
@@ -275,7 +272,7 @@ impl Run {
 
     /// `reopen_checked`, giving what the opening reported.
     pub fn reopen_judged(&mut self, same: bool) -> Vec<Event> {
-        let events = self.rig.open(Policy::Report);
+        let events = must(self.rig.open(Policy::Report), "open");
         assert_eq!(
             events.last(),
             Some(&Event::Ready),
@@ -314,7 +311,7 @@ impl Run {
         let there = events
             .iter()
             .any(|e| matches!(e, Event::Opened { log, .. } if log.slot() == slot));
-        let report = there.then(|| opened(events, slot));
+        let report = there.then(|| must(TestRig::opened(events, slot), "opened"));
         let was = self.slots[s].held;
         let candidates = self.candidates(s, was);
         let Some((log, report)) = report else {
@@ -340,12 +337,12 @@ impl Run {
         let keep = report.held() && self.keeps_holds();
         if report.held() && !keep {
             // Its user accepts the log as ending at its prefix.
-            let (io, x) = (&mut self.rig.io, &mut self.rig.x);
             must(
-                self.rig.logs.truncate(io, x, log, prefix),
+                self.rig
+                    .call(|logs, io, x| logs.truncate(io, x, log, prefix)),
                 "truncate a held log",
             );
-            let resolved = self.rig.settle();
+            let resolved = must(self.rig.settle(), "settle");
             assert!(
                 resolved.contains(&Event::Truncated { log }),
                 "{}: {resolved:?}",

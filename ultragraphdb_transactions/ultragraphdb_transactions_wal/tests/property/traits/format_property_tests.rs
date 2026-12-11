@@ -7,13 +7,14 @@
 //! 65 bits. Entries appended in either are found again after a close or a
 //! power loss, after a reset to an op of the user's choosing too.
 
-use super::entries::opened_logs;
-use super::rig::{BLOCK, EXTENT, Rig, release};
-use super::{cases, flag, int};
+use crate::utils_test::must::must;
+use crate::utils_test::set_draw::{cases, flag, int};
+use crate::utils_test::set_entries::opened_logs;
+use crate::utils_test::set_rig::{BLOCK, EXTENT, Rig, release};
 use hegel::TestCase;
 use longshore_common::io::{Io, Limits};
 use longshore_file::Span;
-use longshore_file::check::{must, some};
+use ultragraphdb_tool_bdd::{Context, TestResult};
 use ultragraphdb_transactions_wal::{Event, Format, LogClass, Policy, RefusedError, WalSizes};
 
 /// A body's sum, of 128 bits.
@@ -154,7 +155,7 @@ struct Run {
 /// A log of format `F`, reset first if `run` says so, takes `count`
 /// entries with ops in order; closed or crashed and opened, it reports
 /// them all, and each reads back as it was appended.
-fn round_trip<F: Format>(run: &Run) {
+fn round_trip<F: Format>(run: &Run) -> TestResult {
     // Entries of up to a chunk, six blocks: four take at most four chunks.
     let class = LogClass::new(2, 6 * BLOCK, 12 * u64::from(BLOCK))
         .with_chunks(4)
@@ -165,10 +166,10 @@ fn round_trip<F: Format>(run: &Run) {
         .with_aligned_buffers(8)
         .with_aligned_buffer_size(EXTENT)
         .with_block_size(BLOCK);
-    let mut rig = Rig::<F>::built(base, sizes, 7, 512);
-    assert!(rig.create("/pool").contains(&Event::Ready));
-    let log = must(rig.logs.add(&mut rig.io, &mut rig.x, 0, 1), "add");
-    let _: Vec<Event> = rig.settle();
+    let mut rig = Rig::<F>::built(base, sizes, 7, 512)?;
+    assert!(rig.create("/pool")?.contains(&Event::Ready));
+    let log = must(rig.logs.add(&mut rig.io, &mut rig.x, 0, 1), "add")?;
+    let _: Vec<Event> = rig.settle()?;
     let base_op = match run.reset_at {
         Some((after, parent)) => {
             let wide = rig
@@ -182,8 +183,8 @@ fn round_trip<F: Format>(run: &Run) {
             must(
                 rig.logs.reset(&mut rig.io, &mut rig.x, log, after, parent),
                 "reset",
-            );
-            let _: Vec<Event> = rig.settle();
+            )?;
+            let _: Vec<Event> = rig.settle()?;
             after
         }
         None => 0,
@@ -191,7 +192,7 @@ fn round_trip<F: Format>(run: &Run) {
     let sz = run.size;
     let len = sz.div_ceil(BLOCK) * BLOCK;
     for i in 1..=run.count {
-        let ext = some(rig.x.take(), "an extent");
+        let ext = rig.x.take().context("an extent")?;
         let buf = &mut rig.io.buf(ext.buf())[..len as usize];
         buf.fill(i);
         buf[0..4].copy_from_slice(&sz.to_le_bytes());
@@ -203,28 +204,29 @@ fn round_trip<F: Format>(run: &Run) {
         let op = must(
             rig.logs.append(&mut rig.io, &mut rig.x, log, &spans),
             "append",
-        );
+        )?;
         assert_eq!(op, base_op + u64::from(i));
-        release(&mut rig.x, ext);
-        let _: Vec<Event> = rig.settle();
+        release(&mut rig.x, ext)?;
+        let _: Vec<Event> = rig.settle()?;
     }
     if run.crash {
         rig.power_loss();
     } else {
-        must(rig.logs.close(&mut rig.io, &mut rig.x), "close");
-        let _: Vec<Event> = rig.settle();
+        must(rig.logs.close(&mut rig.io, &mut rig.x), "close")?;
+        let _: Vec<Event> = rig.settle()?;
     }
-    let opened = rig.open("/pool", Policy::Report);
+    let opened = rig.open("/pool", Policy::Report)?;
     assert!(opened.contains(&Event::Ready), "reopen: {opened:?}");
-    let (log2, rep) = opened_logs(&opened)[0];
+    let (log2, rep) = *opened_logs(&opened).first().context("the log opened")?;
     assert_eq!(
         (rep.first(), rep.prefix()),
         (base_op + 1, base_op + u64::from(run.count)),
         "{rep:?}"
     );
     for i in 1..=run.count {
-        read_back(&mut rig, log2, base_op + u64::from(i), sz, i);
+        read_back(&mut rig, log2, base_op + u64::from(i), sz, i)?;
     }
+    Ok(())
 }
 
 /// Op `op` of `log` reads back as an entry of `size` bytes with that op,
@@ -235,14 +237,14 @@ fn read_back<F: Format>(
     op: u64,
     size: u32,
     fill: u8,
-) {
-    let ext = some(rig.x.take(), "an extent");
+) -> TestResult {
+    let ext = rig.x.take().context("an extent")?;
     must(
         rig.logs
             .read(&mut rig.io, &mut rig.x, log, op, (ext, 0, EXTENT)),
         "read",
-    );
-    let events = rig.settle();
+    )?;
+    let events = rig.settle()?;
     let read = events.iter().find_map(|e| {
         if let Event::Read { op: o, result, .. } = *e {
             (o == op).then_some(result)
@@ -250,14 +252,14 @@ fn read_back<F: Format>(
             None
         }
     });
-    assert_eq!(some(read, "the read's event"), Ok(size), "read of {op}");
+    assert_eq!(read.context("the read's event")?, Ok(size), "read of {op}");
     let bytes = &rig.io.buf(ext.buf())[..size as usize];
     assert_eq!((F::op(bytes), F::log(bytes), F::size(bytes)), (op, 1, size));
     assert!(
         bytes[F::HEADER..].iter().all(|&b| b == fill),
         "body of {op}"
     );
-    release(&mut rig.x, ext);
+    release(&mut rig.x, ext)
 }
 
 /// Either format, one to four entries of up to six blocks, closed or
@@ -282,8 +284,8 @@ fn custom_formats_round_trip_across_reopen(tc: TestCase) {
         reset_at: (!full_block).then_some((int(&tc, 0, 9), (1u128 << 64) | 0x1234)),
     };
     if full_block {
-        round_trip::<FullBlockFormat>(&run);
+        assert_eq!(round_trip::<FullBlockFormat>(&run), Ok(()));
     } else {
-        round_trip::<Odd65Format>(&run);
+        assert_eq!(round_trip::<Odd65Format>(&run), Ok(()));
     }
 }

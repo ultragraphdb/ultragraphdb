@@ -6,7 +6,7 @@
 //! The plan (contract C2): any sizes are refused for a reason C2 gives, or
 //! planned with the pool and the buffers its tables say.
 
-use super::common::between;
+use crate::utils_test::draw::between;
 use hegel::TestCase;
 use hegel::generators as gs;
 use ultragraphdb_transactions_wal::entry_len;

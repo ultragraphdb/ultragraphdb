@@ -4321,6 +4321,8 @@ dependencies = [
 name = "ultragraphdb_transactions_wal"
 version = "0.1.0"
 dependencies = [
+ "cucumber",
+ "futures",
  "hegeltest",
  "longshore_common",
  "longshore_crc",

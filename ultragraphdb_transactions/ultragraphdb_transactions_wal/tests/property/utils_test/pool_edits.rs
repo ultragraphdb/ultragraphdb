@@ -9,10 +9,10 @@
 //! target past what the class holds, an empty log whose sums disagree.
 //! Most are resealed, so that only the set's own checks can refuse them.
 
-use super::rig::{BLOCK, Rig};
-use super::{flag, int, pick};
+use crate::utils_test::set_draw::{flag, int, pick};
+use crate::utils_test::set_rig::{BLOCK, Rig};
 use hegel::TestCase;
-use longshore_file::check::some;
+use ultragraphdb_tool_bdd::{Context, TestResult};
 use ultragraphdb_transactions_wal::{Part, TABLE_EDGES, entry_len, part_at};
 
 /// An edit of a pool.
@@ -132,7 +132,7 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 }
 
 /// The layout of the pool of `rig`.
-pub fn layout(rig: &Rig) -> Layout {
+pub fn layout(rig: &Rig) -> TestResult<Layout> {
     let mut table = [None; 2];
     let mut record = [[None; 2]; 2];
     for b in 0..rig.pool_blocks {
@@ -145,13 +145,13 @@ pub fn layout(rig: &Rig) -> Layout {
         }
     }
     let e0 = TABLE_EDGES.0;
-    let e1 = e0 + some(entry_len(3), "an entry's length");
-    Layout {
+    let e1 = e0 + entry_len(3).context("an entry's length")?;
+    Ok(Layout {
         table,
         record,
         e0,
         e1,
-    }
+    })
 }
 
 /// The bytes of field `field` of the table entry at `e0`.
@@ -176,17 +176,17 @@ fn table_field(e0: usize, field: usize) -> core::ops::Range<usize> {
     e0 + at..e0 + at + len
 }
 
-fn rewrite(rig: &mut Rig, block: u64, reseal: bool, f: impl FnOnce(&mut [u8])) {
-    let mut data = rig.read_raw_block("/pool", block);
+fn rewrite(rig: &mut Rig, block: u64, reseal: bool, f: impl FnOnce(&mut [u8])) -> TestResult {
+    let mut data = rig.read_raw_block("/pool", block)?;
     f(&mut data);
     if reseal {
         ultragraphdb_transactions_wal::reseal(&mut data);
     }
-    rig.write_raw_block("/pool", block, &data);
+    rig.write_raw_block("/pool", block, &data)
 }
 
 /// Apply `edit` to the pool of `rig`, laid out as `at` says.
-pub fn apply(rig: &mut Rig, at: &Layout, edit: PoolEdit) {
+pub fn apply(rig: &mut Rig, at: &Layout, edit: PoolEdit) -> TestResult {
     let table = |copy: bool| at.table[usize::from(copy)];
     match edit {
         PoolEdit::FlipBit {
@@ -196,7 +196,7 @@ pub fn apply(rig: &mut Rig, at: &Layout, edit: PoolEdit) {
             reseal,
         } => rewrite(rig, block % rig.pool_blocks, reseal, |d| {
             d[byte % BLOCK as usize] ^= 1 << (bit & 7);
-        }),
+        })?,
         PoolEdit::TableField {
             copy,
             field,
@@ -208,7 +208,7 @@ pub fn apply(rig: &mut Rig, at: &Layout, edit: PoolEdit) {
                     let r = table_field(at.e0, field);
                     let n = r.len();
                     d[r].copy_from_slice(&val.to_le_bytes()[..n]);
-                });
+                })?;
             }
         }
         PoolEdit::RecordField {
@@ -222,24 +222,24 @@ pub fn apply(rig: &mut Rig, at: &Layout, edit: PoolEdit) {
                 let off = if born { 24 } else { 8 };
                 rewrite(rig, b, reseal, |d| {
                     d[off..off + 8].copy_from_slice(&val.to_le_bytes());
-                });
+                })?;
             }
         }
         PoolEdit::ShareChunk { copy, chunk } => {
             if let Some(b) = table(copy) {
-                rewrite(rig, b, true, |d| share_chunk(d, at, chunk));
+                rewrite(rig, b, true, |d| share_chunk(d, at, chunk))?;
             }
         }
         PoolEdit::DuplicateIdentity { copy } => {
             if let Some(b) = table(copy) {
                 rewrite(rig, b, true, |d| {
                     d.copy_within(at.e0 + 8..at.e0 + 16, at.e1 + 8);
-                });
+                })?;
             }
         }
         PoolEdit::TargetPastEntries { copy, ops } => {
             if let Some(b) = table(copy) {
-                rewrite(rig, b, true, |d| target_past(d, at.e0, ops));
+                rewrite(rig, b, true, |d| target_past(d, at.e0, ops))?;
             }
         }
         PoolEdit::EmptyLogMismatchedSum { copy } => {
@@ -248,10 +248,11 @@ pub fn apply(rig: &mut Rig, at: &Layout, edit: PoolEdit) {
                     if u32_at(d, at.e0 + 4) == 0 {
                         d[at.e0 + 80..at.e0 + 88].copy_from_slice(&0xdead_beefu64.to_le_bytes());
                     }
-                });
+                })?;
             }
         }
     }
+    Ok(())
 }
 
 /// The second log's first chunk set to the first's, or to another.

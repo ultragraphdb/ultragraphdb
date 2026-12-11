@@ -3,18 +3,19 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! The model a log's life is held to in `lifecycle`: the set, its logs as
+//! The model a log's life is held to in `logs_property_tests`: the set, its logs as
 //! the model has them (identity, entries, the record durable and those
 //! that may become so), and the reads in flight; the events checked
 //! against it, and a reopening checked against it and then rebuilding it
 //! from what was found.
 
-use super::entries::opened_logs;
-use super::rig::{Rig, release};
+use crate::utils_test::must::must;
+use crate::utils_test::set_entries::opened_logs;
+use crate::utils_test::set_rig::{Rig, release};
 use longshore_common::io::Io;
 use longshore_common::io::extents::Extent;
-use longshore_file::check::must;
 use std::collections::BTreeMap;
+use ultragraphdb_tool_bdd::{TestError, TestResult};
 use ultragraphdb_transactions_wal::{Event, Format, Log, Plain, Policy, Report, WalError};
 
 /// A log as the model has it.
@@ -104,7 +105,7 @@ impl State {
     }
 
     /// Hold `events` to the model, and bring the model up to them.
-    pub fn check_events(&mut self, events: &[Event]) {
+    pub fn check_events(&mut self, events: &[Event]) -> TestResult {
         for &e in events {
             match e {
                 Event::Landed { log, op } | Event::Flushed { log, op } => {
@@ -125,9 +126,9 @@ impl State {
                         self.logs[log.slot() as usize] = None;
                     }
                 }
-                Event::Read { log, op, result } => self.check_read(log, op, result),
+                Event::Read { log, op, result } => self.check_read(log, op, result)?,
                 Event::Poisoned(_) | Event::Failed(_) => {
-                    longshore_file::check::fail(format_args!("{e:?} on a clean disk"))
+                    return Err(TestError::new(format!("{e:?} on a clean disk")));
                 }
                 Event::Reset { log } => self.check_reset(log),
                 Event::Truncated { log } => {
@@ -146,6 +147,7 @@ impl State {
                 | Event::Unreadable { .. } => {}
             }
         }
+        Ok(())
     }
 
     /// A `Landed` or `Flushed` goes forward, never past what was appended,
@@ -216,9 +218,9 @@ impl State {
     }
 
     /// A read that completed brought in `op` of the log, as appended.
-    fn check_read(&mut self, log: Log, op: u64, result: Result<u32, WalError>) {
+    fn check_read(&mut self, log: Log, op: u64, result: Result<u32, WalError>) -> TestResult {
         let Some(at) = self.reads.iter().position(|&(l, o, _)| l == log && o == op) else {
-            return;
+            return Ok(());
         };
         let (_, _, ext) = self.reads.remove(at);
         if let Ok(size) = result {
@@ -233,30 +235,30 @@ impl State {
                 }
             }
         }
-        release(&mut self.rig.x, ext);
+        release(&mut self.rig.x, ext)
     }
 
     /// Close the set and open it again if `clean`; else let the process
     /// die, or the power go if `power_loss`, and open it. The model is
     /// rebuilt from what the opening reports.
-    pub fn reopen(&mut self, clean: bool, power_loss: bool, alone: bool) {
+    pub fn reopen(&mut self, clean: bool, power_loss: bool, alone: bool) -> TestResult {
         if clean {
-            let events = self.rig.settle();
-            self.check_events(&events);
+            let events = self.rig.settle()?;
+            self.check_events(&events)?;
             self.check_all_told();
             must(
                 self.rig.logs.close(&mut self.rig.io, &mut self.rig.x),
                 "close",
-            );
-            let closed = self.rig.settle();
-            self.check_events(&closed);
+            )?;
+            let closed = self.rig.settle()?;
+            self.check_events(&closed)?;
             assert!(closed.contains(&Event::Closed));
             assert!(self.reads.is_empty(), "reads left in flight at a close");
         } else {
             let events = self.rig.drain_events();
-            self.check_events(&events);
+            self.check_events(&events)?;
             for (_, _, ext) in self.reads.drain(..) {
-                release(&mut self.rig.x, ext);
+                release(&mut self.rig.x, ext)?;
             }
             if power_loss {
                 self.rig.power_loss();
@@ -265,15 +267,15 @@ impl State {
             }
         }
         let policy = if alone { Policy::Alone } else { Policy::Report };
-        let opened = self.rig.open("/pool", policy);
+        let opened = self.rig.open("/pool", policy)?;
         assert!(opened.contains(&Event::Ready), "reopen: {opened:?}");
-        self.rebuild(&opened, clean, alone);
+        self.rebuild(&opened, clean, alone)
     }
 
     /// The model as the opening found the logs: a clean close leaves no
     /// log held; every op reported reads back as an op of the log's; after
     /// a crash every op told flushed is found (`flushed_found`).
-    fn rebuild(&mut self, opened: &[Event], clean: bool, alone: bool) {
+    fn rebuild(&mut self, opened: &[Event], clean: bool, alone: bool) -> TestResult {
         let mut next: [Option<Tracked>; 4] = [None, None, None, None];
         for (log, rep) in opened_logs(opened) {
             assert!(
@@ -286,15 +288,15 @@ impl State {
                         .logs
                         .truncate(&mut self.rig.io, &mut self.rig.x, log, rep.prefix()),
                     "truncate a held log",
-                );
-                let _: Vec<Event> = self.rig.settle();
+                )?;
+                let _: Vec<Event> = self.rig.settle()?;
             }
             let s = log.slot() as usize;
             let old = self.logs[s].take();
             let mut id = old.as_ref().map_or(0, |t| t.identity);
             let mut entries = BTreeMap::new();
             for op in rep.first()..=rep.prefix() {
-                let back = must(self.rig.read(log, op), "a read after opening");
+                let back = must(self.rig.read(log, op)?, "a read after opening")?;
                 assert_eq!(back.op, op, "reopened read({op})");
                 assert!(
                     id == 0 || back.log == id,
@@ -306,7 +308,7 @@ impl State {
                 }
                 let _: Option<(u32, Vec<u8>)> = entries.insert(op, (back.size, back.body));
             }
-            let record = must(self.rig.logs.record(log), "the record").to_vec();
+            let record = must(self.rig.logs.record(log), "the record")?.to_vec();
             let end = entries
                 .keys()
                 .next_back()
@@ -341,6 +343,7 @@ impl State {
             none_gone(&self.logs, opened);
         }
         self.logs = next;
+        Ok(())
     }
 }
 

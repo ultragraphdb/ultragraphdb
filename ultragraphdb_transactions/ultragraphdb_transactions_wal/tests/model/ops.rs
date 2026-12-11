@@ -39,8 +39,10 @@ impl Run {
 
     /// Add a log to `class` with `identity`; whether the set took it.
     pub fn add(&mut self, class: u32, identity: u64) -> bool {
-        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
-        let Ok(log) = self.rig.logs.add(io, x, class, identity) else {
+        let Ok(log) = self
+            .rig
+            .call(|logs, io, x| logs.add(io, x, class, identity))
+        else {
             return false;
         };
         let s = log.slot() as usize;
@@ -69,8 +71,8 @@ impl Run {
     /// An entry of `kept` in `extent`, unsealed: its spans.
     pub fn write_entry(&mut self, extent: Extent, kept: Kept) -> [Span; 1] {
         let (size, fill) = kept;
-        let len = size.div_ceil(self.rig.block) * self.rig.block;
-        let bytes = &mut self.rig.io.buf(extent.buf())[..len as usize];
+        let len = size.div_ceil(self.rig.block()) * self.rig.block();
+        let bytes = &mut self.rig.io_mut().buf(extent.buf())[..len as usize];
         bytes.fill(0);
         bytes[HEADER..size as usize].fill(fill);
         bytes[40..44].copy_from_slice(&size.to_le_bytes());
@@ -87,10 +89,7 @@ impl Run {
         kept: Kept,
         (extent, spans): (Extent, &[Span]),
     ) -> bool {
-        let taken = self
-            .rig
-            .logs
-            .append(&mut self.rig.io, &mut self.rig.x, log, spans);
+        let taken = self.rig.call(|logs, io, x| logs.append(io, x, log, spans));
         match taken {
             Ok(op) => {
                 assert_eq!(op, now.last() + 1, "{}: ops without gaps", self.what);
@@ -106,7 +105,7 @@ impl Run {
                         self.what, slot.doing, slot.held
                     ));
                 }
-                let header = &self.rig.io.buf(extent.buf())[..HEADER];
+                let header = &self.rig.io_mut().buf(extent.buf())[..HEADER];
                 let sealed = Sealed {
                     op,
                     kept,
@@ -149,8 +148,11 @@ impl Run {
 
     /// End the log after `after`.
     pub fn truncate(&mut self, s: usize, log: Log, now: &Version, after: u64) {
-        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
-        if self.rig.logs.truncate(io, x, log, after).is_ok() {
+        if self
+            .rig
+            .call(|logs, io, x| logs.truncate(io, x, log, after))
+            .is_ok()
+        {
             self.change_taken(s, "a truncation");
             let keep = usize::try_from(after + 1 - now.first).unwrap_or(0);
             let mut next = now.clone();
@@ -163,8 +165,11 @@ impl Run {
 
     /// Drop the log's entries through `through`.
     pub fn trim(&mut self, s: usize, log: Log, now: &Version, through: u64) {
-        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
-        if self.rig.logs.trim(io, x, log, through).is_ok() {
+        if self
+            .rig
+            .call(|logs, io, x| logs.trim(io, x, log, through))
+            .is_ok()
+        {
             self.change_taken(s, "a trim");
             // A trim goes from the log's beginning to its `flushed`.
             if through < now.first || through > now.flushed {
@@ -187,8 +192,11 @@ impl Run {
     /// Empty the log, to go on after `after`, its next entry's parent
     /// [`RESET_PARENT`].
     pub fn reset(&mut self, s: usize, log: Log, now: &Version, after: u64) {
-        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
-        if self.rig.logs.reset(io, x, log, after, RESET_PARENT).is_ok() {
+        if self
+            .rig
+            .call(|logs, io, x| logs.reset(io, x, log, after, RESET_PARENT))
+            .is_ok()
+        {
             self.change_taken(s, "a reset");
             let next = Version {
                 exists: true,
@@ -203,8 +211,7 @@ impl Run {
 
     /// Remove the log.
     pub fn remove(&mut self, s: usize, log: Log) {
-        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
-        if self.rig.logs.remove(io, x, log).is_ok() {
+        if self.rig.call(|logs, io, x| logs.remove(io, x, log)).is_ok() {
             self.change_taken(s, "a removal");
             self.slots[s].change(Version::NONE, Doing::Remove);
         }
@@ -221,8 +228,11 @@ impl Run {
             fill = fill % 250 + 1;
         }
         let area = [fill; 4];
-        let (io, x) = (&mut self.rig.io, &mut self.rig.x);
-        if self.rig.logs.set_record(io, x, log, &area).is_ok() {
+        if self
+            .rig
+            .call(|logs, io, x| logs.set_record(io, x, log, &area))
+            .is_ok()
+        {
             let setting = &mut self.slots[s];
             // One is in flight for a log at a time (C8); a log being
             // removed takes nothing but reads (C10).
@@ -241,7 +251,7 @@ impl Run {
     pub fn write_sealed(&mut self, extent: Extent, sealed: &Sealed) -> [Span; 1] {
         let spans = self.write_entry(extent, sealed.kept);
         let size = sealed.kept.0 as usize;
-        let bytes = &mut self.rig.io.buf(extent.buf())[..size];
+        let bytes = &mut self.rig.io_mut().buf(extent.buf())[..size];
         let (header, rest) = bytes.split_at_mut(HEADER);
         let mut body = PlainBody::default();
         Plain::body_add(&mut body, rest);

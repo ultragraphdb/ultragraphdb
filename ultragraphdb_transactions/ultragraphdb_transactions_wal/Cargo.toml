@@ -40,6 +40,9 @@ longshore_file = { workspace = true, features = ["sim"] }
 hegeltest = { workspace = true, features = ["static-engine"] }
 # TestResult and Context, through which every test fails.
 ultragraphdb_tool_bdd = { workspace = true }
+# The scenarios of `features/`, run without the libtest harness.
+cucumber = { workspace = true }
+futures = { workspace = true }
 # The machine's counters, for the coverage run.
 ultrastate_graph = { workspace = true, features = ["cover"] }
 # The explorer the log model's explorations run in.
@@ -57,6 +60,11 @@ path = "tests/mod.rs"
 [[test]]
 name = "property"
 path = "tests/property/mod.rs"
+
+[[test]]
+name = "bdd"
+path = "tests/bdd.rs"
+harness = false
 
 [[test]]
 name = "wal_model"

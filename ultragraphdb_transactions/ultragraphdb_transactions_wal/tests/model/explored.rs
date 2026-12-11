@@ -169,12 +169,14 @@ impl Scenario for Wal {
     }
 
     fn chooser<'r>(&self, w: &'r World) -> &'r Chooser {
-        w.run.rig.io.inner().chooser()
+        w.run.rig.io().inner().chooser()
     }
 
     fn step(&self, w: &mut World) -> Stepped {
         let r = &mut w.run;
-        match caught(|| r.explore_step()) {
+        let stepped = caught(|| r.explore_step());
+        r.keep_events_seen();
+        match stepped {
             Some(false) => Stepped::Going,
             Some(true) => {
                 w.ended = true;

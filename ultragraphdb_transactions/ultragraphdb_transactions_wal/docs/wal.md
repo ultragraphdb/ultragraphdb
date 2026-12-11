@@ -51,7 +51,7 @@ logs.poll(&mut io, &mut x)                 submit what waited, and start a barri
 logs.next_event()                          pull events until None
 ```
 
-Every call answers at once: with what was asked for, or with a `Refused`
+Every call answers at once: with what was asked for, or with a `RefusedError`
 that says why, and then nothing was submitted and nothing is held. What an
 accepted operation led to comes later as one `Event`. `poll` is called
 once a turn, after the turn's completions were given to the set: that is
@@ -101,7 +101,7 @@ buffers are taken from the caller's `Extents` by `Logs::new`
 
 The plan refuses, each with its own `ConfigError`, what cannot work:
 
-| Refused | `ConfigError` | Why |
+| Refused | `ConfigErrorEnum` | Why |
 |---|---|---|
 | A block that is not a power of two of at least 4,096 bytes | `Blocks` | Direct I/O; no backend takes a smaller block |
 | `chunk_bytes` or a block-aligned buffer that is not whole blocks; a buffer of one block; chunks that have 2^32 blocks or more together | `Blocks` | Direct I/O; the chunks' blocks are counted in 32 bits |
@@ -117,7 +117,7 @@ The plan refuses, each with its own `ConfigError`, what cannot work:
 
 `Logs::new` refuses, with nothing taken from the caller's `Extents`:
 
-| Refused | `ConfigError` | Why |
+| Refused | `ConfigErrorEnum` | Why |
 |---|---|---|
 | A format whose header is empty or larger than a block | `Format` | The header lies whole in an entry's first block |
 | A class whose `entry_max` is smaller than the format's header | `Format` | No entry of that class could be appended |
@@ -471,7 +471,7 @@ allocates nothing. Every handle is stale. The pool is opened again.
 
 ## Calls, refusals and errors
 
-A call is refused at once, with a `Refused`, and then nothing was
+A call is refused at once, with a `RefusedError`, and then nothing was
 submitted and no buffer is held; or it is accepted, and what came of it
 is reported later, once, by an event.
 
@@ -508,9 +508,9 @@ before it was pulled.
 A barrier that fails while a pool is being opened fails the opening:
 `Failed(e)`, not `Poisoned`.
 
-### Every `Refused`
+### Every `RefusedError`
 
-| `Refused` | When | Its user |
+| `RefusedErrorEnum` | When | Its user |
 |---|---|---|
 | `NotOpen` | `create` or `open` on a set that has a pool, or is creating, opening or closing one. `close` on a set that is neither ready nor poisoned. Any other call on a set with no pool, or creating, opening or closing one | Waits for `Ready`, or for `Closed` |
 | `Poisoned` | Any call on a poisoned set but `close`, `read` and the calls that report nothing | Closes the set and opens it again |
@@ -541,10 +541,11 @@ A barrier that fails while a pool is being opened fails the opening:
 
 | Check | What it holds to | Run |
 |---|---|---|
-| Contract suite | A log that keeps what it is given across a close and an opening, the refusals, two sets on one backend; on the simulator, `kqueue`/`epoll` with real files, and `io_uring` | `cargo test -p ultragraphdb_transactions_wal --test wal_contract`; `wal_uring` in `scripts/test-linux.sh` |
-| Unit tests | The rows of the contract's tables on the simulator, all but those `ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/README.md` lists as reached by no test: the plan and each of its refusals, the default format's bytes and a format of the user's, appending, the barrier, changes, events and their order, what each call refuses, the backend short of room, opening, holds, repairs | `cargo test -p ultragraphdb_transactions_wal --test wal_units` |
+| Contract suite | A log that keeps what it is given across a close and an opening, the refusals, two sets on one backend; on the simulator, `kqueue`/`epoll` with real files, and `io_uring` | `cargo test -p ultragraphdb_transactions_wal --test unit utils::check`; `wal_uring` in `scripts/test-linux.sh` |
+| Unit tests | The rows of the contract's tables on the simulator, all but those `ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/README.md` lists as reached by no test: the plan and each of its refusals, the default format's bytes and a format of the user's, appending, the barrier, changes, events and their order, what each call refuses, the backend short of room, opening, holds, repairs | `cargo test -p ultragraphdb_transactions_wal --test unit` |
 | Model test | Seeded operations on two logs against a model of the histories a crash may leave; nine campaigns (clean, power losses, failed syncs, flipped bits, silent faults, reported errors, process exits, crashes while opening, blocks torn within themselves); a failure replays with `WAL_MODEL=Campaign:seed` | `cargo test --release -p ultragraphdb_transactions_wal --test wal_model campaigns::` (`WAL_MODEL_SEEDS=n` for more seeds) |
 | Explorations | Every order of completions, every power loss and exit, and the faults each scenario names, within stated bounds, against the same model: thirteen scenarios of logs and one of creating a pool; twenty-one deliberate bugs, each of which one must find | `scripts/explore.sh` (`--mutants` for the bugs), through Bazel under `--config=explore`; also in the Linux container |
 | Allocation guard | Nothing allocated after build | `cargo test -p ultragraphdb_transactions_wal --test wal_alloc` |
-| Property tests | The on-disk codecs, the plan, a body fed in pieces, and the walk over drawn histories with bits flipped | `cargo test -p ultragraphdb_transactions_wal --test wal_props` |
+| Property tests | The on-disk codecs, the plan, a body fed in pieces, and the walk over drawn histories with bits flipped | `cargo test -p ultragraphdb_transactions_wal --test property` |
+| Scenarios | The change's scenarios (`openspec/changes/adopt-longshore-wal/specs/pooled-log/spec.md`): a log keeps what it is given, a set refuses at once what it cannot take, two sets share one backend; on the simulator | `cargo test -p ultragraphdb_transactions_wal --test bdd` |
 | Fuzz targets | `wal_blocks`: the parsers of what opening reads. `wal_open`: the opening of a pool whose blocks the fuzzer edited, checksums made right | `scripts/fuzz.sh wal_blocks`, `scripts/fuzz.sh wal_open` |

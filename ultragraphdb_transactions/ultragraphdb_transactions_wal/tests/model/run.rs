@@ -11,14 +11,16 @@
 
 use super::drive::How;
 use super::model::{Kept, Slot};
-use super::rig::{BLOCK, Rig, log_of};
 use super::world::{Campaign, Layout};
 use longshore_common::io::Completions;
 use longshore_common::io::extents::Extent;
 use longshore_common::sim::choose::{Chooser, Fault, Kind};
 use longshore_file::check::{fail, must};
 use ultragraphdb_transactions_wal::part_at;
-use ultragraphdb_transactions_wal::{Event, Log, LogClass, WalSizes};
+use ultragraphdb_transactions_wal::{Event, Log, LogClass, TestRig, WalSizes};
+
+/// Bytes of a block of the campaigns' pool, and of a sector of its disk.
+const BLOCK: u32 = TestRig::BLOCK;
 
 /// Two logs of two chunks each in a pool of four: a log is often at its
 /// quota, and a chunk it trims away is the next it takes.
@@ -38,12 +40,12 @@ pub const TIGHT: Layout = Layout {
 
 #[test]
 fn the_campaigns_pools_layout_is_the_sets() {
-    let rig = Rig::on_disk(tight(), 1, BLOCK);
-    assert_eq!(rig.config.pool_bytes(), TIGHT.blocks() * u64::from(BLOCK));
+    let rig = must(TestRig::on_disk(tight(), 1, BLOCK), "the set");
+    assert_eq!(rig.config().pool_bytes(), TIGHT.blocks() * u64::from(BLOCK));
     for block in 0..=TIGHT.blocks() {
         assert_eq!(
             TIGHT.part(block),
-            part_at(&rig.config, block),
+            part_at(rig.config(), block),
             "block {block}"
         );
     }
@@ -97,10 +99,14 @@ pub struct Explored {
     pub damaged: Option<(usize, u64)>,
     /// Print each step.
     pub trace: bool,
+    /// The rig's events as the last step, or the build, left them: what
+    /// the digest takes of them, since the rig lends them only mutably
+    /// and the digest reads the run (`Run::keep_events_seen`).
+    pub events: Vec<Event>,
 }
 
 pub struct Run {
-    pub rig: Rig,
+    pub rig: TestRig,
     pub slots: Vec<Slot>,
     pub draw: Draw,
     pub campaign: Campaign,
@@ -140,9 +146,12 @@ impl Run {
         } else {
             BLOCK
         };
-        let mut rig = Rig::on_disk(tight(), seed, sector);
-        must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
-        assert_eq!(rig.settle(), vec![Event::Ready]);
+        let mut rig = must(TestRig::on_disk(tight(), seed, sector), "the set");
+        must(
+            rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+            "create",
+        );
+        assert_eq!(must(rig.settle(), "settle"), vec![Event::Ready]);
         Run {
             rig,
             slots: vec![Slot::new(), Slot::new()],
@@ -162,7 +171,7 @@ impl Run {
     }
 
     fn chooser(&mut self) -> &mut Chooser {
-        self.rig.io.inner_mut().chooser_mut()
+        self.rig.io_mut().inner_mut().chooser_mut()
     }
 
     /// Which of `n` things an explored run does: every answer is tried.
@@ -238,7 +247,7 @@ impl Run {
                 self.read_reported(log, op, result);
                 continue;
             }
-            let Some(log) = log_of(event) else {
+            let Some(log) = TestRig::log_of(event) else {
                 continue;
             };
             let slot = &mut self.slots[log.slot() as usize];
@@ -257,19 +266,19 @@ impl Run {
 
     /// Take what the rig has kept of the set's events into the model.
     pub fn take_kept(&mut self) {
-        let mut events = std::mem::take(&mut self.rig.events);
+        let mut events = std::mem::take(self.rig.events_mut());
         self.take(&events);
         events.clear();
-        self.rig.events = events;
+        *self.rig.events_mut() = events;
     }
 
     pub fn turn(&mut self) {
-        self.rig.turn();
+        must(self.rig.turn(), "turn");
         self.take_kept();
     }
 
     pub fn settle(&mut self) {
-        let events = self.rig.settle();
+        let events = must(self.rig.settle(), "settle");
         self.take(&events);
     }
 

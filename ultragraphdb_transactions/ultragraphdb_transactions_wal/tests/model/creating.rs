@@ -13,7 +13,6 @@
 use super::explore::{Bounds, Scenario, Seen, Stepped};
 
 use super::explored::caught;
-use super::rig::Rig;
 use super::world::{BLOCK, EXPLORED, explored_rig};
 use longshore_common::io::{Completions, Io};
 use longshore_common::sim::choose::{Chooser, Fault};
@@ -23,7 +22,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::Duration;
 use ultragraphdb_transactions_wal::Part;
 use ultragraphdb_transactions_wal::WalErrorEnum;
-use ultragraphdb_transactions_wal::{Event, Policy, WalError};
+use ultragraphdb_transactions_wal::{Event, Policy, TestRig, WalError};
 
 pub const WHOLE: &str = "a crash while a pool is created leaves no pool, or a whole one (C4)";
 const INVARIANTS: [&str; 1] = [WHOLE];
@@ -50,7 +49,7 @@ impl Creating {
 
 /// One creation, and how it went.
 pub struct World {
-    rig: Rig,
+    rig: TestRig,
     one: Completions,
     over: bool,
     broken: bool,
@@ -60,11 +59,11 @@ pub struct World {
 
 /// Open the pool, as one outcome of what is on the disk: with a seeded
 /// chooser of its own.
-fn open(rig: &mut Rig) -> Vec<Event> {
-    let sim = rig.io.inner_mut();
+fn open(rig: &mut TestRig) -> Vec<Event> {
+    let sim = rig.io_mut().inner_mut();
     let asked = core::mem::replace(sim.chooser_mut(), Chooser::seeded(QUIET));
-    let done = catch_unwind(AssertUnwindSafe(|| rig.open(Policy::Report)));
-    *rig.io.inner_mut().chooser_mut() = asked;
+    let done = catch_unwind(AssertUnwindSafe(|| must(rig.open(Policy::Report), "open")));
+    *rig.io_mut().inner_mut().chooser_mut() = asked;
     match done {
         Ok(events) => events,
         Err(why) => resume_unwind(why),
@@ -73,9 +72,9 @@ fn open(rig: &mut Rig) -> Vec<Event> {
 
 /// Lose the power and open what is left: a pool `made` and reported
 /// ready is one; one not yet reported is refused as none, or is whole.
-fn crash(rig: &mut Rig, made: bool) {
+fn crash(rig: &mut TestRig, made: bool) {
     rig.power_loss();
-    let from = rig.io.submitted();
+    let from = rig.io().submitted();
     let events = open(rig);
     let whole = events == [Event::Ready];
     if whole {
@@ -103,10 +102,10 @@ fn crash(rig: &mut Rig, made: bool) {
 /// (C7); of two copies with one number, as creating leaves them, copy 0
 /// is taken (C8). So a copy that did not verify, or a record neither of
 /// whose copies did, shows as a write missing or one too many.
-fn both_copies_read(rig: &Rig, from: u64) {
+fn both_copies_read(rig: &TestRig, from: u64) {
     let block = u64::from(BLOCK);
     let mut wrote = Vec::new();
-    for s in rig.io.since(from) {
+    for s in rig.io().since(from) {
         if let (Kind::Write, _, Some(off)) = s.describe() {
             let part = EXPLORED.part(off / block);
             wrote.extend(part.filter(|p| matches!(p, Part::Table(..) | Part::Record(..))));
@@ -127,19 +126,24 @@ fn both_copies_read(rig: &Rig, from: u64) {
 fn step(w: &mut World) -> bool {
     w.just = 0;
     let rig = &mut w.rig;
-    if rig.io.inner_mut().chooser_mut().chance(Fault::PowerLoss, 1) {
+    if rig
+        .io_mut()
+        .inner_mut()
+        .chooser_mut()
+        .chance(Fault::PowerLoss, 1)
+    {
         w.just |= 1;
         crash(rig, false);
         return true;
     }
-    if rig.io.outstanding() > 0 {
-        must(rig.io.tick(true, &mut w.one), "tick");
+    if rig.io().outstanding() > 0 {
+        must(rig.io_mut().tick(true, &mut w.one), "tick");
         while let Some(c) = w.one.pop() {
-            let _: bool = rig.logs.on_completion(&mut rig.io, &mut rig.x, c);
+            let _: bool = rig.call(|logs, io, x| logs.on_completion(io, x, c));
         }
     }
-    rig.logs.poll(&mut rig.io, &mut rig.x);
-    match rig.logs.next_event() {
+    rig.call(|logs, io, x| logs.poll(io, x));
+    match rig.logs_mut().next_event() {
         None => false,
         Some(Event::Ready) => {
             w.just |= 2;
@@ -155,7 +159,10 @@ impl Scenario for Creating {
 
     fn build(&self, chooser: Chooser) -> World {
         let mut rig = explored_rig(chooser, false);
-        must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
+        must(
+            rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+            "create",
+        );
         World {
             rig,
             one: Completions::new(1),
@@ -166,7 +173,7 @@ impl Scenario for Creating {
     }
 
     fn chooser<'r>(&self, w: &'r World) -> &'r Chooser {
-        w.rig.io.inner().chooser()
+        w.rig.io().inner().chooser()
     }
 
     fn step(&self, w: &mut World) -> Stepped {
@@ -184,10 +191,10 @@ impl Scenario for Creating {
     }
 
     fn digest(&self, w: &World, d: &mut Digester) {
-        w.rig.io.inner().digest_except(&[], d);
-        d.add(&w.rig.io.outstanding());
-        w.rig.logs.digest(d);
-        d.add(&w.rig.x);
+        w.rig.io().inner().digest_except(&[], d);
+        d.add(&w.rig.io().outstanding());
+        w.rig.logs().digest(d);
+        d.add(w.rig.x());
         d.add(&(w.over, w.broken));
     }
 

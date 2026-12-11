@@ -43,8 +43,6 @@ pub use crate::types::wal_config::WalConfig;
 pub use crate::types::wal_sizes::{CLASSES_MOST, WalSizes};
 /// The self-check of a backend (`wal_uring`, the contract tests).
 pub use crate::utils::check::run_all as check_all;
-#[cfg(feature = "test-utils")]
-pub use crate::utils_test::test_rig::TestRig;
 /// The blocks' parsers and writers, for the fuzz targets and the property tests.
 #[doc(hidden)]
 pub use crate::utils::raw::{
@@ -52,6 +50,8 @@ pub use crate::utils::raw::{
     pool_check, pool_put, record_area, record_get, record_put, reseal, table_get, table_seal,
     table_start,
 };
+#[cfg(feature = "test-utils")]
+pub use crate::utils_test::test_rig::TestRig;
 
 pub use longshore_common::io;
 pub use longshore_common::io::extents::Extents;

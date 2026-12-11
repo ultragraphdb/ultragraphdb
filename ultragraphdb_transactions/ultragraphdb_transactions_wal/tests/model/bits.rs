@@ -11,21 +11,17 @@
 //! (W3, W4, W11, W12).
 
 use super::model::{Held, Version};
-use super::rig::opened;
 use super::run::Run;
 use longshore_common::io::Io;
 use longshore_file::check::{fail, must};
 use ultragraphdb_transactions_wal::Part;
-use ultragraphdb_transactions_wal::{Copies, Event, Log, Policy, Report};
+use ultragraphdb_transactions_wal::{Copies, Event, Log, Policy, Report, TestRig};
 
 impl Run {
     /// Close the pool, ready for a bit of it to be flipped.
     pub fn close_for_flip(&mut self) {
         self.settle();
-        must(
-            self.rig.logs.close(&mut self.rig.io, &mut self.rig.x),
-            "close",
-        );
+        must(self.rig.call(|logs, io, x| logs.close(io, x)), "close");
         self.settle();
         self.closed_reported();
     }
@@ -36,12 +32,15 @@ impl Run {
     /// block the byte lies in, may be held.
     pub fn flip_closed(&mut self, at: u64, bit: u8, holdable: u8) {
         must(
-            self.rig.io.inner_mut().corrupt_medium_bit("/pool", at, bit),
+            self.rig
+                .io_mut()
+                .inner_mut()
+                .corrupt_medium_bit("/pool", at, bit),
             "a bit",
         );
         self.flipped = true;
         let flipped = format!("{}, bit {bit} of byte {at} flipped", self.what);
-        let events = self.rig.open(Policy::Report);
+        let events = must(self.rig.open(Policy::Report), "open");
         assert_eq!(events.last(), Some(&Event::Ready), "{flipped}: {events:?}");
         if std::env::var("WAL_MODEL_TRACE").is_ok() {
             eprintln!("{flipped}: {events:?}");
@@ -61,7 +60,7 @@ impl Run {
     /// it lies in, as the set reads them; none for the header or a
     /// record. One table block a class, as in every pool a run plans.
     pub fn holdable_at(&mut self, at: u64) -> u8 {
-        let block = at / u64::from(self.rig.block);
+        let block = at / u64::from(self.rig.block());
         let part = self.layout.part(block);
         if let Some(Part::Table(_, index)) = part {
             let (first, count) = self.classes[index as usize];
@@ -110,7 +109,7 @@ impl Run {
             self.slots[s].found(None, Version::NONE, None);
             return;
         }
-        let (log, report) = opened(events, slot);
+        let (log, report) = must(TestRig::opened(events, slot), "opened");
         let prefix = report.prefix();
         self.record_flipped(s, log, &report, flipped);
         if !now.exists {
@@ -118,9 +117,11 @@ impl Run {
             // removed again.
             let stale = report.held() && report.table() == Copies::One;
             assert!(stale, "{flipped}: {report:?}");
-            let (io, x) = (&mut self.rig.io, &mut self.rig.x);
-            must(self.rig.logs.remove(io, x, log), "remove a held log");
-            let removed = self.rig.settle();
+            must(
+                self.rig.call(|logs, io, x| logs.remove(io, x, log)),
+                "remove a held log",
+            );
+            let removed = must(self.rig.settle(), "settle");
             assert!(
                 removed.contains(&Event::Removed { log }),
                 "{flipped}: {removed:?}"
@@ -147,14 +148,14 @@ impl Run {
                 self.slots[s].found(Some(log), found, Some(held));
                 return;
             }
-            let (io, x) = (&mut self.rig.io, &mut self.rig.x);
             must(
-                self.rig.logs.truncate(io, x, log, prefix),
+                self.rig
+                    .call(|logs, io, x| logs.truncate(io, x, log, prefix)),
                 "truncate a held log",
             );
             // What the walk took above the entry's `flushed` is
             // reported flushed once the log is open again.
-            let resolved = self.rig.settle();
+            let resolved = must(self.rig.settle(), "settle");
             assert!(
                 resolved.contains(&Event::Truncated { log }),
                 "{flipped}: {resolved:?}"
@@ -236,7 +237,7 @@ impl Run {
             };
             // An entry of a header alone has no byte of a body to tell; a
             // body is one fill throughout, as `ops.rs` writes it.
-            let body = &self.rig.io.buf(extent.buf())[64..size as usize];
+            let body = &self.rig.io_mut().buf(extent.buf())[64..size as usize];
             let fill = body.first().copied();
             if !body.iter().all(|&b| Some(b) == fill) {
                 fail(format_args!(

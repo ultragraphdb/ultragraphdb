@@ -142,10 +142,17 @@ fn a_log_keeps_what_it_is_given<IO: Io>(rig: &mut Rig<IO>, root: &str) -> Result
     expect(&events, &Event::Flushed { log, op: 4 })?;
     must(rig.call(0, |s, io, x| s.trim(io, x, log, 2)), "trim")?;
     expect(&rig.events(0)?, &Event::Trimmed { log })?;
+    opens_whole(rig, &path, log)
+}
+
+/// The log of [`a_log_keeps_what_it_is_given`], its pool closed and opened
+/// again: in place, its entries and its record as they were; then reset and
+/// removed.
+fn opens_whole<IO: Io>(rig: &mut Rig<IO>, path: &str, log: Log) -> Result<(), CheckError> {
     must(rig.call(0, |s, io, x| s.close(io, x)), "close")?;
     expect(&rig.events(0)?, &Event::Closed)?;
     must(
-        rig.call(0, |s, io, x| s.open(io, x, &path, Policy::Report)),
+        rig.call(0, |s, io, x| s.open(io, x, path, Policy::Report)),
         "open",
     )?;
     let reopened = rig.events(0)?;
