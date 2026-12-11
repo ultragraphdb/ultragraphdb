@@ -1,0 +1,32 @@
+openspec/specs/pooled-log/spec.md
+  s_1dc7ef6a432d89::t_9cb86ee37aeb83 1-3,8-31
+  s_1dc7ef6a432d89::t_ee5db7fb03370e 4-7
+ROADMAP.md
+  s_1dc7ef6a432d89::t_f69e327a280d9d 15
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/README.md
+  s_1dc7ef6a432d89::t_4e4cae6a8ea524 45,57
+ultragraphdb_transactions/ultragraphdb_transactions_wal/docs/wal.md
+  s_1dc7ef6a432d89::t_4e4cae6a8ea524 551
+"openspec/designs/UltraGraphDB Distribution Architecture.md"
+  s_1dc7ef6a432d89::t_ee5db7fb03370e 761
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/bdd.rs
+  s_1dc7ef6a432d89::t_ee5db7fb03370e 6
+ultragraphdb_transactions/ultragraphdb_transactions_wal/BUILD.bazel
+  s_1dc7ef6a432d89::t_ee5db7fb03370e 132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8ab4a17e340c43018b022fd29c58b9f328311aef",
+  "prompts": {},
+  "sessions": {
+    "s_1dc7ef6a432d89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2b8544b-bd0a-46b4-ba12-80dec5106405",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
