@@ -94,7 +94,6 @@ ultragraphdb_store_sim = { path = "ultragraphdb_store/ultragraphdb_store_sim" }
 ultragraphdb_tests = { path = "ultragraphdb/ultragraphdb_tests" }
 ## Tool
 ultragraphdb_tool_bdd = { path = "ultragraphdb_tool/ultragraphdb_tool_bdd" }
-ultragraphdb_tool_bench = { path = "ultragraphdb_tool/ultragraphdb_tool_bench" }
 ultragraphdb_tool_test = { path = "ultragraphdb_tool/ultragraphdb_tool_test" }
 ultragraphdb_tool_toml = { path = "ultragraphdb_tool/ultragraphdb_tool_toml" }
 ## Traits
@@ -126,7 +125,6 @@ longshore_explore = { git = "https://github.com/carverauto/longshore.git", rev =
 longshore_file = { git = "https://github.com/carverauto/longshore.git", rev = "dab7974f865e7af05fa6dd08f5150da2c9c66cdc", default-features = false }
 # Hierarchical state machines (`statechart!`), from ultrastate, pinned to a commit of its `main`.
 ultrastate_graph = { git = "https://github.com/ultragraphdb/ultrastate.git", rev = "285bc9215d38af68300ad8779c0846552cf462b9" }
-arbitrary = { version = "1.5", features = ["derive"] }
 async-trait = { version = "0.1", default-features = false }
 base64 = { version = "0.23", default-features = false }
 bcrypt = { version = "0.19" }

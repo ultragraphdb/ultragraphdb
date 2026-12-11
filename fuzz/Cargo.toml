@@ -55,8 +55,9 @@ ultragraphdb_transactions_wal = { path = "../ultragraphdb_transactions/ultragrap
 # ==============
 # libFuzzer's driver; its `arbitrary` is the one below.
 libfuzzer-sys = "=0.4.13"
-# The root workspace's pins.
+# The fuzz workspace's own pin: no member of the root workspace uses it.
 arbitrary = { version = "1.5.0", features = ["derive"] }
+# The root workspace's pins.
 compio = { git = "https://github.com/compio-rs/compio", rev = "d52b87b816014604306cbea0e06a56333bd9a021", default-features = false, features = ["runtime", "io-uring", "fs", "net", "time"] }
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
 # The root workspace's longshore crates, at the same commit as there.
