@@ -3,7 +3,7 @@
  * Copyright (c) 2026. Marvin Hansen. All Rights Reserved.
  */
 
-//! The scenarios of the pooled write-ahead log (`openspec/changes/adopt-longshore-wal/specs/pooled-log/spec.md`), on
+//! The scenarios of the pooled write-ahead log (`openspec/specs/pooled-log/spec.md`), on
 //! the simulator: what a log is given it keeps, what a set cannot take it refuses at once, and two sets share one
 //! backend.
 

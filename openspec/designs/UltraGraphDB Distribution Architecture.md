@@ -758,7 +758,7 @@ Blind spots to close:
 
 ### 3. Stage 6.4: the pooled log behind the log's interface, on longshore's I/O
 
-The write-ahead log arrived from longshore as `ultragraphdb_transactions_wal` (`../changes/adopt-longshore-wal`), tested
+The write-ahead log arrived from longshore as `ultragraphdb_transactions_wal` (`../changes/archive/2026-12-11-adopt-longshore-wal`), tested
 alone and used by nothing. Stage 6.4 makes it the database's log behind `OrderedLog` and replaces compio with
 longshore's I/O, in a change set of its own (decided 2026-12-11). The tile store's file path (stage 6.3) and stage 8's
 replication both build on it.

@@ -129,7 +129,7 @@ rust_test(
     ),
 )
 
-# The scenarios of `openspec/changes/adopt-longshore-wal/specs/pooled-log/spec.md`, on the simulator.
+# The scenarios of `openspec/specs/pooled-log/spec.md`, on the simulator.
 rust_test(
     name = "bdd",
     srcs = ["tests/bdd.rs"],
