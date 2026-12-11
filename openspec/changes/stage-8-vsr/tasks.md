@@ -13,9 +13,12 @@ property tests in `property`, every test returning
 (4) the code, judged by the suite alone; (5) `scripts/mutants.sh
 ultragraphdb_cluster_vsr --diff <base>` and, for a group decoding bytes
 from a peer or the disk, its fuzz targets. Bazel is the build of record: a
-group is done when `make test` passes; the models, the driver's
-exploration and the deliberate bugs run under `make explore`
-(`scripts/explore.sh --mutants`), never under `make test`.
+group is done when `make test` passes. `make test` runs the fast checks:
+`unit`, `property`, `bdd`, the allocation guard, and the models' and the
+stress simulator's short seeded runs within the per-pull-request budget of
+`vsr-verification.md`; `make explore` (`scripts/explore.sh --mutants`) runs
+the rest: the models' full runs, the driver's exploration, the deliberate
+bugs and the long stress campaigns (decided 2026-12-11).
 
 ## 0. The contract
 - [ ] 0.1 `design.md`: the replica's statechart in full; each message's header fields and body; the state tables of a replica and of a group; an answer for every bound that can be reached, completing V1 to V17, T1 to T11 and the driver's contract
