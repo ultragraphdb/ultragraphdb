@@ -1,0 +1,40 @@
+"openspec/designs/UltraGraphDB Distribution Protocol.md"
+  s_1dc7ef6a432d89::t_ca97d6e81ad34d 188-189
+  s_1dc7ef6a432d89::t_b7ea5bcd7959f1 3-26,34,37-87,90-99,103-130,132-133,137,141-144,149-187,191-259,262-280,284-286,289-292,297-298,300-302,308-315,317-319,321-322,326,328,330-333,343-344,348-350,356-358,360-361,363-365,367-368,370-372,375-406,410-411,415-486,498-499,502-506,511-518,520,522-535,539-582,586-591,601,603
+  s_1dc7ef6a432d89::t_06bc6aaba1666d 190
+  s_1dc7ef6a432d89::t_6abc87b3dd2259 602
+openspec/changes/stage-8-vsr/tasks.md
+  s_1dc7ef6a432d89::t_ae3c941f385512 40
+openspec/designs/vsr-verification.md
+  s_1dc7ef6a432d89::t_ae3c941f385512 82,345-348,362,707-708
+  s_1dc7ef6a432d89::t_eaa5be37328da3 423-426,508-509,654
+  s_1dc7ef6a432d89::t_a34985a09f04bc 3-4,7,9,23-24,325-326,375,430-439,478,502,506-507,537-543,551-552,578,604,610,622-623,628,653,712-714
+ATTRIBUTION.md
+  s_1dc7ef6a432d89::t_d1da141bf906e7 131
+openspec/designs/vsr-checking.md
+  s_1dc7ef6a432d89::t_d948a25de20b1e 409-410
+  s_1dc7ef6a432d89::t_51b500855f454c 3-4,6-8,12-13,20-21,41-42,58,75-76,78,98,112-113,153,279,333-335,388,390,402-404,437-438,442,452-453
+  s_1dc7ef6a432d89::t_7049ac34feb88e 466-468
+  s_1dc7ef6a432d89::t_ae3c941f385512 344-346,455-456
+  s_1dc7ef6a432d89::t_3df09d029dbd23 155-159,368-370
+  s_1dc7ef6a432d89::t_912012f10b8999 354-357,360
+  s_1dc7ef6a432d89::t_d1576c2e36058e 154
+"openspec/designs/UltraGraphDB Distribution Architecture.md"
+  s_1dc7ef6a432d89::t_d1da141bf906e7 578-580
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d1ff15f74a4c2f5dc9b487a934229568ccb4833",
+  "prompts": {},
+  "sessions": {
+    "s_1dc7ef6a432d89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2b8544b-bd0a-46b4-ba12-80dec5106405",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
