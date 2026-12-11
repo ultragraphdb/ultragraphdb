@@ -1,0 +1,53 @@
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/utils_test/read_back.rs
+  s_1dc7ef6a432d89::t_4443dcd868ecb9 20
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/types/logs/logs_open_tests.rs
+  s_1dc7ef6a432d89::t_4443dcd868ecb9 202,275
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/README.md
+  s_1dc7ef6a432d89::t_6c3ec9cd8ed08c 26-30,36-46,54-57,63,81-82,221-228,230-232,244-248,250-251,253-255,257-259,265-266,269-270,273-281,283-287,293-294,296-298,304,306-307,313-314,318-323,325,327,336-339,341,343-344,351-357,359-360,365,373-377,380-381,393,397-398,402-405,409-419,421-422,458-459,470,483,486,492,494,497,501,505,507-510,518,527-528,530,586-593,598,611,614,640-642,649-650,652,656-657,666,670,676-677,681,684,687,690,692,777-781,815-816,822-841
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/rig/mod.rs
+  s_1dc7ef6a432d89::t_6c3ec9cd8ed08c 22,40-43,54
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/utils_test/probe.rs
+  s_1dc7ef6a432d89::t_4443dcd868ecb9 117,278
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/utils_test/wide.rs
+  s_1dc7ef6a432d89::t_4443dcd868ecb9 92
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/types/logs/logs_repair_tests.rs
+  s_1dc7ef6a432d89::t_4443dcd868ecb9 173,318
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/traits/format_tests.rs
+  s_1dc7ef6a432d89::t_4443dcd868ecb9 26
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/utils/check.rs
+  s_1dc7ef6a432d89::t_6c3ec9cd8ed08c 284-289
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/bin/wal_uring.rs
+  s_1dc7ef6a432d89::t_6c3ec9cd8ed08c 85,88
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/utils/check_tests.rs
+  s_1dc7ef6a432d89::t_6c3ec9cd8ed08c 9-10,34,48
+openspec/changes/adopt-longshore-wal/tasks.md
+  s_1dc7ef6a432d89::t_6c3ec9cd8ed08c 11,26,28-33
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/types/logs/logs_append_tests.rs
+  s_1dc7ef6a432d89::t_4443dcd868ecb9 614
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/types/logs/logs_walk_tests.rs
+  s_1dc7ef6a432d89::t_4443dcd868ecb9 55,132
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/utils_test/flight.rs
+  s_1dc7ef6a432d89::t_4443dcd868ecb9 47
+MODULE.bazel
+  s_1dc7ef6a432d89::t_249208bd0d01f2 88
+MODULE.bazel.lock
+  s_1dc7ef6a432d89::t_19f184b8ed8c37 1050,1129
+ultragraphdb_client/ultragraphdb_client_core/src/types/client_core/client_core_receive.rs
+  s_1dc7ef6a432d89::t_3a3d43b261e3f6 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f1dc46bbdf8e6c367a9707c0f64220f1756a518",
+  "prompts": {},
+  "sessions": {
+    "s_1dc7ef6a432d89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2b8544b-bd0a-46b4-ba12-80dec5106405",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
