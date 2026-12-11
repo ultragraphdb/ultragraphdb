@@ -1,0 +1,116 @@
+// Copyright 2026 Carver Automation Corporation.
+//
+// Licensed under the Apache License, Version 2.0 (the "License").
+// SPDX-License-Identifier: Apache-2.0
+
+//! The coverage run of a log's life (`ultrastate_graph`, contract
+//! S4): every campaign as its model, one after another, and a held log
+//! repaired whole (`repairs.rs`), which no campaign does; each one's
+//! counts of the machine's rows written as its drawing, every row that
+//! has a counter taken by at least one of them, and no signal left
+//! unhandled but those listed.
+//!
+//! The machine's counters are one table for a process, and this binary's
+//! tests run side by side in one. So the run is a test that is not run
+//! with the others, and a test that is runs this binary again, with that
+//! one test alone.
+
+use super::campaigns::campaign;
+use super::repairs::repairs;
+use super::world::Campaign;
+use longshore_wal::machine::{COVER, GRAPH};
+use std::path::PathBuf;
+use std::process::Command;
+use ultrastate_graph::{Coverage, Tran, COVER_ON};
+
+/// The name of the run, as the test harness knows it.
+const RUN: &str = "cover::the_coverage_run";
+/// Set for the process that is the run.
+const ALONE: &str = "WAL_COVER_RUN";
+
+#[test]
+fn the_campaigns_take_every_row_of_a_logs_life() {
+    // A replay runs one seed of one campaign: the coverage is not asked.
+    if let Ok(replay) = std::env::var("WAL_MODEL") {
+        println!("skipped: WAL_MODEL={replay} asks for a replay, not the coverage run");
+        return;
+    }
+    let binary = std::env::current_exe().unwrap();
+    let run = Command::new(binary)
+        .args(["--exact", RUN, "--ignored", "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stdout);
+    let wrote = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "{said}{wrote}");
+    assert!(said.contains("1 passed"), "{said}{wrote}");
+}
+
+#[test]
+#[ignore = "run in a process of its own, by `the_campaigns_take_every_row_of_a_logs_life`"]
+fn the_coverage_run() {
+    assert!(
+        std::env::var_os(ALONE).is_some(),
+        "not alone in its process"
+    );
+    const { assert!(COVER_ON, "the run counts") };
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("model");
+    let mut run = Coverage::new("log", &GRAPH, &COVER, dir);
+    // What each campaign must take of a log's life: a log added, cut and
+    // removed, and one found again by an opening, by every one; a log
+    // held, by those whose faults hold one.
+    let lives = [
+        GRAPH.find("free", "ADD", &[]),
+        GRAPH.find("adding", "ADDED", &[]),
+        GRAPH.find("kept", "CUT", &[]),
+        GRAPH.find("kept", "REMOVED", &[]),
+        GRAPH.find("free", "FOUND", &[]),
+    ];
+    let held = GRAPH.find("open", "HELD", &[]);
+    let models: [(&str, Campaign, &[Tran]); 9] = [
+        ("clean", Campaign::Clean, &[]),
+        ("power", Campaign::Power, &[held]),
+        ("syncs", Campaign::Syncs, &[]),
+        ("bits", Campaign::Bits, &[held]),
+        ("silent", Campaign::Silent, &[held]),
+        ("errors", Campaign::Errors, &[]),
+        ("exits", Campaign::Exits, &[]),
+        ("opening", Campaign::Opening, &[held]),
+        ("sectors", Campaign::Sectors, &[held]),
+    ];
+    for (name, which, more) in models {
+        let named: Vec<Tran> = lives.iter().chain(more).copied().collect();
+        assert!(run.model(name, &named, || campaign(which)).is_some());
+    }
+    // A held log repaired whole: no campaign repairs.
+    let repaired = [
+        GRAPH.find("free", "FOUND", &[]),
+        held,
+        GRAPH.find("held", "REPAIRED", &[]),
+    ];
+    assert!(run.model("repairs", &repaired, repairs).is_some());
+    let all = run.finish().unwrap();
+    let never: Vec<String> = all
+        .never(&GRAPH)
+        .into_iter()
+        .map(|tran| GRAPH.label(tran).to_string())
+        .collect();
+    assert_eq!(never, NEVER, "the rows no model takes");
+    let unhandled: Vec<(&str, &str)> = all
+        .unhandled()
+        .iter()
+        .map(|u| (u.leaf(), u.signal()))
+        .collect();
+    assert_eq!(unhandled, UNHANDLED, "the signals no state took");
+}
+
+/// The rows of a log's life that no model takes: none.
+const NEVER: [&str; 0] = [];
+
+/// The signals sent to a log's life that no state took, by the leaf they
+/// arrived in: none. Each signal is sent where the set has done what it
+/// names, so one not taken is a state the set did not expect. A repair of
+/// an open log would send `REPAIRED` to `open`, which does not take it;
+/// no model repairs an open log.
+const UNHANDLED: [(&str, &str); 0] = [];
