@@ -1,0 +1,354 @@
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/faults.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14,20-21,126,188,302
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/format.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/format.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 9,56-58,60-66
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/plain.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12-13,54
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/order.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11,14-15
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/chunks.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 141-147
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/review/holds.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10-11,14,123
+openspec/changes/adopt-longshore-wal/specs/pooled-log/spec.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-15
+ultragraphdb_transactions/ultragraphdb_transactions_wal/docs/wal.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 3,10,143-145,256,544-549
+"openspec/designs/VSR Distribution Protocol.md"
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1,29,31,34,36,58,131,133,156,163,179,228,361,387-388,390,558
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/read.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 15
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/mutants.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 7,16-18
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/pr83_report.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10,12
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/review/unread.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11,14-15
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/bits.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 16,18-19,65,90,131,168,172,237-246
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/chaos.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13,16,19,68-75,77-78,86,89,107-110,114-117,128,136
+openspec/designs/vsr-verification.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1,5,81,324-325,344,374,426,429-430,502,533,704,707-708
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/bin/wal_uring.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 17,19-21,78-80
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/events.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10-13
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/drive.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 22,25,27-28,179
+Cargo.toml
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 7,111,119-128
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/plan.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11-13,100
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/rig.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13-15
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/bin/die.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 7-8,13-14,17-18
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/losses.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14-15,26
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/alloc/main.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 24,26,29
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/world.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 17-19,79,142-213
+  s_1dc7ef6a432d89::t_96ac04c911b011 214
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/main.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12-16,33-36,51-52
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/make.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 18-19
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/refuse.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 16,19-21
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/cover.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 8-12,23-24,32-35,79-80,83,91-96,120-143
+openspec/changes/add-vsr/proposal.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1,9,11,15,41,44,90-91
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/api.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,15,18-19,100,143
+ultragraphdb_transactions/ultragraphdb_transactions_wal/BUILD.bazel
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-203
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/life.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/event.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 130-131
+openspec/changes/add-vsr/design.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 2-3,73,81,419,426,651
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/append.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13,227-230
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13-14,21
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/state/chain.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/checks.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,17,19-20,67-146,334,358,364
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/ops.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13,15-16,21-24,113,115-134,183-184,187
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/empty.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11-16
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/repair.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11-12,15,263
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/src/sample.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-160
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/faults.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,16-17,85
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/area.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10,13-15
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-dgx-spark-batch.jsonl
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-62
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/src/opts.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-200
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/run.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14-15,17,20-21,30-51,111-112,154
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/src/bench.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-339
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/barrier.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,16,19
+fuzz/ultragraphdb_transactions_wal/fuzz_targets/wal_blocks_plan.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-27
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/holds.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12-13,15,17-20
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/review/opening.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11,15-16,183-184,187,190-191,203,220-239,296-301,329
+openspec/designs/vsr-checking.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1,18-19,45,150,260,325,335,391
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/chunks.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,14
+.cargo/mutants.toml
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 625-782
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 17-18
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/explored.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 95-110,116-126,130-153,177-179,183,229-233
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/formats.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11,13,15-16
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/mutants/copies.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,14-16
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/lib.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14,64
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/state_digest.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 28
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/golden.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10
+ultragraphdb_transactions/ultragraphdb_transactions_wal/README.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1,8-14,71
+fuzz/ultragraphdb_transactions_wal/examples/wal_blocks_seeds.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-174
+fuzz/ultragraphdb_transactions_wal/fuzz_targets/wal_blocks.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 7,16,18-22,69,71
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/room.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12-14
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-dgx-spark-nvme.jsonl
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-62
+ultragraphdb_transactions/ultragraphdb_transactions_wal/docs/requirements.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 4,8,12
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/acts.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11,14,16-17,185-187,224-236,240,303,306-307
+scripts/explore.sh
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-46
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/copies.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14-18
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/src/die.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-47
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/create.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 9,13-14
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/review/conflicts.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10,13-15,29-32
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/repair.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14,20,192-195
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/area.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11,13,17
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/rig.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14,16-18
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/ops.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 15
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/told.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 16,18
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/earned.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,18-21,23-26
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/probe.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,16-18
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/explored/bugs.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 7-18,20-24,26-184,186-196,201-210,212-237,240-259
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/copies.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,14
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/BUILD.bazel
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-19
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-first-measurements.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-208
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-linux-container-uring.jsonl
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-7
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/formats.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11,16-17,149-150,158-160,162,187,228-234,262,265-273,277
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/check/rig.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 9,14
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/lifecycle.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14-15,18-19,21,23,26,28-36,43,45-47,51,55,58,65,67-68,71,73-74,157,176,216,237-239,244-247,292,294-295,316,318,336,338-356,371,373-374,379-380,383-385
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/usage.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 8-11
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/walk.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11-12,14,17
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/reopen.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11,13-14,113,182,271-275
+ultragraphdb_transactions/ultragraphdb_transactions_wal/Cargo.toml
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-6,8,10,14-16,18-19,27-29,31,34,38-40,42-47
+openspec/changes/adopt-longshore-wal/proposal.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-35
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/disk.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/logs.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/state.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/creating.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14,16,20-24,107,111-112,169-171,175,216-227,230-231,235-236
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/explored/tests.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 39-40,68-69,80-81,92-93,113-114,131-132,143-144,155-156,167-168,179-180,191-192,203-204,215-216,227-228,237,266,285,307-309
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/blocks.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13-15,23,45,55,173,221,308,320-322,324,339,366,393-421,423-430,432,438-447,450,454-458
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/edges.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 15,17,38
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/config.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/edits.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,16
+openspec/changes/add-vsr/specs/replication/spec.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 4
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/raw.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12-16
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/model.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 9-10,13,15,18,45-50,61,65-74,133-139,270,274-276,315-321,333-342,347-412
+  s_1dc7ef6a432d89::t_e076fdada6838d 413
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/corrupt.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,14,18,82,156
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/walk.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14,16,18-20,164
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/entries.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 9,11,13-14
+ultragraphdb_transactions/ultragraphdb_transactions_wal/build.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 7-10,40-44,47
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/geometry.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12
+openspec/changes/add-vsr/specs/model-checking/spec.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 4
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/flight.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 16,18-19,116-119
+ATTRIBUTION.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 126-132,156
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-batch-size.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-181
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/campaigns.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14-15,201-202,206,225-253,255-268,271-273,276-301,306-321,325-328,334-337,343-346,352-355,361-364,370-373,379-382,388-391,397-400
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/misread.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13,16-18,23,98
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/mutants/busy.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,15-16
+fuzz/ultragraphdb_transactions_wal/Cargo.toml
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-43
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/plan.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 8
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 19,36-39
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/records.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 16,19-20
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-macos-apple-silicon.jsonl
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-8
+makefile
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 21,57-59
+  s_1dc7ef6a432d89::t_a5604c6fa37507 60
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-macos-compared.jsonl
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-7
+fuzz/ultragraphdb_transactions_wal/fuzz_targets/wal_open.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 24-25
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/Cargo.toml
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-25
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/src/main.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-123
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge/settle.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 15
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/contract/main.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13,41-44
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/model.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 44,58-59
+AGENTS.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 187-188,195-196,245,251,316-318,333-335
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/log.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 9,11-12
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/mutants/failures.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 9-10,14-15
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/src/run.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-190
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/mutants/opening.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 9-10,12,15-17,115,117-118
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/open.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12,17
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/main.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 33-36,42
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/README.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1,4,37-38,44-58,66-67,69-72,108-125,127-147,194-198,211-212,214,216,260,341,383,458-460,691,713,743,770,773-806
+openspec/changes/add-vsr/tasks.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 5,10,15
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/poisoned.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14,17-18
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-compared.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-159
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/main.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14-15,17-19,25-26,34,45-48
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/review/repairs.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10,14-15,33,100-104,130,138,159,179-183
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/repairs.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14,17
+fuzz/Cargo.toml
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 51,62-64
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/ranges.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13-14
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/marks.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12-13,15,17
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/review/records.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10,13-14
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/review.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 28
+openspec/changes/adopt-longshore-wal/tasks.md
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-33
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-dgx-spark-compared.jsonl
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-32
+ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/spikes/batch.sh
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 1-192
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/numbers.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 12-13,16
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/sealed.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13,15,17-18
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/surface.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 10,15-17
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/limits.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 14,17,105
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/props/set/codecs.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 13,18,43,175
+.bazelrc
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 47-52
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/units/change.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 9,13-14
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/entry.rs
+  s_1dc7ef6a432d89::t_8e7a6272ce414b 11
+Cargo.lock
+  s_1dc7ef6a432d89::t_efc2b74ba0c5e3 11-25,112-117,318-329,1112,1116,1438-1443,1620-1646,1756-1761,2682-2700,2933-2944,4321-4342,4382-4386
+MODULE.bazel.lock
+  s_1dc7ef6a432d89::t_2dd658f9edb55b 994,1003,1005,1007,1009,1011,1013-1014,1034,1044,1050,1055-1056,1065,1067,1070,1075,1079,1082,1097,1102-1103,1129,1152,1156,1159-1162,1172-1174,1176-1178,1188,1199,1203,1209,1230,1233,1241,1277,1290,1314-1315,1327,1329,1331,1337,1370-1371,1381,1395,1405,1420,1422,1424,1427,1432,1437,1490,1492,1517,1534,1579,1585,1616,1618
+fuzz/Cargo.lock
+  s_1dc7ef6a432d89::t_77790c823a1932 854-871,2253-2272,2319-2323
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6266554c4d67f35c7eb4da818329b303d468b634",
+  "prompts": {},
+  "sessions": {
+    "s_1dc7ef6a432d89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2b8544b-bd0a-46b4-ba12-80dec5106405",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
