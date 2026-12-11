@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use compio::net::TcpListener;
 use ultragraphdb_common_compute::{
-    DoubleFrame, LinkProbe, ReadExecutor, ReadRequest, RoleDouble, RoleLinks, Told,
-    partition_answer, scan_answer,
+    DoubleFrame, LinkProbe, ReadExecutor, ReadRequest, RoleDouble, RoleLinks, Told, batch_frame,
+    empty_batch, partition_answer, scan_answer,
 };
 use ultragraphdb_common_role::{Answer, OpenRequests};
 use ultragraphdb_core_keys::Graph;
@@ -256,6 +256,33 @@ fn test_entries_on_a_bind_stream_close_the_link() -> TestResult {
         let request = taken(&double, Command::Bind, bound).await?;
         let _scan = taken(&double, Command::Scan, reading).await?;
         request.answer_with(entries_on(bound, false)?);
+        let mut expected = vec![bound, reading];
+        expected.sort_unstable();
+        assert_eq!(closes(&mut probe, 2).await?, expected);
+        assert!(probe.is_closed());
+        Ok(())
+    })
+}
+
+/// A Result on a stream that carries a Bind answers no request of it, as no request a session sends is answered by a Result
+/// (`Command::answering`), and closes the link as Entries there do: each stream it carried is told the close, none is relayed
+/// the frame.
+#[test]
+fn test_a_result_on_a_bind_stream_closes_the_link() -> TestResult {
+    run(async {
+        let Probed {
+            double, mut probe, ..
+        } = probed(false).await?;
+        let bound = open_bind(&mut probe)?;
+        let reading = opened(probe.open_read(&scan()))?;
+        let request = taken(&double, Command::Bind, bound).await?;
+        let _scan = taken(&double, Command::Scan, reading).await?;
+        request.answer_with(batch_frame(
+            CLUSTER,
+            bound,
+            &empty_batch(1, PARTITION),
+            false,
+        )?);
         let mut expected = vec![bound, reading];
         expected.sort_unstable();
         assert_eq!(closes(&mut probe, 2).await?, expected);

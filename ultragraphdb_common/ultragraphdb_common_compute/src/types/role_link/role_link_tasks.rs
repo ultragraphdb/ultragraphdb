@@ -215,23 +215,18 @@ fn late(link: &RoleLink, frame: &ReceivedFrame) -> Result<(), String> {
         .map_err(|rule| rule.to_string())
 }
 
-/// Hands `frame`, on the session's `stream`, to the session, read: its body checked by its command's rules, and a Result
-/// within its stream's credit.
+/// Hands `frame`, on the session's `stream`, to the session, read: its body checked by its command's rules. No request a
+/// session sends is answered by a frame that spends credit, so [`deliver`] has refused any such frame before this.
 fn deliver_to_session(link: &RoleLink, stream: u64, frame: &ReceivedFrame) -> Result<(), String> {
     let view = frame.view().map_err(|rule| rule.to_string())?;
-    let command = view.command();
     let mut routes = link.routes.borrow_mut();
     let Some(Route {
         reader: Reader::Session(sink),
         ..
-    }) = routes.open.get_mut(&stream)
+    }) = routes.open.get(&stream)
     else {
         return Ok(());
     };
-    let metered = matches!(command, Command::Result | Command::Entries);
-    if metered && !sink.spend_credit() {
-        return Err(ProtocolError::past_credit(stream).to_string());
-    }
     let event = event_of(&view, frame).map_err(|rule| rule.to_string())?;
     let last = view.header().flags() & FLAG_LAST != 0;
     let told = if last {
@@ -253,8 +248,7 @@ fn deliver_to_session(link: &RoleLink, stream: u64, frame: &ReceivedFrame) -> Re
 }
 
 /// What `frame`, validated as `view` and answering a request of its stream, tells the stream's session: a control reply read, its
-/// body checked by its command's rules; a Commit's or a Drop's reply checked so and relayed as it came; a Result relayed as it
-/// came, whose chunks and body the client checks.
+/// body checked by its command's rules; a Commit's or a Drop's reply checked so and relayed as it came.
 ///
 /// # Errors
 ///
@@ -262,9 +256,6 @@ fn deliver_to_session(link: &RoleLink, stream: u64, frame: &ReceivedFrame) -> Re
 /// sends.
 fn event_of(view: &FrameView<'_>, frame: &ReceivedFrame) -> Result<LinkEvent, ProtocolError> {
     let command = view.command();
-    if command == Command::Result {
-        return Ok(LinkEvent::Frame(frame.bytes().to_vec()));
-    }
     if command == Command::Error {
         return Ok(LinkEvent::Refused(
             ErrorReplyView::from_frame(view)?.to_body()?,
