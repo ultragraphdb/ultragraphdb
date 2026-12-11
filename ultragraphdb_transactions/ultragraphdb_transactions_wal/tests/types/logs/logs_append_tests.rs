@@ -611,7 +611,7 @@ fn an_entry_in_more_spans_than_planned_is_refused() -> TestResult {
     assert_eq!(rig.drain(), flushed);
     // The body was fed span by span: the entry reads back and verifies.
     let Some(into) = rig.x_mut().take() else {
-        return Err(TestError::new(format!("no extent left to read into")));
+        return Err(TestError::new("no extent left to read into"));
     };
     let range = (into, 0, 4 * BLOCK);
     must(

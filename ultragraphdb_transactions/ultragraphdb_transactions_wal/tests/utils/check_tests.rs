@@ -6,6 +6,8 @@
 //! The contract suite on the simulator and on the portable backend, with
 //! real files; the ring runs it from `longshore-bench`'s `wal_uring`.
 
+use core::convert::Infallible;
+
 use longshore_common::io::Limits;
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
 use ultragraphdb_tool_bdd::{Context, TestResult};
@@ -29,17 +31,12 @@ fn sim(l: Limits) -> SimIo {
 
 #[test]
 fn the_contract_holds_on_the_simulator() -> TestResult {
-    check_all(&mut sim, "/")?;
+    check_all(&mut |l| Ok::<_, Infallible>(sim(l)), "/")?;
     Ok(())
 }
 
 #[cfg(unix)]
 #[test]
-#[expect(
-    clippy::expect_used,
-    reason = "`check_all` takes a `make` that returns a backend, not a result: a portable backend the system cannot \
-              build fails the test there, as nothing else can be returned from it"
-)]
 fn the_contract_holds_on_the_portable_backend() -> TestResult {
     use longshore_common::io::posix::PosixIo;
     let dir = std::env::temp_dir().join(format!(
@@ -48,7 +45,7 @@ fn the_contract_holds_on_the_portable_backend() -> TestResult {
     ));
     std::fs::create_dir_all(&dir).context("the work directory")?;
     let root = format!("{}/", dir.display());
-    check_all(&mut |l| PosixIo::new(l).expect("the backend"), &root)?;
+    check_all(&mut PosixIo::new, &root)?;
     let _: Option<()> = std::fs::remove_dir_all(&dir).ok();
     Ok(())
 }

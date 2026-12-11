@@ -8,7 +8,7 @@
 - [x] 1.5 `.cargo/mutants.toml` excludes the same mutants as longshore's did (the comm check)
 - [x] 1.6 Both fuzz targets build and run briefly (`scripts/fuzz.sh ultragraphdb_transactions_wal`)
 - [ ] 1.7 `wal_uring` on a Linux kernel
-- [x] 1.8 `BUILD.bazel` builds and its tests pass under Bazel (`bazel test //ultragraphdb_transactions/ultragraphdb_transactions_wal/...`: five targets; `bazel build //...`), with no Cargo-only variable in the crate: `CARGO_BIN_NAME` replaced by each program's `PROGRAM`, the drawing test and `model/log.txt` removed (a snapshot of the declaration, checking no behaviour), the coverage run reading the counters in memory and writing nothing
+- [x] 1.8 `BUILD.bazel` builds and its tests pass under Bazel (`bazel test //ultragraphdb_transactions/ultragraphdb_transactions_wal/...`: five targets, since 1.14 `unit`, `property`, `bdd`, `wal_model` and `wal_alloc`; `bazel build //...`), with no Cargo-only variable in the crate: `CARGO_BIN_NAME` replaced by each program's `PROGRAM`, the drawing test and `model/log.txt` removed (a snapshot of the declaration, checking no behaviour), the coverage run reading the counters in memory and writing nothing
 - [x] 1.9 No `[patch]` table: the longshore crates pinned by `rev` at carverauto/longshore `dab7974f` (its `main`, holding `longshore_explore`) and `ultrastate_graph` at `285bc921`, in the root and fuzz workspaces, as compio is; `MODULE.bazel.lock` refreshed
 
 - [x] 1.10 The incoming tests audited for checks that check nothing, and each finding closed (`tests/README.md`, section 7,
@@ -23,9 +23,14 @@
   as the crate, with its measurements and `bench/spikes/batch.sh`
 - [x] 1.13 Seeds for `wal_blocks` (`testdata/fuzz_seeds/wal_blocks/`), written with the crate's own writers by the fuzz
   package's example `wal_blocks_seeds`
-- [ ] 1.14 The crate's layout conformed to `AGENTS.md`: errors, types and traits one a module, `WalError` and
+- [x] 1.14 The crate's layout conformed to `AGENTS.md`: errors, types and traits one a module, `WalError` and
   `ConfigError` as `FooError(pub FooErrorEnum)`, tests mirroring `src/`, property tests as the target `property`, the
-  contract's scenarios as BDD features, tests returning `TestResult`
+  contract's scenarios as BDD features, tests returning `TestResult`. Also `RefusedError` and `CheckError` in the same
+  shape; `raw`, `check` and `machine` private, their items exported from the root (`check_all`, `LIFE_GRAPH`,
+  `LIFE_COVER`); the self-check returning `CheckError` in place of panicking, its backend's maker fallible; the rig the
+  test targets share as `TestRig` behind the feature `test-utils`. The change's two process scenarios replaced by three
+  of behaviour on the simulator (`features/pooled-log.feature`), the process claims kept by `make test` and
+  `make explore`. The model's checks still panic, as its explorer catches a panic as a finding
 
 ## 2. The VSR plan
 

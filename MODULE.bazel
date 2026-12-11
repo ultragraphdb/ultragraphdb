@@ -85,6 +85,7 @@ RUST_PLATFORMS = [
 ]
 
 crate = use_extension("@rules_rs//rs:extensions.bzl", "crate")
+
 # compio comes from GitHub at a pinned commit: rules_rs fetches the commit's archive from codeload.github.com and pins its
 # SHA-256 in MODULE.bazel.lock. With `allow_git_cli` off, a failed or changed download fails the fetch instead of falling
 # back to the host's `git`.

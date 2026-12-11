@@ -114,7 +114,7 @@ pub fn unconfirmed(sure: u8, tail: u8) -> TestResult<(TestRig, Log)> {
 /// The `sum` of op `op` of `log`, read from the pool.
 pub fn sum_of(rig: &mut TestRig, log: Log, op: u64) -> TestResult<u128> {
     let Some(extent) = rig.x_mut().take() else {
-        return Err(TestError::new(format!("no extent left to read into")));
+        return Err(TestError::new("no extent left to read into"));
     };
     let into = (extent, 0, 2 * BLOCK);
     must(
@@ -275,7 +275,7 @@ pub fn place_of(rig: &TestRig, part: Part) -> TestResult<u64> {
 /// its sector stays bad until it is written.
 pub fn unreadable(rig: &mut TestRig, log: Log, op: u64) -> TestResult {
     let Some(extent) = rig.x_mut().take() else {
-        return Err(TestError::new(format!("no extent left to read into")));
+        return Err(TestError::new("no extent left to read into"));
     };
     let always = DiskFaults::NONE.with_read_error(1_000_000);
     rig.io_mut().inner_mut().set_disk_faults(always);

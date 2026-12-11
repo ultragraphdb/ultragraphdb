@@ -89,7 +89,7 @@ impl Format for Wide {
 /// filled with `fill`; unsealed.
 pub fn wide_entry(rig: &mut TestRig<Wide>, size: u32, fill: u8) -> TestResult<(Extent, u32)> {
     let Some(extent) = rig.x_mut().take() else {
-        return Err(TestError::new(format!("no extent left for an entry")));
+        return Err(TestError::new("no extent left for an entry"));
     };
     let len = size.div_ceil(BLOCK) * BLOCK;
     let bytes = &mut rig.io_mut().buf(extent.buf())[..len as usize];

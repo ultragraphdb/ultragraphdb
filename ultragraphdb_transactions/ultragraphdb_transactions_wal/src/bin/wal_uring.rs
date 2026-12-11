@@ -82,18 +82,10 @@ fn main() {
     let (dir, posix) = parse_args();
     let base = dir.unwrap_or_else(|| std::env::current_dir().or_die("cwd"));
     let ring = WorkDir::create(&base, "ring");
-    check_all(
-        &mut |l| UringIo::new(l).or_die("UringIo::new"),
-        &ring.root(),
-    )
-    .or_die("the contract on io_uring");
+    check_all(&mut UringIo::new, &ring.root()).or_die("the contract on io_uring");
     if posix {
         let portable = WorkDir::create(&base, "posix");
-        check_all(
-            &mut |l| PosixIo::new(l).or_die("PosixIo::new"),
-            &portable.root(),
-        )
-        .or_die("the contract on epoll");
+        check_all(&mut PosixIo::new, &portable.root()).or_die("the contract on epoll");
     }
     let on = if posix {
         "io_uring and epoll"

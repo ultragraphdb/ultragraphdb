@@ -199,7 +199,7 @@ fn walks_first_write() -> TestResult<u64> {
     assert_eq!(events.last(), Some(&Event::Ready), "{events:?}");
     let first = rewritten(&twin, n);
     if first.is_empty() {
-        return Err(TestError::new(format!("the opening wrote no entry again")));
+        return Err(TestError::new("the opening wrote no entry again"));
     }
     let at = twin.io().since(n).position(|s| {
         let (kind, _, off) = s.describe();
@@ -272,7 +272,7 @@ fn repairs_walk_write() -> TestResult<u64> {
     });
     Ok(match first {
         Some(k) => k as u64 + 1,
-        None => return Err(TestError::new(format!("the walk wrote nothing again"))),
+        None => return Err(TestError::new("the walk wrote nothing again")),
     })
 }
 

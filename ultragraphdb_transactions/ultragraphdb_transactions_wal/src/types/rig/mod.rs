@@ -19,6 +19,7 @@ use crate::utils::check::BLOCK;
 use crate::utils::check::limits;
 use crate::utils::check::sizes;
 use crate::utils::check::{failed, must, some};
+use core::fmt;
 use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::{Completions, Io, Limits};
 use longshore_file::Span;
@@ -36,7 +37,10 @@ pub struct Rig<IO: Io> {
 
 impl<IO: Io> Rig<IO> {
     /// `sets` sets (one or two) on a backend `make` builds for their plan.
-    pub fn new(make: &mut impl FnMut(Limits) -> IO, sets: u32) -> Result<Rig<IO>, CheckError> {
+    pub fn new<E: fmt::Debug>(
+        make: &mut impl FnMut(Limits) -> Result<IO, E>,
+        sets: u32,
+    ) -> Result<Rig<IO>, CheckError> {
         let mut limits = limits();
         let mut configs = Vec::new();
         let mut base = 0;
@@ -47,7 +51,7 @@ impl<IO: Io> Rig<IO> {
             limits = next;
             configs.push(config);
         }
-        let io = Spy::new(make(limits), 4096);
+        let io = Spy::new(must(make(limits), "the backend")?, 4096);
         let mut x = Extents::new(limits.aligned(0), limits.aligned_buffers());
         let built = configs
             .into_iter()

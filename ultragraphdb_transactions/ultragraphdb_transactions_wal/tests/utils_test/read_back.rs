@@ -17,7 +17,7 @@ const BLOCK: u32 = TestRig::BLOCK;
 pub fn read(rig: &mut TestRig, log: Log, op: u64) -> TestResult<(Result<u32, WalError>, Vec<u8>)> {
     let extent = match Extents::take(rig.x_mut()) {
         Some(e) => e,
-        None => return Err(TestError::new(format!("no extent left to read into"))),
+        None => return Err(TestError::new("no extent left to read into")),
     };
     let into = (extent, 0, 2 * BLOCK);
     must(

@@ -44,7 +44,7 @@ pub fn settle_keeping(
             }
         }
     }
-    Err(TestError::new(format!("the set did not settle")))
+    Err(TestError::new("the set did not settle"))
 }
 
 /// Tell the set of the completions kept back, poll it once, and give

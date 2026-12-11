@@ -281,8 +281,12 @@ fn two_sets_share_a_backend<IO: Io>(rig: &mut Rig<IO>, root: &str) -> Result<(),
 ///
 /// # Errors
 ///
-/// The first check the backend fails, naming what it expected and the check's line.
-pub fn run_all<IO: Io>(make: &mut impl FnMut(Limits) -> IO, root: &str) -> Result<(), CheckError> {
+/// A backend `make` could not build, or the first check the backend fails, naming what it expected and the check's
+/// line.
+pub fn run_all<IO: Io, E: fmt::Debug>(
+    make: &mut impl FnMut(Limits) -> Result<IO, E>,
+    root: &str,
+) -> Result<(), CheckError> {
     a_log_keeps_what_it_is_given(&mut Rig::new(make, 1)?, root)?;
     refusals(&mut Rig::new(make, 1)?, root)?;
     two_sets_share_a_backend(&mut Rig::new(make, 2)?, root)

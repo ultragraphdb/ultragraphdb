@@ -15,7 +15,7 @@ use ultragraphdb_protocol_transport::{
     AuthenticationStep, ClientAuthentication, Login, ReceivedFrame, TransportError,
 };
 use ultragraphdb_protocol_wire::{
-    AuthenticateView, BeginView, BodyView, Command, CommitView, Credit, Describe, DescribeFrames,
+    AuthenticateView, BeginView, BodyView, Command, CommitView, Credit, Describe,
     DropCommandView, ErrorCode, ErrorReplyView, FrameView, PrepareView, RefusedRequest,
     RegisterView, Welcome,
 };

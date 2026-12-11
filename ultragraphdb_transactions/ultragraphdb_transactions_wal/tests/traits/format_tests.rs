@@ -23,7 +23,7 @@ const BLOCK: u32 = TestRig::BLOCK;
 /// Read op `op` of `log`: the bytes of the entry.
 fn wide_read(rig: &mut TestRig<Wide>, log: Log, op: u64, size: u32) -> TestResult<Vec<u8>> {
     let Some(extent) = rig.x_mut().take() else {
-        return Err(TestError::new(format!("no extent left to read into")));
+        return Err(TestError::new("no extent left to read into"));
     };
     let into = (extent, 0, 2 * BLOCK);
     must(

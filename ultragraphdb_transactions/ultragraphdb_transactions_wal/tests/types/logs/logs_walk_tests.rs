@@ -52,7 +52,7 @@ fn settle_without(rig: &mut TestRig, token: Token) -> TestResult<(Vec<Event>, Op
             return Ok((events, kept));
         }
     }
-    Err(TestError::new(format!("the set did not settle")))
+    Err(TestError::new("the set did not settle"))
 }
 
 /// A close asked while another log's entry write is in flight, as a
@@ -129,7 +129,7 @@ fn settle_checking_syncs(rig: &mut TestRig) -> TestResult<(Vec<Event>, usize)> {
             return Ok((rig.drain(), syncs));
         }
     }
-    Err(TestError::new(format!("the set did not settle")))
+    Err(TestError::new("the set did not settle"))
 }
 
 /// An opening writes again what it read and syncs only once every walk

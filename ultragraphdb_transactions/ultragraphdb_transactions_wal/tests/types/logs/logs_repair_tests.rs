@@ -170,7 +170,7 @@ fn the_last_repair_of_a_log_held_for_its_table_block_too_leaves_it_held() -> Tes
 fn sum_of(rig: &mut TestRig, log: Log, op: u64) -> TestResult<u128> {
     let extent = match rig.x_mut().take() {
         Some(e) => e,
-        None => return Err(TestError::new(format!("no extent left to read into"))),
+        None => return Err(TestError::new("no extent left to read into")),
     };
     must(
         rig.call(|logs, io, x| logs.read(io, x, log, op, (extent, 0, BLOCK))),
@@ -315,7 +315,7 @@ fn a_corrupt_entry_of_an_open_log_is_repaired_in_place() -> TestResult {
     )?;
     let extent = match rig.x_mut().take() {
         Some(e) => e,
-        None => return Err(TestError::new(format!("no extent"))),
+        None => return Err(TestError::new("no extent")),
     };
     must(
         rig.call(|logs, io, x| logs.read(io, x, log, 2, (extent, 0, BLOCK))),
