@@ -1,0 +1,47 @@
+ultragraphdb_transport/ultragraphdb_transport_tls/src/lib.rs
+  s_1dc7ef6a432d89::t_32e627fefc443d 6-7
+ultragraphdb_transport/ultragraphdb_transport_tls/tests/types/tls_acceptor/tls_acceptor_tests.rs
+  s_1dc7ef6a432d89::t_4e6e9a58474307 9,164-166
+  s_1dc7ef6a432d89::t_e2d3a0e1226bc5 167
+AGENTS.md
+  s_1dc7ef6a432d89::t_e46d6bda2a28eb 232,314-315
+ultragraphdb_transport/ultragraphdb_transport_tls/src/types/tls_connector/mod.rs
+  s_1dc7ef6a432d89::t_32e627fefc443d 17,35,38-44
+  s_1dc7ef6a432d89::t_15cf6c1ebaafec 18-19
+ultragraphdb_transport/ultragraphdb_transport_tls/tests/types/tls_connector/tls_connector_tests.rs
+  s_1dc7ef6a432d89::t_4e6e9a58474307 37-42,62-65
+  s_1dc7ef6a432d89::t_01407947ea667c 10
+  s_1dc7ef6a432d89::t_be923df4b7a8a8 66
+Cargo.toml
+  s_1dc7ef6a432d89::t_d9cb2697ed6646 153,156
+ultragraphdb_transport/ultragraphdb_transport_tls/src/utils_test/test_pki.rs
+  s_1dc7ef6a432d89::t_32e627fefc443d 147-153,193,199-206
+ultragraphdb_transport/ultragraphdb_transport_tls/src/types/tls_session/mod.rs
+  s_1dc7ef6a432d89::t_4e6e9a58474307 8,170-174
+  s_1dc7ef6a432d89::t_c80f2fa33a0253 175-176
+ultragraphdb_transport/ultragraphdb_transport_tls/src/types/tls_acceptor/mod.rs
+  s_1dc7ef6a432d89::t_15cf6c1ebaafec 21-22
+  s_1dc7ef6a432d89::t_32e627fefc443d 20,80-96
+MODULE.bazel.lock
+  s_1dc7ef6a432d89::t_56662d74e7642c 1024-1025,1075,1116,1142,1258,1339,1527
+Cargo.lock
+  s_1dc7ef6a432d89::t_284239a6c0dcb1 173-196,315-316,433-441,930-935,1022-1027,1589-1598,2137-2142,2352,2428,2485,2508,2511,4498-4503,4894
+ultragraphdb_client/ultragraphdb_client_core/src/types/client_core/client_core_receive.rs
+  s_1dc7ef6a432d89::t_22e1cc9ecb413e 18-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9617e84a74efc97194fd47624b614797a404c8c3",
+  "prompts": {},
+  "sessions": {
+    "s_1dc7ef6a432d89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2b8544b-bd0a-46b4-ba12-80dec5106405",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
