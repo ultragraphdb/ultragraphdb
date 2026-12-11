@@ -163,20 +163,20 @@ fn books_recover(w: &mut Steps) -> TestResult {
         let (storage, clock) = stage.stop().await?;
         storage.power_loss();
         let restarted = recovered(&storage, &start, &clock).await?;
-        let stage = Stage::serve(storage, clock, restarted).await?;
+        let restarted_stage = Stage::serve(storage, clock, restarted).await?;
         let after = (
-            heard(stage.handle.catalog(0, 0).await)?,
-            stage.principal("ann").await?,
-            heard(stage.handle.placement(0).await)?,
+            heard(restarted_stage.handle.catalog(0, 0).await)?,
+            restarted_stage.principal("ann").await?,
+            heard(restarted_stage.handle.placement(0).await)?,
         );
         assert_eq!(after, before, "read at the same log position");
-        assert_eq!(heard(stage.handle.latest_close().await)?, 12);
-        let third = heard(stage.handle.lease(1, 1, 16).await)?;
+        assert_eq!(heard(restarted_stage.handle.latest_close().await)?, 12);
+        let third = heard(restarted_stage.handle.lease(1, 1, 16).await)?;
         assert!(
             second >= first + 16 && third >= second + 16,
             "{first} {second} {third}"
         );
-        let _ended = stage.stop().await?;
+        let _ended = restarted_stage.stop().await?;
         Ok(())
     })
 }
@@ -767,19 +767,19 @@ fn restarted_quiet(w: &mut Steps) -> TestResult {
         heard(stage.handle.session(2, alice).await)?;
         let (storage, clock) = stage.stop().await?;
         let restarted = recovered(&storage, &start, &clock).await?;
-        let stage = Stage::serve(storage, clock, restarted).await?;
-        let connection = connected(&stage).await?;
+        let restarted_stage = Stage::serve(storage, clock, restarted).await?;
+        let connection = connected(&restarted_stage).await?;
         assert_eq!(
-            outcomes(&stage, connection, &[(1, alice, ASKS)]).await?,
+            outcomes(&restarted_stage, connection, &[(1, alice, ASKS)]).await?,
             [14]
         );
         assert_eq!(
-            outcomes(&stage, connection, &[(2, alice, MARKS)]).await?,
+            outcomes(&restarted_stage, connection, &[(2, alice, MARKS)]).await?,
             [1]
         );
-        let busy = refused(stage.handle.session(3, alice).await)?;
+        let busy = refused(restarted_stage.handle.session(3, alice).await)?;
         assert_eq!(busy.code(), ErrorCode::SessionBusy);
-        let _ended = stage.stop().await?;
+        let _ended = restarted_stage.stop().await?;
         Ok(())
     })
 }

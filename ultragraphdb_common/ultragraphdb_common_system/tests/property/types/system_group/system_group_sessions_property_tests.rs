@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use compio::runtime::{JoinHandle, Runtime, spawn};
 use hegel::TestCase;
 use hegel::generators as gs;
+use hegel::stateful::{Invariant, Rule, StateMachine};
 use ultragraphdb_common_system::{SystemHandle, system_run};
 use ultragraphdb_error_role::RoleError;
 use ultragraphdb_protocol_wire::{CheckKind, ErrorCode, SessionCheck};
@@ -225,10 +226,9 @@ impl Registry {
     }
 }
 
-#[hegel::state_machine]
 impl Registry {
-    #[rule]
-    fn session(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn session(&mut self, tc: &TestCase) {
         let session = tc.draw(gs::sampled_from(SESSIONS.to_vec()));
         let mut principals = self.principals.clone();
         principals.push(UNKNOWN);
@@ -248,8 +248,8 @@ impl Registry {
         assert_eq!(got, Some(said), "Session {session} of {principal}");
     }
 
-    #[rule]
-    fn check(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn check(&mut self, tc: &TestCase) {
         tc.assume(!self.open.is_empty());
         let connection = tc.draw(gs::sampled_from(self.open.clone()));
         let count = tc.draw(gs::integers::<usize>().min_value(1).max_value(4));
@@ -290,8 +290,8 @@ impl Registry {
             .runtime
             .block_on(async { handle.check(connection, sent.clone()).await });
         let got: Vec<u8> = answered
-            .map(|checks| {
-                checks
+            .map(|outcomes| {
+                outcomes
                     .iter()
                     .map(|check| check.outcome().number())
                     .collect()
@@ -300,8 +300,8 @@ impl Registry {
         assert_eq!(got, said, "checks {checks:?} on {connection}");
     }
 
-    #[rule]
-    fn ended(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn ended(&mut self, tc: &TestCase) {
         tc.assume(!self.open.is_empty());
         let connection = tc.draw(gs::sampled_from(self.open.clone()));
         let mut sessions: Vec<u128> = (0..tc
@@ -318,16 +318,15 @@ impl Registry {
         }
     }
 
-    #[rule]
-    fn open(&mut self, _tc: TestCase) {
+    fn open(&mut self) {
         let Some(handle) = self.handle() else { return };
         if let Some(connection) = self.runtime.block_on(async { handle.connect().await }) {
             self.open.push(connection);
         }
     }
 
-    #[rule]
-    fn close(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn close(&mut self, tc: &TestCase) {
         tc.assume(!self.open.is_empty());
         let at = tc.draw(
             gs::integers::<usize>()
@@ -348,8 +347,8 @@ impl Registry {
         }
     }
 
-    #[rule]
-    fn pass(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn pass(&mut self, tc: &TestCase) {
         let span = tc.draw(gs::sampled_from(vec![
             1,
             T_MS * 1_000 - 1,
@@ -362,8 +361,7 @@ impl Registry {
         self.model.now_us = self.clock.now_us();
     }
 
-    #[rule]
-    fn restart(&mut self, _tc: TestCase) {
+    fn restart(&mut self) {
         drop(self.handle.take());
         if let Some(run) = self.run.take() {
             let ended = self.runtime.block_on(run);
@@ -375,8 +373,7 @@ impl Registry {
         assert!(self.start().is_some(), "the group recovered");
     }
 
-    #[invariant]
-    fn agrees(&mut self, _tc: TestCase) {
+    fn agrees(&mut self) {
         self.model.expire();
         // L3.1: never more than `sessions_max`.
         assert!(self.model.sessions.len() <= self.model.sessions_max);
@@ -385,6 +382,44 @@ impl Registry {
             .map(|session| self.model.holds(*session).is_some())
             .collect();
         assert_eq!(self.held_by_group(), Some(held_by_model), "the registry");
+    }
+}
+
+/// The machine's rules in the order written above, each handed its step's test case by reference.
+impl StateMachine for Registry {
+    fn rules(&self) -> Vec<Rule<Self>> {
+        vec![
+            Rule::new("session", 1.0, |registry: &mut Self, tc: TestCase| {
+                registry.session(&tc);
+            }),
+            Rule::new("check", 1.0, |registry: &mut Self, tc: TestCase| {
+                registry.check(&tc);
+            }),
+            Rule::new("ended", 1.0, |registry: &mut Self, tc: TestCase| {
+                registry.ended(&tc);
+            }),
+            Rule::new("open", 1.0, |registry: &mut Self, _: TestCase| {
+                registry.open()
+            }),
+            Rule::new("close", 1.0, |registry: &mut Self, tc: TestCase| {
+                registry.close(&tc);
+            }),
+            Rule::new("pass", 1.0, |registry: &mut Self, tc: TestCase| {
+                registry.pass(&tc);
+            }),
+            Rule::new("restart", 1.0, |registry: &mut Self, _: TestCase| {
+                registry.restart()
+            }),
+        ]
+    }
+
+    fn invariants(&self) -> Vec<Invariant<Self>> {
+        vec![Invariant::new(
+            "agrees",
+            |registry: &mut Self, _: TestCase| {
+                registry.agrees();
+            },
+        )]
     }
 }
 

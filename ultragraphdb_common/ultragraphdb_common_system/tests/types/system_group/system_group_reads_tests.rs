@@ -246,14 +246,14 @@ fn test_a_challenge_answers_a_held_name_and_an_unknown_one_alike() -> TestResult
         drop(handle);
         ended(run).await??;
         let restarted = recovered(&storage, &starting(MetadataConfig::new())?, &clock).await?;
-        let (handle, run) = running(restarted, &clock);
+        let (restarted_handle, restarted_run) = running(restarted, &clock);
         assert_eq!(
-            heard(handle.challenge("nobody".to_string()).await)?,
+            heard(restarted_handle.challenge("nobody".to_string()).await)?,
             nobody,
             "the same after a restart"
         );
-        drop(handle);
-        ended(run).await??;
+        drop(restarted_handle);
+        ended(restarted_run).await??;
         Ok(())
     })
 }

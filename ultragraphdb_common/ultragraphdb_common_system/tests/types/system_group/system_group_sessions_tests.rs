@@ -694,23 +694,31 @@ fn test_a_restart_keeps_the_sessions_and_loses_the_marks() -> TestResult {
             &clock,
         )
         .await?;
-        let (handle, run) = running(restarted, &clock);
-        let connection = connected(&handle).await?;
-        let quiet = outcomes(&handle, connection, &[(1, alice, ASKS), (2, alice, ASKS)]).await?;
+        let (restarted_handle, restarted_run) = running(restarted, &clock);
+        let restarted_connection = connected(&restarted_handle).await?;
+        let quiet = outcomes(
+            &restarted_handle,
+            restarted_connection,
+            &[(1, alice, ASKS), (2, alice, ASKS)],
+        )
+        .await?;
         assert_eq!(quiet, [IN_FLIGHT, IN_FLIGHT], "held, and quiet");
         assert_eq!(
-            outcome(&handle, connection, 1, alice, MARKS).await?,
+            outcome(&restarted_handle, restarted_connection, 1, alice, MARKS).await?,
             PASSED,
             "the mark is gone"
         );
         assert_eq!(
-            refused(handle.session(3, alice).await)?.code(),
+            refused(restarted_handle.session(3, alice).await)?.code(),
             ErrorCode::SessionBusy
         );
         after_quiet(&clock);
-        assert_eq!(outcome(&handle, connection, 2, alice, ASKS).await?, PASSED);
-        drop(handle);
-        ended(run).await??;
+        assert_eq!(
+            outcome(&restarted_handle, restarted_connection, 2, alice, ASKS).await?,
+            PASSED
+        );
+        drop(restarted_handle);
+        ended(restarted_run).await??;
         Ok(())
     })
 }
@@ -736,24 +744,29 @@ fn test_session_2_after_a_restart_is_quiet_from_the_runs_first_turn() -> TestRes
             &clock,
         )
         .await?;
-        let (handle, run) = running(restarted, &clock);
+        let (restarted_handle, restarted_run) = running(restarted, &clock);
         clock.advance(HOLD_US);
         assert_eq!(
-            refused(handle.session(2, alice).await)?.code(),
+            refused(restarted_handle.session(2, alice).await)?.code(),
             ErrorCode::SessionBusy
         );
         clock.advance(HOLD_US - 1);
         assert_eq!(
-            refused(handle.session(2, alice).await)?.code(),
+            refused(restarted_handle.session(2, alice).await)?.code(),
             ErrorCode::SessionBusy
         );
         clock.advance(1);
-        heard(handle.session(2, alice).await)?;
-        let connection = connected(&handle).await?;
-        let after = outcomes(&handle, connection, &[(1, alice, ASKS), (2, alice, ASKS)]).await?;
+        heard(restarted_handle.session(2, alice).await)?;
+        let connection = connected(&restarted_handle).await?;
+        let after = outcomes(
+            &restarted_handle,
+            connection,
+            &[(1, alice, ASKS), (2, alice, ASKS)],
+        )
+        .await?;
         assert_eq!(after, [NOT_HELD, PASSED]);
-        drop(handle);
-        ended(run).await??;
+        drop(restarted_handle);
+        ended(restarted_run).await??;
         Ok(())
     })
 }
