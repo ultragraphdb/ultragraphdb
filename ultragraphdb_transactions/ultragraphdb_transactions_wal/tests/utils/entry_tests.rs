@@ -5,17 +5,16 @@
 
 //! The tests of a log's entry in the table as bytes (`src/utils/entry.rs`, contract C8).
 
-use crate::utils_test::held::held_at_two;
 use crate::utils_test::must::must;
-use crate::utils_test::plan::{class, sizes};
-use crate::utils_test::probe::{CHUNKS, ENTRY_AT, block_of, chunk_reads, close, closed, fill, flip, forge, newest_table, place_of, written};
-use longshore_common::io::Io;
-use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Event, Format, LogClass, Part, Plain, PlainBody, Policy, TestRig, WalSizes};
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{Event, LogClass, Policy, TestRig, WalSizes};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/mutants/opening.rs`:
 // What an opening reads, writes and syncs, and in which order.
+
 /// A log whose entries the class bounds at eight, trimmed as it goes so
 /// that it holds fewer: its entry in the table is taken by the span from
 /// its beginning to its target, not by how high its ops have climbed
@@ -23,19 +22,25 @@ use ultragraphdb_transactions_wal::{Event, Format, LogClass, Part, Plain, PlainB
 /// opened, it is whole.
 #[test]
 fn a_trimmed_log_whose_ops_passed_its_bound_opens_whole() -> TestResult {
-    let class = LogClass::new(2, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK))
+    let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK))
         .with_chunks(4)
         .with_entries(8);
-    let sizes = WalSizes::new(8 * u64::from(TestRig::BLOCK), 8).with_class(class);
+    let sizes = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class);
     let mut rig = TestRig::new(sizes)?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let log = rig.add(7)?;
     for op in 1..=12u64 {
         assert_eq!(rig.append(log, 100, 1)?, op);
         let _: Vec<Event> = rig.settle()?;
         if op >= 3 {
-            must(rig.call(|logs, io, x| logs.trim(io, x, log, op - 2)), "trim")?;
+            must(
+                rig.call(|logs, io, x| logs.trim(io, x, log, op - 2)),
+                "trim",
+            )?;
             let _: Vec<Event> = rig.settle()?;
         }
     }

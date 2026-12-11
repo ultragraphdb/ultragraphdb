@@ -3,12 +3,12 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! Cases written for mutants of cargo-mutants that every other test let
-//! live (`scripts/mutants.sh ultragraphdb_transactions_wal --diff <base>`): each names the
-//! code it holds, and what a change to it would have let through.
+//! What the cases written for mutants of cargo-mutants that every other
+//! test let live start from: a log held at prefix 2
+//! (`scripts/mutants.sh ultragraphdb_transactions_wal --diff <base>`).
 
 use crate::utils_test::probe::{closed, flip, place_of};
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
+use ultragraphdb_tool_bdd::TestResult;
 use ultragraphdb_transactions_wal::{Log, Part, Policy, TestRig};
 
 /// A pool whose log holds ops 1 to 5, each a block, with op 3 damaged on

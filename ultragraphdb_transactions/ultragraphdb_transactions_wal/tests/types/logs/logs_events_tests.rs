@@ -6,21 +6,19 @@
 //! The tests of what the set reports (`src/types/logs/logs_events.rs`, contract C12).
 
 use crate::utils_test::must::must;
-use crate::utils_test::probe::{CHUNKS, fill, written};
-use crate::utils_test::read_back::read;
-use crate::utils_test::review::{close, unconfirmed, unconfirmed_of};
-use longshore_common::io::{Completion, Io, Token};
-use longshore_common::io::extents::Extent;
-use longshore_common::sim::{DiskFaults, PlacedFault};
-use longshore_file::{FileError, Span};
-use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Format, Log, LogClass, Plain, Policy, RefusedError, TestRig, WalError, WalErrorEnum, WalSizes};
+use longshore_common::sim::DiskFaults;
+use longshore_file::FileError;
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{Event, Policy, RefusedError, TestRig, WalError, WalErrorEnum};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/events.rs`:
 // Events (contract C12): every accepted operation reported exactly once
 // and as its own, none lost by not being pulled, none of an op its log
 // no longer holds; and the edges the first review of this code found.
+
 #[test]
 fn nothing_is_reported_of_an_op_a_truncation_took_away() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
@@ -73,7 +71,10 @@ fn a_removed_logs_events_are_its_own() -> TestResult {
     let other = rig.add(8)?;
     assert_eq!(rig.call(|logs, io, x| logs.remove(io, x, other)), Ok(()));
     rig.drive()?;
-    assert_eq!(rig.logs_mut().next_event(), Some(Event::Removed { log: other }));
+    assert_eq!(
+        rig.logs_mut().next_event(),
+        Some(Event::Removed { log: other })
+    );
     // Both slots of the class are free, and the two logs take them; a
     // third finds none.
     let nine = must(rig.call(|logs, io, x| logs.add(io, x, 0, 9)), "add")?;
@@ -108,6 +109,7 @@ fn events_not_pulled_are_kept_across_a_close() -> TestResult {
 // whole list and nothing else: the set's own, then the reads', then
 // each log's, a `Landed` before its `Flushed`; and `Poisoned` after what
 // the logs had to report, before what was dropped.
+
 #[test]
 fn reads_come_before_the_logs_and_landed_before_flushed() -> TestResult {
     let (mut rig, a) = TestRig::with_log()?;
@@ -122,7 +124,7 @@ fn reads_come_before_the_logs_and_landed_before_flushed() -> TestResult {
     // away while the read is in flight, and a record.
     let _: u64 = rig.append(a, 100, 3)?;
     let (extent, _) = rig.entry(100, 0)?;
-    let into = (extent, 0, TestRig::BLOCK);
+    let into = (extent, 0, BLOCK);
     must(rig.call(|logs, io, x| logs.read(io, x, a, 1, into)), "read")?;
     must(rig.call(|logs, io, x| logs.trim(io, x, a, 1)), "trim")?;
     must(
@@ -169,8 +171,11 @@ fn poisoned_comes_after_what_the_logs_had_to_report_and_before_dropped() -> Test
     failing_syncs(&mut rig);
     let _: u64 = rig.append(log, 100, 2)?;
     let (extent, _) = rig.entry(100, 0)?;
-    let into = (extent, 0, TestRig::BLOCK);
-    must(rig.call(|logs, io, x| logs.read(io, x, log, 1, into)), "read")?;
+    let into = (extent, 0, BLOCK);
+    must(
+        rig.call(|logs, io, x| logs.read(io, x, log, 1, into)),
+        "read",
+    )?;
     rig.drive()?;
     let events = rig.drain();
     let read = Event::Read {
@@ -202,7 +207,10 @@ fn poisoned_comes_after_what_the_logs_had_to_report_and_before_dropped() -> Test
 #[test]
 fn a_ready_not_taken_and_a_poisoning_are_both_reported() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     rig.drive()?;
     let log = must(rig.call(|logs, io, x| logs.add(io, x, 0, 7)), "add")?;
     rig.drive()?;
@@ -267,6 +275,7 @@ fn an_opening_reports_each_log_and_then_ready() -> TestResult {
 // writes again what it read, syncs that fail, an unreadable block next
 // to an intact entry, nothing read beyond the target, and the set's own
 // events not taken.
+
 /// R13: set events beyond the queue.
 #[test]
 fn r13_failed_opens_not_pulled() -> TestResult {
@@ -296,12 +305,16 @@ fn r13_failed_opens_not_pulled() -> TestResult {
 // What the set's calls refuse at once (contract C12): each refusal
 // typed, with nothing submitted and nothing held, and the call taken
 // once what was wrong is put right.
+
 // W7: every accepted operation reports once. An opening's `Ready` waits
 // until every log was reported; a close accepted meanwhile waits for it.
 #[test]
 fn an_opening_is_reported_though_the_set_is_closed_before_it_was_taken() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     must(rig.call(|logs, io, x| logs.close(io, x)), "close")?;
     assert_eq!(rig.settle()?, vec![Event::Closed]);
@@ -375,7 +388,10 @@ fn create_and_open_are_refused_while_an_event_of_the_set_waits() -> TestResult {
     assert_eq!(opening, busy);
     let failed = Event::Failed(WalError::file(FileError::NotFound));
     assert_eq!(rig.drain(), vec![failed]);
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     // A `Closed` not taken, likewise.
     must(rig.call(|logs, io, x| logs.close(io, x)), "close")?;

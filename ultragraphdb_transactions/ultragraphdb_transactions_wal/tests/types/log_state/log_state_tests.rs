@@ -6,8 +6,7 @@
 //! The tests of a log in memory (`src/types/log_state/mod.rs`): what its entries earned is reported
 //! before the change that empties it (C5, C12, W7).
 
-use crate::utils_test::probe::fill;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
+use ultragraphdb_tool_bdd::TestResult;
 use ultragraphdb_transactions_wal::{Event, Log, TestRig};
 
 // From `units/earned.rs`:
@@ -15,6 +14,7 @@ use ultragraphdb_transactions_wal::{Event, Log, TestRig};
 // trim, a reset or a removal that empties a log reports what its entries
 // earned first, every op exactly once, and nothing of an op the log never
 // held.
+
 /// The ops of every `Landed` and `Flushed` of `log` in `events`, in order.
 fn told(events: &[Event], log: Log) -> (Vec<u64>, Vec<u64>) {
     let (mut landed, mut flushed) = (Vec::new(), Vec::new());

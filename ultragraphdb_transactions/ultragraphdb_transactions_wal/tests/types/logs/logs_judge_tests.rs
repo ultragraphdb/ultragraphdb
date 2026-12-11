@@ -6,18 +6,23 @@
 //! The tests of what an opening concludes (`src/types/logs/logs_judge.rs`, contract C7, C13): a
 //! chunk named twice, the logs held and why.
 
-use crate::utils_test::full_area::full;
 use crate::utils_test::held::held_at_two;
 use crate::utils_test::must::must;
-use crate::utils_test::plan::{class, sizes};
-use crate::utils_test::probe::{CHUNKS, ENTRY_AT, TABLE_AT, block_of, chunk_reads, close, closed, entry_written, flip, forge, mark_written, newest_table, one_unconfirmed, place_of, repair_with, rewritten, sum_of, try_append, unconfirmed, with_wide_log, written};
-use crate::utils_test::review::{close, unconfirmed};
-use longshore_common::io::Io;
+use crate::utils_test::probe::{
+    block_of, close, closed, flip, mark_written, one_unconfirmed, repair_with, rewritten, sum_of,
+    try_append, unconfirmed,
+};
+use crate::utils_test::review::close_settled;
 use longshore_common::sim::PlacedFault;
-use longshore_file::FileError;
 use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Extents, Format, Log, LogClass, Logs, Part, Plain, PlainBody, Policy, RefusedError, TestRig, WalConfig, WalError, WalSizes, part_at};
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{
+    Copies, Event, Extents, Log, LogClass, Logs, Part, Policy, RefusedError, TestRig, WalConfig,
+    WalSizes, part_at,
+};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/chunks.rs`:
 // A chunk that two entries of the table name (contract C7): it is the
@@ -25,13 +30,14 @@ use ultragraphdb_transactions_wal::{Copies, Event, Extents, Format, Log, LogClas
 // it, and the chunks from the cut on that no other log owns are neither
 // that log's nor free while the set is open, since its entry on disk
 // names them still.
+
 /// Three logs of two chunks each in a pool of six, two entries to a
 /// chunk; two of the logs in one block of the table, the third, of
 /// another class, in another.
 fn small() -> WalSizes {
-    let block = u64::from(TestRig::BLOCK);
+    let block = u64::from(BLOCK);
     let class = |logs: u32| {
-        LogClass::new(logs, TestRig::BLOCK, 2 * block)
+        LogClass::new(logs, BLOCK, 2 * block)
             .with_chunks(2)
             .with_entries(8)
     };
@@ -54,7 +60,10 @@ fn fill(rig: &mut TestRig, log: Log, count: u8) -> TestResult {
 /// the first log's block of the table; and the three logs.
 fn retaken(copy: u64) -> TestResult<(TestRig, [Log; 3])> {
     let mut rig = TestRig::new(small())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let a = rig.add(7)?;
     let b = rig.add(8)?;
@@ -77,9 +86,9 @@ fn retaken(copy: u64) -> TestResult<(TestRig, [Log; 3])> {
     let _: Vec<Event> = rig.settle()?;
     // The pool's own blocks lie on either side of its chunks: a header,
     // two blocks of the table and a record a log.
-    let chunks = 6 * 2 * u64::from(TestRig::BLOCK);
+    let chunks = 6 * 2 * u64::from(BLOCK);
     let side = (rig.config().pool_bytes() - chunks) / 2;
-    let at = copy * (side + chunks) + u64::from(TestRig::BLOCK) + 200;
+    let at = copy * (side + chunks) + u64::from(BLOCK) + 200;
     must(
         rig.io_mut().inner_mut().corrupt_medium_bit("/pool", at, 5),
         "a bit",
@@ -122,15 +131,16 @@ fn the_chunks_after_a_held_logs_cut_are_no_logs_and_not_free() -> TestResult {
 // a held log's entry in the table is while it is held and once it is
 // removed, and the table block opening writes over a copy it could not
 // read.
+
 /// The set of `rig` anew, planned with durable writes: for a pool that a
 /// set with group syncs wrote.
 fn with_durable_writes(rig: &mut TestRig) -> TestResult {
     let durable = TestRig::sizes().with_durable_writes(true);
     let (limits, config) = must(WalConfig::plan(TestRig::limits(), durable), "the plan")?;
     let mut x = Extents::new(limits.aligned(0), limits.aligned_buffers());
-    rig.logs = must(Logs::new(config, &limits, &mut x), "the set")?;
-    rig.x = x;
-    rig.config() = config;
+    *rig.logs_mut() = must(Logs::new(config, &limits, &mut x), "the set")?;
+    *rig.x_mut() = x;
+    rig.set_config(config);
     Ok(())
 }
 
@@ -178,7 +188,10 @@ fn a_log_alone_with_ops_missing_stays_held() -> TestResult {
     }
     let events = rig.open(Policy::Alone)?;
     let (held, _) = TestRig::opened(&events, log.slot())?;
-    assert_eq!(rig.call(|logs, io, x| logs.truncate(io, x, held, 2)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.truncate(io, x, held, 2)),
+        Ok(())
+    );
     assert_eq!(rig.settle()?, vec![Event::Truncated { log: held }]);
     assert_eq!(try_append(&mut rig, held, 9)?, Ok(3));
     Ok(())
@@ -188,12 +201,15 @@ fn a_log_alone_with_ops_missing_stays_held() -> TestResult {
 #[test]
 fn two_logs_found_with_one_identity_are_both_held() -> TestResult {
     // A class a table block, a log a class.
-    let class = LogClass::new(1, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK));
-    let two = WalSizes::new(8 * u64::from(TestRig::BLOCK), 4)
+    let class = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK));
+    let two = WalSizes::new(8 * u64::from(BLOCK), 4)
         .with_class(class)
         .with_class(class);
     let mut rig = TestRig::new(two)?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let a = must(rig.call(|logs, io, x| logs.add(io, x, 0, 7)), "add")?;
     assert_eq!(rig.settle()?, vec![Event::Added { log: a }]);
@@ -244,6 +260,7 @@ fn a_log_marked_short_and_found_whole_opens() -> TestResult {
 // written under, the prefix a mark keeps when its log is found held
 // again, the room the table gives a held log's repair, and the hold a
 // last repair does not end.
+
 /// The mark of a log held for ops missing or unjudged.
 const SHORT: u32 = 1;
 
@@ -286,6 +303,7 @@ fn a_log_found_held_again_keeps_the_lower_prefix_of_its_mark() -> TestResult {
 
 // From `units/mutants/opening.rs`:
 // What an opening reads, writes and syncs, and in which order.
+
 /// A held log whose mark is on the disk as its judging finds it again
 /// is not marked again: the opening that finds nothing new writes its
 /// table block in place and syncs once, and runs no barrier
@@ -310,6 +328,7 @@ fn a_held_log_found_as_it_was_marked_is_not_marked_again() -> TestResult {
 // finds everything reported flushed, takes nothing beyond the target or
 // beyond a truncation, and holds a log whose table promises more than
 // the disk gives.
+
 #[test]
 fn a_flushed_entry_the_disk_lost_holds_its_log_across_restarts() -> TestResult {
     let (mut rig, a) = TestRig::with_log()?;
@@ -322,7 +341,7 @@ fn a_flushed_entry_the_disk_lost_holds_its_log_across_restarts() -> TestResult {
     must(rig.call(|logs, io, x| logs.close(io, x)), "close")?;
     let _: Vec<Event> = rig.settle()?;
     // Log a's first chunk is the pool's first: op 3 is its third block.
-    let at = (4 + 2) * u64::from(TestRig::BLOCK) + 80;
+    let at = (4 + 2) * u64::from(BLOCK) + 80;
     must(
         rig.io_mut().inner_mut().corrupt_medium_bit("/pool", at, 1),
         "a bit",
@@ -353,7 +372,10 @@ fn a_flushed_entry_the_disk_lost_holds_its_log_across_restarts() -> TestResult {
         rig.call(|logs, io, x| logs.truncate(io, x, held, 3)),
         Err(RefusedError::range())
     );
-    assert_eq!(rig.call(|logs, io, x| logs.truncate(io, x, held, 2)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.truncate(io, x, held, 2)),
+        Ok(())
+    );
     assert_eq!(rig.settle()?, vec![Event::Truncated { log: held }]);
     assert_eq!(rig.append(held, 100, 5)?, 3);
     let _: Vec<Event> = rig.settle()?;
@@ -366,7 +388,7 @@ fn a_flushed_entry_the_disk_lost_holds_its_log_across_restarts() -> TestResult {
 #[test]
 fn a_damaged_tail_is_unjudged_and_held_for_a_log_with_peers() -> TestResult {
     let (mut rig, log) = one_unconfirmed()?;
-    let at = 4 * u64::from(TestRig::BLOCK) + 70;
+    let at = 4 * u64::from(BLOCK) + 70;
     must(
         rig.io_mut().inner_mut().corrupt_medium_bit("/pool", at, 0),
         "a bit",
@@ -383,7 +405,7 @@ fn a_damaged_tail_is_unjudged_and_held_for_a_log_with_peers() -> TestResult {
 #[test]
 fn a_log_alone_ends_at_its_prefix_before_an_unjudged_tail() -> TestResult {
     let (mut rig, log) = one_unconfirmed()?;
-    let at = 4 * u64::from(TestRig::BLOCK) + 70;
+    let at = 4 * u64::from(BLOCK) + 70;
     must(
         rig.io_mut().inner_mut().corrupt_medium_bit("/pool", at, 0),
         "a bit",
@@ -410,9 +432,10 @@ fn a_log_alone_ends_at_its_prefix_before_an_unjudged_tail() -> TestResult {
 // The review's findings on a chunk named twice (C7): two logs whose
 // table entries name one chunk, neither claim in doubt, because the
 // drive lost a write of a table block in silence.
+
 fn two_classes() -> WalSizes {
-    let class = LogClass::new(1, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK)).with_chunks(2);
-    WalSizes::new(8 * u64::from(TestRig::BLOCK), 4)
+    let class = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(2);
+    WalSizes::new(8 * u64::from(BLOCK), 4)
         .with_class(class)
         .with_class(class)
 }
@@ -423,7 +446,7 @@ fn chunks_written(rig: &TestRig, from: u64) -> Vec<u32> {
     let mut chunks = Vec::new();
     for s in rig.io().since(from) {
         if let (Kind::WriteSpans, _, Some(off)) = s.describe()
-            && let Some(Part::Chunk(chunk)) = part_at(&rig.config(), off / u64::from(TestRig::BLOCK))
+            && let Some(Part::Chunk(chunk)) = part_at(rig.config(), off / u64::from(BLOCK))
         {
             chunks.push(chunk);
         }
@@ -433,9 +456,16 @@ fn chunks_written(rig: &TestRig, from: u64) -> Vec<u32> {
 
 /// R3: a chunk named twice by two logs neither in doubt.
 #[test]
+#[expect(
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r3_a_conflict_found_in_the_first_pass_empties_both_chains() -> TestResult {
     let mut rig = TestRig::new(two_classes())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let a = must(rig.call(|logs, io, x| logs.add(io, x, 0, 7)), "add")?;
     let _ = rig.settle()?;
@@ -443,7 +473,7 @@ fn r3_a_conflict_found_in_the_first_pass_empties_both_chains() -> TestResult {
     let _ = rig.settle()?;
     assert_eq!((a.slot(), b.slot()), (0, 1));
     for fill in 1..=5 {
-        let _ = rig.append(a, 2 * TestRig::BLOCK, fill)?;
+        let _ = rig.append(a, 2 * BLOCK, fill)?;
         let _ = rig.settle()?;
     }
     // A: chunks [0, 1]. Its truncation's table write is lost in silence.
@@ -457,17 +487,17 @@ fn r3_a_conflict_found_in_the_first_pass_empties_both_chains() -> TestResult {
     // B: fills chunk 2, goes on in 3, trims 2 away, fills 3, and takes chunk 1.
     // identity 8 entries: TestRig::entry seals with the log's identity on append.
     for fill in 1..=5 {
-        let _ = rig.append(b, 2 * TestRig::BLOCK, fill)?;
+        let _ = rig.append(b, 2 * BLOCK, fill)?;
         let _ = rig.settle()?;
     }
     assert_eq!(rig.call(|logs, io, x| logs.trim(io, x, b, 4)), Ok(()));
     let _ = rig.settle()?;
     for fill in 6..=9 {
-        let _ = rig.append(b, 2 * TestRig::BLOCK, fill)?;
+        let _ = rig.append(b, 2 * BLOCK, fill)?;
         let _ = rig.settle()?;
     }
     assert_eq!(rig.logs().last(b), Ok(9));
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     let events = rig.open(Policy::Report)?;
     let (a2, ra) = TestRig::opened(&events, 0)?;
     let (b2, rb) = TestRig::opened(&events, 1)?;
@@ -486,7 +516,7 @@ fn r3_a_conflict_found_in_the_first_pass_empties_both_chains() -> TestResult {
     let mut taken = 0;
     let mut refused = None;
     for fill in 1..=9u8 {
-        let (extent, spans) = rig.entry(2 * TestRig::BLOCK, fill)?;
+        let (extent, spans) = rig.entry(2 * BLOCK, fill)?;
         let appended = rig.call(|logs, io, x| logs.append(io, x, a2, &spans));
         let _: bool = must(rig.x_mut().release(extent), "release")?;
         let _ = rig.settle()?;
@@ -505,16 +535,23 @@ fn r3_a_conflict_found_in_the_first_pass_empties_both_chains() -> TestResult {
 /// The pool of R3 with the conflict made and found by one opening, and
 /// closed: log A in slot 0 names chunks 0 and 1 with ops 1 to 5, log B in
 /// slot 1 chunks 3 and 1 with ops 5 to 9.
+#[expect(
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn conflicted() -> TestResult<(TestRig, Log, Log)> {
     let mut rig = TestRig::new(two_classes())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let a = must(rig.call(|logs, io, x| logs.add(io, x, 0, 7)), "add")?;
     let _ = rig.settle()?;
     let b = must(rig.call(|logs, io, x| logs.add(io, x, 1, 7 + 1)), "add")?;
     let _ = rig.settle()?;
     for fill in 1..=5 {
-        let _ = rig.append(a, 2 * TestRig::BLOCK, fill)?;
+        let _ = rig.append(a, 2 * BLOCK, fill)?;
         let _ = rig.settle()?;
     }
     let n = rig.io().submitted();
@@ -524,22 +561,22 @@ fn conflicted() -> TestResult<(TestRig, Log, Log)> {
     assert_eq!(rig.call(|logs, io, x| logs.truncate(io, x, a, 4)), Ok(()));
     assert_eq!(rig.settle()?, vec![Event::Truncated { log: a }]);
     for fill in 1..=5 {
-        let _ = rig.append(b, 2 * TestRig::BLOCK, fill)?;
+        let _ = rig.append(b, 2 * BLOCK, fill)?;
         let _ = rig.settle()?;
     }
     assert_eq!(rig.call(|logs, io, x| logs.trim(io, x, b, 4)), Ok(()));
     let _ = rig.settle()?;
     for fill in 6..=9 {
-        let _ = rig.append(b, 2 * TestRig::BLOCK, fill)?;
+        let _ = rig.append(b, 2 * BLOCK, fill)?;
         let _ = rig.settle()?;
     }
     assert_eq!(rig.logs().last(b), Ok(9));
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     let events = rig.open(Policy::Report)?;
     let (_, ra) = TestRig::opened(&events, 0)?;
     let (_, rb) = TestRig::opened(&events, 1)?;
     assert!(ra.held() && ra.conflict() && rb.held() && rb.conflict());
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     Ok((rig, a, b))
 }
 
@@ -548,6 +585,11 @@ fn conflicted() -> TestResult<(TestRig, Log, Log)> {
 /// open at the opening after, and each appends into a chunk the other
 /// does not own, as the opening after that finds them.
 #[test]
+#[expect(
+    clippy::let_underscore_untyped,
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r3b_the_next_opening_after_a_conflict() -> TestResult {
     let (mut rig, _, _) = conflicted()?;
     let events = rig.open(Policy::Report)?;
@@ -568,10 +610,10 @@ fn r3b_the_next_opening_after_a_conflict() -> TestResult {
     // A's chunk 0 holds its four entries, B's chunk 3 its four: each
     // next entry opens a chunk.
     let n = rig.io().submitted();
-    assert_eq!(rig.append(a3, 2 * TestRig::BLOCK, 9)?, 5);
+    assert_eq!(rig.append(a3, 2 * BLOCK, 9)?, 5);
     let _ = rig.settle()?;
     let m = rig.io().submitted();
-    assert_eq!(rig.append(b3, 2 * TestRig::BLOCK, 9)?, 9);
+    assert_eq!(rig.append(b3, 2 * BLOCK, 9)?, 9);
     let _ = rig.settle()?;
     let mut into_a = chunks_written(&rig, n);
     let into_b = chunks_written(&rig, m);
@@ -593,8 +635,8 @@ fn r3b_the_next_opening_after_a_conflict() -> TestResult {
 }
 
 fn three() -> WalSizes {
-    let class = LogClass::new(1, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK)).with_chunks(3);
-    WalSizes::new(8 * u64::from(TestRig::BLOCK), 6)
+    let class = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(3);
+    WalSizes::new(8 * u64::from(BLOCK), 6)
         .with_class(class)
         .with_class(class)
 }
@@ -603,37 +645,46 @@ fn three() -> WalSizes {
 /// gives up every chunk it owns, and its next append goes into one no
 /// other log's entry names.
 #[test]
+#[expect(
+    clippy::let_underscore_untyped,
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r12_chunks_after_a_claimers_cut_are_free() -> TestResult {
     let mut rig = TestRig::new(three())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let b = must(rig.call(|logs, io, x| logs.add(io, x, 0, 7)), "add")?;
     let _ = rig.settle()?;
     let a = must(rig.call(|logs, io, x| logs.add(io, x, 1, 8)), "add")?;
     let _ = rig.settle()?;
-    let put = |rig: &mut TestRig, log: Log, n: u8| {
+    let put = |rig: &mut TestRig, log: Log, n: u8| -> TestResult {
         for fill in 1..=n {
-            let _ = rig.append(log, 2 * TestRig::BLOCK, fill)?;
+            let _ = rig.append(log, 2 * BLOCK, fill)?;
             let _ = rig.settle()?;
         }
+        Ok(())
     };
-    put(&mut rig, b, 1); // B: chunk 0
-    put(&mut rig, a, 9); // A: chunks 1, 2, 3
+    put(&mut rig, b, 1)?; // B: chunk 0
+    put(&mut rig, a, 9)?; // A: chunks 1, 2, 3
     let n = rig.io().submitted();
     rig.io_mut()
         .inner_mut()
         .place_disk_fault(n + 1, PlacedFault::LostSilent);
     assert_eq!(rig.call(|logs, io, x| logs.truncate(io, x, a, 4)), Ok(()));
     assert_eq!(rig.settle()?, vec![Event::Truncated { log: a }]);
-    put(&mut rig, b, 8); // B: 0 full (4), 4 (4 more), 9th entry in 5
+    put(&mut rig, b, 8)?; // B: 0 full (4), 4 (4 more), 9th entry in 5
     assert_eq!(rig.call(|logs, io, x| logs.trim(io, x, b, 4)), Ok(())); // drops chunk 0
     let _ = rig.settle()?;
-    put(&mut rig, b, 4); // fills 5 (entries 9..12); 13th takes chunk 0
+    put(&mut rig, b, 4)?; // fills 5 (entries 9..12); 13th takes chunk 0
     assert_eq!(rig.call(|logs, io, x| logs.trim(io, x, b, 8)), Ok(())); // drops chunk 4
     let _ = rig.settle()?;
-    put(&mut rig, b, 4); // fills 0 (13..16); 17th takes the next free from cursor 1: chunk 2
+    put(&mut rig, b, 4)?; // fills 0 (13..16); 17th takes the next free from cursor 1: chunk 2
     assert_eq!(rig.logs().last(b), Ok(17));
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     let events = rig.open(Policy::Report)?;
     let (b2, rb) = TestRig::opened(&events, 0)?;
     let (_a2, ra) = TestRig::opened(&events, 1)?;
@@ -651,7 +702,7 @@ fn r12_chunks_after_a_claimers_cut_are_free() -> TestResult {
     // done; 2 and 3 stay kept until the set is opened again.
     assert_eq!(rig.logs().usage().chunks_free(), 3);
     let n = rig.io().submitted();
-    let _ = rig.append(b2, 2 * TestRig::BLOCK, 1)?;
+    let _ = rig.append(b2, 2 * BLOCK, 1)?;
     let _ = rig.settle()?;
     let into = chunks_written(&rig, n);
     assert_eq!(into.len(), 1, "{into:?}");
@@ -667,53 +718,62 @@ fn r12_chunks_after_a_claimers_cut_are_free() -> TestResult {
 /// and C as chunk 0 is by B and A: all three logs are held for a
 /// conflict, whatever the order their slots give.
 #[test]
+#[expect(
+    clippy::let_underscore_untyped,
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn a_chunk_named_twice_after_a_claimers_conflict_holds_its_owner() -> TestResult {
-    let class = LogClass::new(1, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK)).with_chunks(2);
-    let sizes = WalSizes::new(8 * u64::from(TestRig::BLOCK), 6)
+    let class = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(2);
+    let sizes = WalSizes::new(8 * u64::from(BLOCK), 6)
         .with_class(class)
         .with_class(class)
         .with_class(class);
     let mut rig = TestRig::new(sizes)?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
-    let add = |rig: &mut TestRig, class: u32| {
+    let add = |rig: &mut TestRig, class: u32| -> TestResult<Log> {
         let log = must(
             rig.call(|logs, io, x| logs.add(io, x, class, 7 + u64::from(class))),
             "add",
         )?;
         let _ = rig.settle()?;
-        log
+        Ok(log)
     };
-    let (c, a, b) = (add(&mut rig, 0), add(&mut rig, 1), add(&mut rig, 2));
+    let (c, a, b) = (add(&mut rig, 0)?, add(&mut rig, 1)?, add(&mut rig, 2)?);
     assert_eq!((c.slot(), a.slot(), b.slot()), (0, 1, 2));
-    let put = |rig: &mut TestRig, log: Log, fills: core::ops::RangeInclusive<u8>| {
+    let put = |rig: &mut TestRig, log: Log, fills: core::ops::RangeInclusive<u8>| -> TestResult {
         for fill in fills {
-            let _ = rig.append(log, 2 * TestRig::BLOCK, fill)?;
+            let _ = rig.append(log, 2 * BLOCK, fill)?;
             let _ = rig.settle()?;
         }
+        Ok(())
     };
-    put(&mut rig, b, 1..=5); // B: chunks 0 and 1
+    put(&mut rig, b, 1..=5)?; // B: chunks 0 and 1
     let n = rig.io().submitted();
     rig.io_mut()
         .inner_mut()
         .place_disk_fault(n + 1, PlacedFault::LostSilent);
     assert_eq!(rig.call(|logs, io, x| logs.truncate(io, x, b, 0)), Ok(()));
     assert_eq!(rig.settle()?, vec![Event::Truncated { log: b }]);
-    put(&mut rig, a, 1..=5); // A: chunks 2 and 3
-    put(&mut rig, c, 1..=5); // C: chunks 4 and 5
-    put(&mut rig, a, 6..=8); // A fills chunk 3
+    put(&mut rig, a, 1..=5)?; // A: chunks 2 and 3
+    put(&mut rig, c, 1..=5)?; // C: chunks 4 and 5
+    put(&mut rig, a, 6..=8)?; // A fills chunk 3
     assert_eq!(rig.call(|logs, io, x| logs.trim(io, x, a, 4)), Ok(())); // drops chunk 2
     let _ = rig.settle()?;
     let n = rig.io().submitted();
-    put(&mut rig, a, 9..=9); // A takes chunk 0
+    put(&mut rig, a, 9..=9)?; // A takes chunk 0
     assert_eq!(chunks_written(&rig, n), vec![0]);
-    put(&mut rig, c, 6..=8); // C fills chunk 5
+    put(&mut rig, c, 6..=8)?; // C fills chunk 5
     assert_eq!(rig.call(|logs, io, x| logs.trim(io, x, c, 4)), Ok(())); // drops chunk 4
     let _ = rig.settle()?;
     let n = rig.io().submitted();
-    put(&mut rig, c, 9..=9); // C takes chunk 1
+    put(&mut rig, c, 9..=9)?; // C takes chunk 1
     assert_eq!(chunks_written(&rig, n), vec![1]);
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     let events = rig.open(Policy::Report)?;
     let (_, rc) = TestRig::opened(&events, 0)?;
     let (_, ra) = TestRig::opened(&events, 1)?;

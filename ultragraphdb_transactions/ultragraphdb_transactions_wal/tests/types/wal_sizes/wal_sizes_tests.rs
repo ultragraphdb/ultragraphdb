@@ -5,13 +5,13 @@
 
 //! The tests of a set's sizes and its classes of logs (`src/types/wal_sizes/mod.rs`).
 
-use crate::utils_test::must::must;
 use crate::utils_test::plan::{BLOCK, class, sizes};
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{ConfigError, Limits, LogClass, WalConfig, WalSizes};
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{LogClass, WalSizes};
 
 // From `units/plan.rs`:
 // The plan: what it adds and what it refuses (contract C2).
+
 #[test]
 fn a_class_and_the_sizes_give_what_they_were_made_with() -> TestResult {
     let made = LogClass::new(3, 8192, 5 * u64::from(BLOCK));

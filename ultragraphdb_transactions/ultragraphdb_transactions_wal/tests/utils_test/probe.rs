@@ -7,18 +7,20 @@
 //! the set read and wrote, an entry of the table as a barrier wrote it, a
 //! bit flipped in a block, a block made unreadable, and a table block
 //! changed so that it still verifies. The places are those of a pool of
-//! [`super::rig::sizes`], or of any with one table block and two logs.
+//! [`TestRig::sizes`], or of any with one table block and two logs.
 
 use crate::utils_test::must::must;
-use crate::utils_test::plan::class;
-use crate::utils_test::read_back::read;
 use longshore_common::io::{BufId, Io, Op};
 use longshore_common::sim::DiskFaults;
 use longshore_crc::crc64_nvme;
-use longshore_file::FileError;
 use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Format, Log, LogClass, Part, Plain, Policy, RefusedError, TestRig, WalError, WalSizes, part_at};
+use ultragraphdb_tool_bdd::{TestError, TestResult};
+use ultragraphdb_transactions_wal::{
+    Event, Format, Log, LogClass, Part, Plain, RefusedError, TestRig, WalSizes, part_at,
+};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 /// The first block of the chunks, and the block after their last: the
 /// header, the table's one block and two records lie on either side
@@ -74,11 +76,14 @@ pub fn closed(ops: u8) -> TestResult<(TestRig, Log)> {
 /// A pool as [`TestRig::with_log`] makes it, but for its entries, which are of
 /// up to three blocks: an entry of two is not the largest a read looks for.
 pub fn with_wide_log() -> TestResult<(TestRig, Log)> {
-    let window = 6 * u64::from(TestRig::BLOCK);
-    let class = LogClass::new(2, 3 * TestRig::BLOCK, window).with_chunks(4);
-    let chunk = u64::from(TestRig::CHUNK_BLOCKS) * u64::from(TestRig::BLOCK);
+    let window = 6 * u64::from(BLOCK);
+    let class = LogClass::new(2, 3 * BLOCK, window).with_chunks(4);
+    let chunk = u64::from(TestRig::CHUNK_BLOCKS) * u64::from(BLOCK);
     let mut rig = TestRig::new(WalSizes::new(chunk, 8).with_class(class))?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let log = rig.add(7)?;
     Ok((rig, log))
@@ -109,9 +114,9 @@ pub fn unconfirmed(sure: u8, tail: u8) -> TestResult<(TestRig, Log)> {
 /// The `sum` of op `op` of `log`, read from the pool.
 pub fn sum_of(rig: &mut TestRig, log: Log, op: u64) -> TestResult<u128> {
     let Some(extent) = rig.x_mut().take() else {
-        return Err(TestError::new(format!("no extent left to read into")))
+        return Err(TestError::new(format!("no extent left to read into")));
     };
-    let into = (extent, 0, 2 * TestRig::BLOCK);
+    let into = (extent, 0, 2 * BLOCK);
     must(
         rig.call(|logs, io, x| logs.read(io, x, log, op, into)),
         "read",
@@ -152,7 +157,7 @@ pub fn try_append(rig: &mut TestRig, log: Log, fill: u8) -> TestResult<Result<u6
 /// The first block of every operation of `kind` submitted since the
 /// `from`-th, in order.
 pub fn written(rig: &TestRig, from: u64, kind: Kind) -> Vec<u64> {
-    let block = u64::from(TestRig::BLOCK);
+    let block = u64::from(BLOCK);
     rig.io()
         .since(from)
         .filter_map(|s| {
@@ -173,7 +178,7 @@ pub fn rewritten(rig: &TestRig, from: u64) -> Vec<u64> {
 /// Every read of the chunks since the `from`-th operation: its first
 /// block, and the block after its last.
 pub fn chunk_reads(rig: &TestRig, from: u64) -> Vec<(u64, u64)> {
-    let block = u64::from(TestRig::BLOCK);
+    let block = u64::from(BLOCK);
     rig.io()
         .since(from)
         .filter_map(|s| {
@@ -193,7 +198,7 @@ pub fn chunk_reads(rig: &TestRig, from: u64) -> Vec<(u64, u64)> {
 /// The block and the buffer of the last write of a table block since the
 /// `from`-th operation.
 pub fn table_write(rig: &TestRig, from: u64) -> TestResult<(u64, BufId, u32)> {
-    let block = u64::from(TestRig::BLOCK);
+    let block = u64::from(BLOCK);
     let last = rig
         .io()
         .since(from)
@@ -212,7 +217,11 @@ pub fn table_write(rig: &TestRig, from: u64) -> TestResult<(u64, BufId, u32)> {
         .last();
     Ok(match last {
         Some(last) => last,
-        None => return Err(TestError::new(format!("no table block was written since {from}"))),
+        None => {
+            return Err(TestError::new(format!(
+                "no table block was written since {from}"
+            )));
+        }
     })
 }
 
@@ -242,9 +251,11 @@ pub fn mark_written(rig: &mut TestRig, from: u64, slot: u32) -> TestResult<(u32,
 
 /// Flip bit `bit` of byte `at` of block `block` on the medium.
 pub fn flip(rig: &mut TestRig, block: u64, at: usize, bit: u8) -> TestResult {
-    let off = block * u64::from(TestRig::BLOCK) + at as u64;
+    let off = block * u64::from(BLOCK) + at as u64;
     must(
-        rig.io_mut().inner_mut().corrupt_medium_bit("/pool", off, bit),
+        rig.io_mut()
+            .inner_mut()
+            .corrupt_medium_bit("/pool", off, bit),
         "a bit",
     )?;
     Ok(())
@@ -252,8 +263,8 @@ pub fn flip(rig: &mut TestRig, block: u64, at: usize, bit: u8) -> TestResult {
 
 /// The block of the pool `rig` plans that is `part`.
 pub fn place_of(rig: &TestRig, part: Part) -> TestResult<u64> {
-    let blocks = rig.config().pool_bytes() / u64::from(TestRig::BLOCK);
-    let found = (0..blocks).find(|&b| part_at(&rig.config(), b) == Some(part));
+    let blocks = rig.config().pool_bytes() / u64::from(BLOCK);
+    let found = (0..blocks).find(|&b| part_at(rig.config(), b) == Some(part));
     Ok(match found {
         Some(block) => block,
         None => return Err(TestError::new(format!("no block of the pool is {part:?}"))),
@@ -264,11 +275,11 @@ pub fn place_of(rig: &TestRig, part: Part) -> TestResult<u64> {
 /// its sector stays bad until it is written.
 pub fn unreadable(rig: &mut TestRig, log: Log, op: u64) -> TestResult {
     let Some(extent) = rig.x_mut().take() else {
-        return Err(TestError::new(format!("no extent left to read into")))
+        return Err(TestError::new(format!("no extent left to read into")));
     };
     let always = DiskFaults::NONE.with_read_error(1_000_000);
     rig.io_mut().inner_mut().set_disk_faults(always);
-    let into = (extent, 0, 2 * TestRig::BLOCK);
+    let into = (extent, 0, 2 * BLOCK);
     must(
         rig.call(|logs, io, x| logs.read(io, x, log, op, into)),
         "read",
@@ -289,7 +300,7 @@ pub fn unreadable(rig: &mut TestRig, log: Log, op: u64) -> TestResult {
 /// No set writes such a block; it is how a test gives the walk a table
 /// that disagrees with the entries it names.
 pub fn forge(rig: &mut TestRig, block: u64, changes: &[(usize, u8)]) -> TestResult {
-    let covered = TestRig::BLOCK as usize - 8;
+    let covered = BLOCK as usize - 8;
     let mut delta = vec![0u8; covered];
     for &(at, bits) in changes {
         delta[at] ^= bits;

@@ -6,12 +6,10 @@
 //! Completions kept back from the set while the disk has carried their operations out, and given to
 //! it later.
 
-use crate::utils_test::must::must;
-use crate::utils_test::probe::fill;
-use longshore_common::io::{Completion, Io};
+use longshore_common::io::Completion;
 use longshore_file::check::{Kind, Submitted};
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Event, Log, Policy, RefusedError, TestRig, WalError};
+use ultragraphdb_transactions_wal::{Event, TestRig};
 
 /// The operation completion `c` answers: the last one submitted with its
 /// token.
@@ -46,7 +44,7 @@ pub fn settle_keeping(
             }
         }
     }
-    Ok(return Err(TestError::new(format!("the set did not settle"))))
+    Err(TestError::new(format!("the set did not settle")))
 }
 
 /// Tell the set of the completions kept back, poll it once, and give

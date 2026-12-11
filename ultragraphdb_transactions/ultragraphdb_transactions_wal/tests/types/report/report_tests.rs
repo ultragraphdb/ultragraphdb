@@ -7,13 +7,16 @@
 
 use crate::utils_test::must::must;
 use crate::utils_test::probe::{close, fill};
-use crate::utils_test::review::close;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
+use ultragraphdb_tool_bdd::TestResult;
 use ultragraphdb_transactions_wal::{Copies, Policy, TestRig};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/pr83_report.rs`:
 // A log held for its table block, as the report shows it once the block
 // is whole again (review of pull request 83, `report.rs`).
+
 /// Held for its table block, the reason kept across an opening that reads
 /// the block, written again since, from two copies.
 #[test]
@@ -25,7 +28,7 @@ fn a_log_held_for_its_table_block_says_so_once_the_block_is_whole() -> TestResul
     must(
         rig.io_mut()
             .inner_mut()
-            .corrupt_medium_bit("/pool", u64::from(TestRig::BLOCK) + 200, 5),
+            .corrupt_medium_bit("/pool", u64::from(BLOCK) + 200, 5),
         "a bit",
     )?;
     let events = rig.open(Policy::Report)?;

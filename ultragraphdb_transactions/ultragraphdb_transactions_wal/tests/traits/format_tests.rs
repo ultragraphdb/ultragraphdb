@@ -6,26 +6,26 @@
 //! The tests of `Format` (`src/traits/format.rs`, contract C3): a format of the user's.
 
 use crate::utils_test::must::must;
-use crate::utils_test::probe::fill;
-use crate::utils_test::read_back::read;
 use crate::utils_test::wide::{Wide, wide_append};
 use longshore_common::io::Io;
-use longshore_common::io::extents::Extent;
-use longshore_file::Span;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{ConfigError, Event, Extents, Format, Log, LogClass, Logs, Plain, PlainBody, Policy, TestRig, WalConfig, WalSizes};
+use ultragraphdb_tool_bdd::{TestError, TestResult};
+use ultragraphdb_transactions_wal::{Event, Format, Log, Policy, TestRig};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/formats.rs`:
 // A format of the user's (contract C3, the spec's scenario of that name):
 // a 256-byte header whose fields lie at offsets of its own, with
 // checksums of 128 bits, through appends, a close and an opening; and
 // what `Logs::new` refuses of a format, each with `ConfigError::format()`.
+
 /// Read op `op` of `log`: the bytes of the entry.
 fn wide_read(rig: &mut TestRig<Wide>, log: Log, op: u64, size: u32) -> TestResult<Vec<u8>> {
     let Some(extent) = rig.x_mut().take() else {
-        return Err(TestError::new(format!("no extent left to read into")))
+        return Err(TestError::new(format!("no extent left to read into")));
     };
-    let into = (extent, 0, 2 * TestRig::BLOCK);
+    let into = (extent, 0, 2 * BLOCK);
     must(
         rig.call(|logs, io, x| logs.read(io, x, log, op, into)),
         "read",
@@ -40,7 +40,10 @@ fn wide_read(rig: &mut TestRig<Wide>, log: Log, op: u64, size: u32) -> TestResul
 #[test]
 fn a_format_of_the_users_is_appended_read_and_found_again() -> TestResult {
     let mut rig = TestRig::<Wide>::built(TestRig::limits(), TestRig::sizes(), 3, 512)?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let log = rig.add(77)?;
     let mut entries = Vec::new();

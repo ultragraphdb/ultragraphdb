@@ -7,10 +7,11 @@
 
 use crate::utils_test::must::must;
 use longshore_common::io::Io;
-use longshore_common::sim::DiskFaults;
-use longshore_file::FileError;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Event, Extents, Log, RefusedError, TestRig, WalError, WalErrorEnum};
+use ultragraphdb_tool_bdd::{TestError, TestResult};
+use ultragraphdb_transactions_wal::{Event, Extents, Log, TestRig, WalError};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 /// Read op `op` of `log` and give what the read reports, and the bytes.
 pub fn read(rig: &mut TestRig, log: Log, op: u64) -> TestResult<(Result<u32, WalError>, Vec<u8>)> {
@@ -18,7 +19,7 @@ pub fn read(rig: &mut TestRig, log: Log, op: u64) -> TestResult<(Result<u32, Wal
         Some(e) => e,
         None => return Err(TestError::new(format!("no extent left to read into"))),
     };
-    let into = (extent, 0, 2 * TestRig::BLOCK);
+    let into = (extent, 0, 2 * BLOCK);
     must(
         rig.call(|logs, io, x| logs.read(io, x, log, op, into)),
         "read",
@@ -36,7 +37,7 @@ pub fn read(rig: &mut TestRig, log: Log, op: u64) -> TestResult<(Result<u32, Wal
             None
         }
     });
-    let bytes = rig.io_mut().buf(extent.buf())[..(2 * TestRig::BLOCK) as usize].to_vec();
+    let bytes = rig.io_mut().buf(extent.buf())[..(2 * BLOCK) as usize].to_vec();
     let _: bool = must(rig.x_mut().release(extent), "release")?;
     Ok(match result {
         Some(result) => (result, bytes),

@@ -5,24 +5,29 @@
 
 //! The tests of a log's walk at opening (`src/types/logs/logs_walk.rs`, contract C7).
 
-use crate::utils_test::flight::answered;
 use crate::utils_test::held::held_at_two;
 use crate::utils_test::must::must;
-use crate::utils_test::probe::{CHUNKS, ENTRY_AT, block_of, chunk_reads, close, closed, fill, flip, forge, newest_table, one_unconfirmed, place_of, repair_with, rewritten, sum_of, unconfirmed, unreadable, with_wide_log, written};
-use crate::utils_test::read_back::read;
-use crate::utils_test::review::{close, unconfirmed, unconfirmed_of};
+use crate::utils_test::probe::{
+    CHUNKS, ENTRY_AT, block_of, chunk_reads, close, closed, fill, flip, forge, newest_table,
+    one_unconfirmed, repair_with, rewritten, sum_of, unconfirmed, unreadable, with_wide_log,
+    written,
+};
+use crate::utils_test::review::{close_settled, op_1_unconfirmed_of};
 use longshore_common::io::{Completion, Io, Token};
 use longshore_common::sim::{DiskFaults, PlacedFault};
-use longshore_file::FileError;
 use longshore_file::check::Kind;
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Format, LogClass, Part, Plain, PlainBody, Policy, RefusedError, TestRig, WalError, WalErrorEnum, WalSizes};
+use ultragraphdb_transactions_wal::{Copies, Event, Format, Plain, PlainBody, Policy, TestRig};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/mutants/busy.rs`:
 // The count of the set's operations in flight, which a close waits on:
 // a repair's walk, whose reads and writes in place go out beside the
 // entry writes of the other logs, counts each of its own, so that its
 // completions do not take the count of another's.
+
 /// Turn the set until nothing is in flight in the backend, taking its
 /// events as it reports them, but keep back from it the completion of
 /// the operation under `token`: to the set it is still in flight. The
@@ -47,7 +52,7 @@ fn settle_without(rig: &mut TestRig, token: Token) -> TestResult<(Vec<Event>, Op
             return Ok((events, kept));
         }
     }
-    Ok(return Err(TestError::new(format!("the set did not settle"))))
+    Err(TestError::new(format!("the set did not settle")))
 }
 
 /// A close asked while another log's entry write is in flight, as a
@@ -73,7 +78,10 @@ fn a_close_waits_for_an_entry_written_beside_a_repairs_walk() -> TestResult {
     events.append(&mut rig.settle()?);
     assert_eq!(events.last(), Some(&Event::Closed), "{events:?}");
     let flushed = Event::Flushed { log: other, op: 1 };
-    assert!(TestRig::of_log(&events, other).contains(&flushed), "{events:?}");
+    assert!(
+        TestRig::of_log(&events, other).contains(&flushed),
+        "{events:?}"
+    );
     let opening = rig.open(Policy::Report)?;
     let (_, report) = TestRig::opened(&opening, other.slot())?;
     assert_eq!((report.prefix(), report.held()), (1, false), "{report:?}");
@@ -82,6 +90,7 @@ fn a_close_waits_for_an_entry_written_beside_a_repairs_walk() -> TestResult {
 
 // From `units/mutants/opening.rs`:
 // What an opening reads, writes and syncs, and in which order.
+
 /// Drive `rig` until nothing is in flight, routing what completes one
 /// completion at a time and polling after each, and check every sync the
 /// set submits: no write it submitted before is then still in flight to
@@ -99,7 +108,11 @@ fn settle_checking_syncs(rig: &mut TestRig) -> TestResult<(Vec<Event>, usize)> {
             done.push((answered).context("the operation answered")?.number());
             let _: bool = rig.call(|logs, io, x| logs.on_completion(io, x, c));
             rig.call(|logs, io, x| logs.poll(io, x));
-            for s in rig.io().since(seen).filter(|s| s.describe().0 == Kind::Sync) {
+            for s in rig
+                .io()
+                .since(seen)
+                .filter(|s| s.describe().0 == Kind::Sync)
+            {
                 syncs += 1;
                 let flying = rig
                     .io()
@@ -116,7 +129,7 @@ fn settle_checking_syncs(rig: &mut TestRig) -> TestResult<(Vec<Event>, usize)> {
             return Ok((rig.drain(), syncs));
         }
     }
-    Ok(return Err(TestError::new(format!("the set did not settle"))))
+    Err(TestError::new(format!("the set did not settle")))
 }
 
 /// An opening writes again what it read and syncs only once every walk
@@ -191,8 +204,11 @@ fn a_walk_reads_no_further_on_a_header_too_large_for_its_class() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     fill(&mut rig, log, 3)?;
     let extent = (rig.x_mut().take()).context("an extent to read into")?;
-    let into = (extent, 0, 2 * TestRig::BLOCK);
-    must(rig.call(|logs, io, x| logs.read(io, x, log, 1, into)), "read")?;
+    let into = (extent, 0, 2 * BLOCK);
+    must(
+        rig.call(|logs, io, x| logs.read(io, x, log, 1, into)),
+        "read",
+    )?;
     let read = rig.settle()?;
     assert!(
         matches!(
@@ -210,7 +226,7 @@ fn a_walk_reads_no_further_on_a_header_too_large_for_its_class() -> TestResult {
     // Op 1 sealed again as it was, but for a size of three blocks: the
     // class takes two at most.
     let mut forged = entry.clone();
-    forged[40..44].copy_from_slice(&(3 * TestRig::BLOCK).to_le_bytes());
+    forged[40..44].copy_from_slice(&(3 * BLOCK).to_le_bytes());
     let mut body = PlainBody::default();
     Plain::body_add(&mut body, &entry[64..]);
     Plain::seal(&mut forged[..64], &body, 1, Plain::parent(&entry), 7);
@@ -238,6 +254,7 @@ fn a_walk_reads_no_further_on_a_header_too_large_for_its_class() -> TestResult {
 // finds everything reported flushed, takes nothing beyond the target or
 // beyond a truncation, and holds a log whose table promises more than
 // the disk gives.
+
 #[test]
 fn nothing_beyond_a_truncation_returns_whatever_is_appended_since() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
@@ -287,19 +304,25 @@ fn an_intact_tail_is_taken_and_confirmed() -> TestResult {
 // writes again what it read, syncs that fail, an unreadable block next
 // to an intact entry, nothing read beyond the target, and the set's own
 // events not taken.
+
 /// R4: the entry is read once while opening, and written again from the
 /// buffer it was verified in. A bit flipped in that read fails its
 /// verification, the place is read again, and nothing flipped is written
 /// back: the entry reads whole after the opening and after a power loss.
 #[test]
+#[expect(
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r4_a_flipped_read_is_read_again_and_never_written_back() -> TestResult {
-    let (mut rig, log) = unconfirmed_of(TestRig::BLOCK)?;
+    let (mut rig, log) = op_1_unconfirmed_of(BLOCK)?;
     rig.power_loss();
     must(
         rig.call(|logs, io, x| logs.open(io, x, "/pool", Policy::Report)),
         "open",
     )?;
-    let entry_at = 4 * u64::from(TestRig::BLOCK);
+    let entry_at = 4 * u64::from(BLOCK);
     let mut seen = 0;
     let mut armed = false;
     let mut events = Vec::new();
@@ -344,7 +367,7 @@ fn r4_a_flipped_read_is_read_again_and_never_written_back() -> TestResult {
     assert!(!report.held());
     let (extent, _) = rig.entry(100, 0)?;
     must(
-        rig.call(|logs, io, x| logs.read(io, x, again, 1, (extent, 0, TestRig::BLOCK))),
+        rig.call(|logs, io, x| logs.read(io, x, again, 1, (extent, 0, BLOCK))),
         "read",
     )?;
     let read = rig.settle()?;
@@ -365,6 +388,12 @@ fn r4_a_flipped_read_is_read_again_and_never_written_back() -> TestResult {
 
 /// R9: an unreadable sector in the entry after an intact one.
 #[test]
+#[expect(
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped,
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r9_an_unreadable_block_takes_the_entry_before_it_too() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     for fill in 1..=5 {
@@ -372,12 +401,12 @@ fn r9_an_unreadable_block_takes_the_entry_before_it_too() -> TestResult {
     }
     let _ = rig.settle()?;
     // make op 3's block unreadable: a read of it fails and the sector stays bad
-    let extent = rig.x_mut().take().context("a value")?;
+    let extent = rig.x_mut().take().context("an extent")?;
     rig.io_mut()
         .inner_mut()
         .set_disk_faults(DiskFaults::NONE.with_read_error(1_000_000));
     must(
-        rig.call(|logs, io, x| logs.read(io, x, log, 3, (extent, 0, TestRig::BLOCK))),
+        rig.call(|logs, io, x| logs.read(io, x, log, 3, (extent, 0, BLOCK))),
         "read",
     )?;
     let ev = rig.settle()?;
@@ -385,13 +414,13 @@ fn r9_an_unreadable_block_takes_the_entry_before_it_too() -> TestResult {
     eprintln!("R9 read of op 3: {ev:?}");
     // op 2 itself reads
     must(
-        rig.call(|logs, io, x| logs.read(io, x, log, 2, (extent, 0, TestRig::BLOCK))),
+        rig.call(|logs, io, x| logs.read(io, x, log, 2, (extent, 0, BLOCK))),
         "read",
     )?;
     let ev = rig.settle()?;
     eprintln!("R9 read of op 2: {ev:?}");
     let _ = rig.x_mut().release(extent);
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     let events = rig.open(Policy::Report)?;
     let (_, report) = TestRig::opened(&events, 0)?;
     eprintln!("R9 {report:?} missing {:?}", report.missing());
@@ -404,7 +433,7 @@ fn r9_an_unreadable_block_takes_the_entry_before_it_too() -> TestResult {
 fn r11_nothing_beyond_the_target_is_read() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     for fill in 1..=5 {
-        let _: u64 = rig.append(log, 2 * TestRig::BLOCK, fill)?;
+        let _: u64 = rig.append(log, 2 * BLOCK, fill)?;
         let _: Vec<Event> = rig.settle()?;
     }
     let _: u64 = rig.append(log, 100, 6)?;
@@ -420,19 +449,19 @@ fn r11_nothing_beyond_the_target_is_read() -> TestResult {
             && let longshore_common::io::Op::FileRead { len, .. } = s.op()
         {
             let end = off + u64::from(len);
-            if off >= 4 * u64::from(TestRig::BLOCK) && off < 68 * u64::from(TestRig::BLOCK) {
+            if off >= 4 * u64::from(BLOCK) && off < 68 * u64::from(BLOCK) {
                 worst = worst.max(end);
             }
         }
     }
     eprintln!(
         "R11 {report:?}; reads of chunks end at block {}",
-        worst / u64::from(TestRig::BLOCK)
+        worst / u64::from(BLOCK)
     );
     // Op 5, the target, is read to its end, and nothing after it: a read
     // that matched no chunk would leave `worst` at 0.
     assert_eq!(report.prefix(), 5, "{report:?}");
-    assert_eq!(worst, 14 * u64::from(TestRig::BLOCK));
+    assert_eq!(worst, 14 * u64::from(BLOCK));
     Ok(())
 }
 
@@ -440,6 +469,7 @@ fn r11_nothing_beyond_the_target_is_read() -> TestResult {
 // The walk (contract C7): what it reads of a log and what it leaves
 // unread, the entries it takes at the two ends the table holds, and what
 // it writes again of what it took.
+
 // C7: every entry a repair's walk takes above `F` is written again in place.
 #[test]
 fn a_repair_writes_again_what_its_walk_takes() -> TestResult {
@@ -469,7 +499,7 @@ fn a_block_beyond_an_entry_does_not_take_the_entry_with_it() -> TestResult {
     // The walk's first read of an entry of two blocks reaches the block
     // after it; its next is of the entry's first block alone.
     let (mut rig, log) = with_wide_log()?;
-    let _: u64 = rig.append(log, 2 * TestRig::BLOCK, 1)?;
+    let _: u64 = rig.append(log, 2 * BLOCK, 1)?;
     let _: u64 = rig.append(log, 100, 2)?;
     let _: Vec<Event> = rig.settle()?;
     unreadable(&mut rig, log, 2)?;

@@ -9,14 +9,16 @@
 use crate::utils_test::must::must;
 use crate::utils_test::plan::{BLOCK, class, refused_with, sizes};
 use crate::utils_test::probe::try_append;
-use crate::utils_test::read_back::read;
 use longshore_common::sim::{Faults, SimIo};
 use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{ConfigError, Event, Extents, Limits, Log, LogClass, Logs, Plain, Policy, RefusedError, TestRig, WalConfig, WalSizes};
+use ultragraphdb_tool_bdd::{Context, TestResult};
+use ultragraphdb_transactions_wal::{
+    ConfigError, Event, Limits, LogClass, RefusedError, TestRig, WalConfig, WalSizes,
+};
 
 // From `units/plan.rs`:
 // The plan: what it adds and what it refuses (contract C2).
+
 const EXTENT: u32 = 16 * BLOCK;
 
 fn limits() -> Limits {
@@ -30,8 +32,8 @@ fn limits() -> Limits {
 }
 
 /// The plan for `sizes`, which must be taken.
-fn planned(sizes: WalSizes) -> (Limits, WalConfig) {
-    longshore_file::check::must(WalConfig::plan(limits(), sizes), "a plan")
+fn planned(sizes: WalSizes) -> TestResult<(Limits, WalConfig)> {
+    WalConfig::plan(limits(), sizes).context("a plan")
 }
 
 /// Why the plan refuses `sizes`; `None` when it takes them.
@@ -41,13 +43,13 @@ fn refused(sizes: WalSizes) -> Option<ConfigError> {
 
 #[test]
 fn the_plan_adds_the_sets_own_buffers_and_file() -> TestResult {
-    let (limits_after, config) = planned(sizes());
+    let (limits_after, config) = planned(sizes())?;
     // Two logs: one table block and two records staged, which fit one
     // extent; a buffer of zeros; one to scan with for each of the four
     // reads planned by default.
     assert_eq!(config.own_extents(), 6);
     assert_eq!(limits_after.aligned_buffers(), 8 + 6);
-    let (one_read, one) = planned(sizes().with_reads(1));
+    let (one_read, one) = planned(sizes().with_reads(1))?;
     assert_eq!(one.own_extents(), 3);
     assert_eq!(one_read.aligned_buffers(), 8 + 3);
     assert_eq!(limits_after.files_max(), limits().files_max() + 2);
@@ -63,7 +65,7 @@ fn the_plan_adds_the_sets_own_buffers_and_file() -> TestResult {
 // a record write a log, a barrier's table writes and its sync.
 #[test]
 fn the_plan_adds_an_operation_for_everything_in_flight_at_once() -> TestResult {
-    let (after, config) = planned(sizes());
+    let (after, config) = planned(sizes())?;
     // By default 64 writes and 4 reads; two logs' records, the one table
     // block, and two of the set's own: 73 operations of the pool. The
     // file set under it shares all but one of them, and has a slot of
@@ -75,7 +77,7 @@ fn the_plan_adds_an_operation_for_everything_in_flight_at_once() -> TestResult {
     // planned with one more.
     assert_eq!(after.gather_spans(), 5);
     let least = sizes().with_writes(1).with_reads(1).with_spans(1);
-    let (small, one) = planned(least);
+    let (small, one) = planned(least)?;
     // 1 + 1 + (2 + 1 + 2) of the pool.
     assert_eq!(small.ops_max() - limits().ops_max(), 9);
     assert_eq!(one.tokens(), 11);
@@ -84,7 +86,7 @@ fn the_plan_adds_an_operation_for_everything_in_flight_at_once() -> TestResult {
     let wider = WalSizes::new(8 * u64::from(BLOCK), 16)
         .with_class(class())
         .with_class(LogClass::new(3, 4096, 2 * u64::from(BLOCK)));
-    let (more, _) = planned(wider);
+    let (more, _) = planned(wider)?;
     assert_eq!(more.ops_max() - limits().ops_max(), 75 + 3 + 1);
     Ok(())
 }
@@ -95,7 +97,9 @@ fn sizes_off_a_block_are_refused() -> TestResult {
     assert_eq!(refused(chunk), Some(ConfigError::blocks()));
     let odd = limits().with_block_size(3000);
     assert_eq!(
-        WalConfig::plan(odd, sizes()).err().context("a block of 3000")?,
+        WalConfig::plan(odd, sizes())
+            .err()
+            .context("a block of 3000")?,
         ConfigError::blocks()
     );
     Ok(())
@@ -112,7 +116,9 @@ fn a_buffer_of_one_block_is_refused_at_the_largest_block() -> TestResult {
     let wide = LogClass::new(2, 8192, 2 * u64::from(block));
     let sizes = WalSizes::new(2 * u64::from(block), 8).with_class(wide);
     assert_eq!(
-        WalConfig::plan(large, sizes).err().context("one block a buffer")?,
+        WalConfig::plan(large, sizes)
+            .err()
+            .context("one block a buffer")?,
         ConfigError::blocks()
     );
     Ok(())
@@ -254,6 +260,7 @@ fn counts_are_not_zero() -> TestResult {
 // here: the plan refuses durable writes on macOS only without the
 // crate's `sim` feature, which these tests are built with, and takes
 // them everywhere else.
+
 /// Limits as the rig's with blocks of `block` bytes, and sizes as the
 /// rig's in those blocks: eight chunks of eight blocks, two logs of
 /// entries up to two blocks.
@@ -323,7 +330,10 @@ fn the_chunks_together_have_blocks_a_u32_counts() -> TestResult {
     // Chunks of 2^20 blocks: 4,096 of them are 2^32 blocks.
     let chunk = u64::from(TestRig::BLOCK) << 20;
     let over = WalSizes::new(chunk, 4096).with_class(class);
-    assert_eq!(refused_with(TestRig::limits(), over), Some(ConfigError::blocks()));
+    assert_eq!(
+        refused_with(TestRig::limits(), over),
+        Some(ConfigError::blocks())
+    );
     let most = WalSizes::new(chunk, 4095).with_class(class);
     assert_eq!(refused_with(TestRig::limits(), most), None);
     // Exactly 2^32 − 1 blocks, the most C2 takes: 65,535 chunks of 65,537
@@ -332,13 +342,17 @@ fn the_chunks_together_have_blocks_a_u32_counts() -> TestResult {
     assert_eq!(refused_with(TestRig::limits(), exact), None);
     // One chunk of 2^32 blocks, and of 2^32 − 1 in a pool of two.
     let huge = WalSizes::new(u64::from(TestRig::BLOCK) << 32, 8).with_class(class);
-    assert_eq!(refused_with(TestRig::limits(), huge), Some(ConfigError::blocks()));
-    let one = WalSizes::new(u64::from(TestRig::BLOCK) * u64::from(u32::MAX), 2).with_class(LogClass::new(
-        1,
-        2 * TestRig::BLOCK,
-        6 * u64::from(TestRig::BLOCK),
-    ));
-    assert_eq!(refused_with(TestRig::limits(), one), Some(ConfigError::blocks()));
+    assert_eq!(
+        refused_with(TestRig::limits(), huge),
+        Some(ConfigError::blocks())
+    );
+    let one = WalSizes::new(u64::from(TestRig::BLOCK) * u64::from(u32::MAX), 2).with_class(
+        LogClass::new(1, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK)),
+    );
+    assert_eq!(
+        refused_with(TestRig::limits(), one),
+        Some(ConfigError::blocks())
+    );
     Ok(())
 }
 
@@ -348,7 +362,10 @@ fn the_chunks_together_have_blocks_a_u32_counts() -> TestResult {
 fn a_window_is_twice_the_largest_entry_rounded_to_blocks() -> TestResult {
     let short = LogClass::new(2, 4097, 12_288);
     let below = WalSizes::new(8 * u64::from(TestRig::BLOCK), 8).with_class(short);
-    assert_eq!(refused_with(TestRig::limits(), below), Some(ConfigError::window()));
+    assert_eq!(
+        refused_with(TestRig::limits(), below),
+        Some(ConfigError::window())
+    );
     let least = LogClass::new(2, 4097, 16_384);
     let fits = WalSizes::new(8 * u64::from(TestRig::BLOCK), 8).with_class(least);
     assert_eq!(refused_with(TestRig::limits(), fits), None);
@@ -359,8 +376,14 @@ fn a_window_is_twice_the_largest_entry_rounded_to_blocks() -> TestResult {
 fn counts_of_the_sets_own_that_overflow_are_refused() -> TestResult {
     let tokens = Some(ConfigError::tokens());
     // Operations: the writes, the reads and the set's own.
-    assert_eq!(refused_with(TestRig::limits(), TestRig::sizes().with_writes(u32::MAX)), tokens);
-    assert_eq!(refused_with(TestRig::limits(), TestRig::sizes().with_reads(u32::MAX)), tokens);
+    assert_eq!(
+        refused_with(TestRig::limits(), TestRig::sizes().with_writes(u32::MAX)),
+        tokens
+    );
+    assert_eq!(
+        refused_with(TestRig::limits(), TestRig::sizes().with_reads(u32::MAX)),
+        tokens
+    );
     // Log slots. The quotas of so many are beyond any pool as well, which
     // the plan would say next.
     let many = LogClass::new(u32::MAX, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK));
@@ -369,7 +392,7 @@ fn counts_of_the_sets_own_that_overflow_are_refused() -> TestResult {
         .with_class(many)
         .with_class(few);
     assert_eq!(refused_with(TestRig::limits(), slots), tokens);
-    // The chunks the logs may own together, beyond a `u64`: refused_with, and
+    // The chunks the logs may own together, beyond a `u64`: refused, and
     // not a panic.
     let greedy = many.with_chunks(u32::MAX);
     let quotas = WalSizes::new(8 * u64::from(TestRig::BLOCK), 8)
@@ -423,7 +446,10 @@ fn what_the_file_set_refuses_is_passed_on() -> TestResult {
     );
     // A small buffer of 1,024 bytes holds a list of 85 spans, at 12 bytes
     // each.
-    assert_eq!(refused_with(TestRig::limits(), TestRig::sizes().with_spans(84)), None);
+    assert_eq!(
+        refused_with(TestRig::limits(), TestRig::sizes().with_spans(84)),
+        None
+    );
     assert_eq!(
         refused_with(TestRig::limits(), TestRig::sizes().with_spans(85)),
         files(longshore_file::ConfigError::ClassSize)
@@ -436,6 +462,7 @@ fn what_the_file_set_refuses_is_passed_on() -> TestResult {
 // again"): an operation the set has taken and the backend has no room
 // for now is kept, tried again from the next `poll`, and completes. No
 // call of its user's is needed, and none is refused for it.
+
 // The plan gives the pool an operation for each entry write and each
 // read in flight, a record write a log and a barrier's table writes
 // (C2). With all of those in flight at once none finds the file set
@@ -449,18 +476,18 @@ fn everything_the_plan_names_is_in_flight_at_once() -> TestResult {
         .with_writes(2)
         .with_reads(4);
     let mut rig = TestRig::new(planned)?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(rig.call(|set, io, x| set.create(io, x, "/pool")), "create")?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
-    let logs = [7, 8, 9, 10].map(|identity| rig.add(identity)?);
+    let logs = [rig.add(7)?, rig.add(8)?, rig.add(9)?, rig.add(10)?];
     let _: u64 = rig.append(logs[0], 100, 1)?;
     let _: Vec<Event> = rig.settle()?;
     let from = rig.submitted();
     // A barrier's table write, for a change of the last log.
     must(
-        rig.call(|logs, io, x| logs.truncate(io, x, logs[3], 0)),
+        rig.call(|set, io, x| set.truncate(io, x, logs[3], 0)),
         "truncate",
     )?;
-    rig.call(|logs, io, x| logs.poll(io, x));
+    rig.call(|set, io, x| set.poll(io, x));
     assert_eq!(rig.count(from, Kind::Write), 1, "the table block");
     // Two entry writes, which are all the writes planned.
     let _: u64 = rig.append(logs[0], 100, 2)?;
@@ -471,16 +498,16 @@ fn everything_the_plan_names_is_in_flight_at_once() -> TestResult {
     let range = (into, 0, TestRig::BLOCK);
     for _ in 0..4 {
         must(
-            rig.call(|logs, io, x| logs.read(io, x, logs[0], 1, range)),
+            rig.call(|set, io, x| set.read(io, x, logs[0], 1, range)),
             "read",
         )?;
     }
-    let fifth = rig.call(|logs, io, x| logs.read(io, x, logs[0], 1, range));
+    let fifth = rig.call(|set, io, x| set.read(io, x, logs[0], 1, range));
     assert_eq!(fifth, Err(RefusedError::busy()));
     // A record of every log.
     for log in logs {
         must(
-            rig.call(|logs, io, x| logs.set_record(io, x, log, b"a word")),
+            rig.call(|set, io, x| set.set_record(io, x, log, b"a word")),
             "record",
         )?;
     }

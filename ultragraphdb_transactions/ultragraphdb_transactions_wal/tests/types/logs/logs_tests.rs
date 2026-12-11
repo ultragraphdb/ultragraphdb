@@ -8,23 +8,23 @@
 
 use crate::utils_test::full_area::full;
 use crate::utils_test::must::must;
-use crate::utils_test::plan::{class, refused_with, sizes};
-use crate::utils_test::probe::{CHUNKS, fill, written};
-use crate::utils_test::read_back::read;
 use crate::utils_test::reopened::reopened;
 use crate::utils_test::wide::Wide;
 use longshore_common::io::Io;
-use longshore_common::io::extents::Extent;
-use longshore_common::sim::{Faults, SimIo};
-use longshore_file::Span;
-use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{ConfigError, Copies, Event, Extents, Format, Limits, Log, LogClass, Logs, Plain, PlainBody, Policy, RefusedError, Report, TestRig, WalConfig, WalSizes};
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{
+    ConfigError, Copies, Event, Extents, Format, Limits, LogClass, Logs, Plain, PlainBody, Policy,
+    RefusedError, TestRig, WalConfig, WalSizes,
+};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/area.rs`:
 // The size of a record's area (contract C8): what a block leaves beside
 // the record's own 40 bytes and its checksum. A record of exactly that
 // is written whole and found again; one byte more is refused.
+
 /// Limits and sizes as the rig's, in blocks of 8,192 bytes.
 fn of_8192() -> (Limits, WalSizes) {
     let block = 8192;
@@ -49,7 +49,10 @@ fn a_set_runs_in_blocks_of_8192_bytes() -> TestResult {
     // table's one block and two records.
     assert_eq!(rig.config().pool_bytes(), 8192 * (2 + 2 + 4 + 64));
     assert_eq!(rig.logs().record_max(), 8192 - 48);
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let log = rig.add(7)?;
     let area = full(8192 - 48);
@@ -104,6 +107,7 @@ fn a_set_runs_in_blocks_of_8192_bytes() -> TestResult {
 // every call and an opening; a log of one entry trimmed to none; an
 // entry that fills its chunk exactly, and one that ends a block short of
 // it.
+
 // C4: a log that holds no entry owns no chunk, its places are nil. Its
 // beginning is op 1, its last and its `flushed` op 0. It is opened as it
 // is, and takes what the contract has it take.
@@ -128,7 +132,7 @@ fn an_empty_log_through_every_call_and_an_opening() -> TestResult {
     }
     let (into, _) = rig.entry(100, 0)?;
     for op in [0, 1] {
-        let read = rig.call(|logs, io, x| logs.read(io, x, log, op, (into, 0, TestRig::BLOCK)));
+        let read = rig.call(|logs, io, x| logs.read(io, x, log, op, (into, 0, BLOCK)));
         assert_eq!(read, Err(RefusedError::range()), "read {op}");
     }
     let _: bool = must(rig.x_mut().release(into), "release")?;
@@ -158,7 +162,10 @@ fn an_empty_log_through_every_call_and_an_opening() -> TestResult {
     );
     assert_eq!(rig.logs().usage().chunks_free(), 8);
     // A reset of it, from its last op, and its removal.
-    assert_eq!(rig.call(|logs, io, x| logs.reset(io, x, again, 0, 0)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.reset(io, x, again, 0, 0)),
+        Ok(())
+    );
     assert_eq!(rig.settle()?, [Event::Reset { log: again }]);
     assert_eq!(rig.call(|logs, io, x| logs.remove(io, x, again)), Ok(()));
     assert_eq!(rig.settle()?, [Event::Removed { log: again }]);
@@ -172,6 +179,7 @@ fn an_empty_log_through_every_call_and_an_opening() -> TestResult {
 // a 256-byte header whose fields lie at offsets of its own, with
 // checksums of 128 bits, through appends, a close and an opening; and
 // what `Logs::new` refuses of a format, each with `ConfigError::format()`.
+
 /// `Plain`, but for a header of `HEADER` bytes and a checksum said to be
 /// of `BITS` bits: a format a set is built with and never used, to see
 /// what `Logs::new` takes.
@@ -225,20 +233,32 @@ fn built<F: Format>(sizes: WalSizes) -> TestResult<(Option<ConfigError>, bool)> 
 
 /// Sizes as the rig's, with entries of at most `entry_max` bytes.
 fn with_entries_of(entry_max: u32) -> WalSizes {
-    let class = LogClass::new(2, entry_max, 6 * u64::from(TestRig::BLOCK)).with_chunks(4);
-    WalSizes::new(8 * u64::from(TestRig::BLOCK), 8).with_class(class)
+    let class = LogClass::new(2, entry_max, 6 * u64::from(BLOCK)).with_chunks(4);
+    WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class)
 }
 
 #[test]
 fn a_header_is_at_least_a_byte_and_at_most_a_block() -> TestResult {
     let refused = (Some(ConfigError::format()), false);
-    assert_eq!(built::<Odd<0, 64>>(TestRig::sizes()), refused, "an empty header");
-    assert_eq!(built::<Odd<4097, 64>>(TestRig::sizes()), refused, "over a block");
-    assert_eq!(built::<Odd<8192, 64>>(TestRig::sizes()), refused, "two blocks");
+    assert_eq!(
+        built::<Odd<0, 64>>(TestRig::sizes())?,
+        refused,
+        "an empty header"
+    );
+    assert_eq!(
+        built::<Odd<4097, 64>>(TestRig::sizes())?,
+        refused,
+        "over a block"
+    );
+    assert_eq!(
+        built::<Odd<8192, 64>>(TestRig::sizes())?,
+        refused,
+        "two blocks"
+    );
     // A header of a whole block is the largest there is.
-    let class = LogClass::new(2, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK)).with_chunks(4);
-    let roomy = WalSizes::new(8 * u64::from(TestRig::BLOCK), 8).with_class(class);
-    assert_eq!(built::<Odd<4096, 64>>(roomy), (None, true));
+    let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(4);
+    let roomy = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class);
+    assert_eq!(built::<Odd<4096, 64>>(roomy)?, (None, true));
     Ok(())
 }
 
@@ -247,30 +267,30 @@ fn a_header_is_at_least_a_byte_and_at_most_a_block() -> TestResult {
 #[test]
 fn a_header_fits_the_largest_entry_of_every_class() -> TestResult {
     let refused = (Some(ConfigError::format()), false);
-    assert_eq!(built::<Plain>(with_entries_of(10)), refused);
-    assert_eq!(built::<Plain>(with_entries_of(63)), refused);
+    assert_eq!(built::<Plain>(with_entries_of(10))?, refused);
+    assert_eq!(built::<Plain>(with_entries_of(63))?, refused);
     // An entry that is a header and no body is the least.
-    assert_eq!(built::<Plain>(with_entries_of(64)), (None, true));
-    assert_eq!(built::<Wide>(with_entries_of(255)), refused);
-    assert_eq!(built::<Wide>(with_entries_of(256)), (None, true));
+    assert_eq!(built::<Plain>(with_entries_of(64))?, (None, true));
+    assert_eq!(built::<Wide>(with_entries_of(255))?, refused);
+    assert_eq!(built::<Wide>(with_entries_of(256))?, (None, true));
     // Every class, not the first alone.
-    let wide = LogClass::new(2, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK));
-    let small = LogClass::new(1, 100, 2 * u64::from(TestRig::BLOCK));
-    let both = WalSizes::new(8 * u64::from(TestRig::BLOCK), 8)
+    let wide = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK));
+    let small = LogClass::new(1, 100, 2 * u64::from(BLOCK));
+    let both = WalSizes::new(8 * u64::from(BLOCK), 8)
         .with_class(wide)
         .with_class(small);
-    assert_eq!(built::<Plain>(both), (None, true));
-    assert_eq!(built::<Wide>(both), refused);
+    assert_eq!(built::<Plain>(both)?, (None, true));
+    assert_eq!(built::<Wide>(both)?, refused);
     Ok(())
 }
 
 #[test]
 fn a_checksum_is_of_one_to_128_bits() -> TestResult {
     let refused = (Some(ConfigError::format()), false);
-    assert_eq!(built::<Odd<64, 0>>(TestRig::sizes()), refused);
-    assert_eq!(built::<Odd<64, 129>>(TestRig::sizes()), refused);
-    assert_eq!(built::<Odd<64, 1>>(TestRig::sizes()), (None, true));
-    assert_eq!(built::<Odd<64, 128>>(TestRig::sizes()), (None, true));
+    assert_eq!(built::<Odd<64, 0>>(TestRig::sizes())?, refused);
+    assert_eq!(built::<Odd<64, 129>>(TestRig::sizes())?, refused);
+    assert_eq!(built::<Odd<64, 1>>(TestRig::sizes())?, (None, true));
+    assert_eq!(built::<Odd<64, 128>>(TestRig::sizes())?, (None, true));
     assert_eq!(Wide::SUM_BITS, 128, "the default");
     Ok(())
 }
@@ -285,10 +305,14 @@ fn a_checksum_is_of_one_to_128_bits() -> TestResult {
 // here: the plan refuses durable writes on macOS only without the
 // crate's `sim` feature, which these tests are built with, and takes
 // them everywhere else.
+
 // A build that fails keeps none of its caller's buffers.
 #[test]
 fn a_set_is_not_built_from_fewer_buffers_than_it_takes() -> TestResult {
-    let (planned, config) = must(WalConfig::plan(TestRig::limits(), TestRig::sizes()), "the plan")?;
+    let (planned, config) = must(
+        WalConfig::plan(TestRig::limits(), TestRig::sizes()),
+        "the plan",
+    )?;
     let own = config.own_extents();
     let mut short = Extents::new(planned.aligned(0), own - 1);
     let before = short.free_count();

@@ -5,11 +5,8 @@
 
 //! What an opening reports of a log, its pool closed first.
 
-use crate::utils_test::must::must;
-use crate::utils_test::probe::{CHUNKS, fill, written};
-use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Log, LogClass, Policy, RefusedError, Report, TestRig, WalSizes};
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{Log, Policy, Report, TestRig};
 
 /// What an opening reports of the log in `log`'s slot, the pool closed
 /// first.

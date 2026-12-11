@@ -8,19 +8,21 @@
 
 use crate::utils_test::flight::{answered, give, settle_keeping, token_of};
 use crate::utils_test::must::must;
-use crate::utils_test::probe::{CHUNKS, ENTRY_AT, fill, forge, newest_table, repair_with, try_append, unconfirmed, written};
-use crate::utils_test::review::{close, opened_unread};
+use crate::utils_test::probe::fill;
+use crate::utils_test::review::{close_settled, opened_unread};
 use crate::utils_test::room::ready;
-use longshore_common::io::{Completion, Io};
-use longshore_common::sim::{DiskFaults, PlacedFault};
-use longshore_file::FileError;
-use longshore_file::check::{Kind, Submitted};
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Extents, Format, Log, LogClass, Plain, Policy, RefusedError, TestRig, WalError, WalErrorEnum, WalSizes};
+use longshore_common::io::Completion;
+use longshore_file::check::Kind;
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{Copies, Event, Log, Policy, RefusedError, TestRig};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/change.rs`:
 // Changes of a log's entry in the table (contract C10), records (C8),
 // reads (C9), closing (C12) and poisoning (C11).
+
 #[test]
 fn a_barrier_raises_nothing_for_a_log_truncated_under_it() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
@@ -45,7 +47,10 @@ fn a_barrier_raises_nothing_for_a_log_truncated_under_it() -> TestResult {
         Event::Truncated { log },
     ];
     assert_eq!(events, cut);
-    assert_eq!((rig.logs().last(log), rig.logs().flushed(log)), (Ok(1), Ok(1)));
+    assert_eq!(
+        (rig.logs().last(log), rig.logs().flushed(log)),
+        (Ok(1), Ok(1))
+    );
     Ok(())
 }
 
@@ -53,10 +58,14 @@ fn a_barrier_raises_nothing_for_a_log_truncated_under_it() -> TestResult {
 // Events (contract C12): every accepted operation reported exactly once
 // and as its own, none lost by not being pulled, none of an op its log
 // no longer holds; and the edges the first review of this code found.
+
 #[test]
 fn durable_writes_need_no_sync_and_leave_no_tail_unjudged() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes().with_durable_writes(true))?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let log = rig.add(7)?;
     let from = rig.submitted();
@@ -92,6 +101,7 @@ fn durable_writes_need_no_sync_and_leave_no_tail_unjudged() -> TestResult {
 // under a sync waits for the next; `flushed` rises while later writes
 // are out; a chunk dropped under a barrier is not freed by it; and a
 // change waits for the last one's event to be taken.
+
 // C6, C8: a record whose write was in flight when a barrier's sync was
 // asked for, and landed while the sync was, is not covered by that sync:
 // the next barrier's makes it durable.
@@ -170,6 +180,7 @@ fn a_chunk_dropped_under_a_barrier_is_freed_by_the_next() -> TestResult {
 // From `units/log.rs`:
 // Appending and flushing (contract C5, C6): ops in a chain, one sync for
 // every log, the window and the quotas.
+
 #[test]
 fn one_sync_covers_every_log() -> TestResult {
     let (mut rig, a) = TestRig::with_log()?;
@@ -197,6 +208,7 @@ fn one_sync_covers_every_log() -> TestResult {
 // what it lost, the walk going on from it; an entry that cannot be the
 // lost one refused; a corrupt entry of an open log repaired in place; a
 // hold for a table block surviving the block's rewriting.
+
 #[test]
 fn a_hold_for_a_table_block_survives_the_blocks_rewriting() -> TestResult {
     let (mut rig, a) = TestRig::with_log()?;
@@ -210,7 +222,7 @@ fn a_hold_for_a_table_block_survives_the_blocks_rewriting() -> TestResult {
     must(
         rig.io_mut()
             .inner_mut()
-            .corrupt_medium_bit("/pool", u64::from(TestRig::BLOCK) + 200, 5),
+            .corrupt_medium_bit("/pool", u64::from(BLOCK) + 200, 5),
         "a bit",
     )?;
     let events = rig.open(Policy::Report)?;
@@ -258,15 +270,20 @@ fn a_hold_for_a_table_block_survives_the_blocks_rewriting() -> TestResult {
 // copies an opening could read (C7, C8): the bytes on the disk may still
 // be whole, and an older copy must not win at a later opening over what
 // the set wrote since.
+
 /// A log of identity 7 with entries appended, so that both copies of its
 /// table block hold numbers above its `born`; closed.
+#[expect(
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn appended() -> TestResult<TestRig> {
     let (mut rig, log): (TestRig, Log) = TestRig::with_log()?;
     for fill in 1..=4 {
-        let _ = rig.append(log, 2 * TestRig::BLOCK, fill)?;
+        let _ = rig.append(log, 2 * BLOCK, fill)?;
         let _ = rig.settle()?;
     }
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     Ok(rig)
 }
 
@@ -274,6 +291,10 @@ fn appended() -> TestResult<TestRig> {
 /// both by the barrier that heals it: a later opening finds the slot as
 /// the set wrote it, empty, and not the log an older copy still names.
 #[test]
+#[expect(
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn a_table_block_healed_after_neither_copy_was_read_is_the_one_found() -> TestResult {
     // The table block: block 1 (copy 0) and block 69 (copy 1).
     let (mut rig, events) = opened_unread(appended, &[1, 69])?;
@@ -298,6 +319,7 @@ fn a_table_block_healed_after_neither_copy_was_read_is_the_one_found() -> TestRe
 // again"): an operation the set has taken and the backend has no room
 // for now is kept, tried again from the next `poll`, and completes. No
 // call of its user's is needed, and none is refused for it.
+
 #[test]
 fn a_barriers_table_write_and_its_sync_wait_for_room() -> TestResult {
     let (mut rig, log, from) = ready()?;
@@ -315,7 +337,10 @@ fn a_barriers_table_write_and_its_sync_wait_for_room() -> TestResult {
     rig.call(|logs, io, x| logs.poll(io, x));
     assert_eq!(rig.count(from, Kind::Write), 1, "the table block");
     rig.land_together()?;
-    assert_eq!((rig.count(from, Kind::Sync), rig.io().outstanding()), (0, 0));
+    assert_eq!(
+        (rig.count(from, Kind::Sync), rig.io().outstanding()),
+        (0, 0)
+    );
     assert_eq!(rig.io_mut().refused(), 2, "the sync found no room");
     assert_eq!(rig.logs().flushed(log), Ok(0));
     rig.io_mut().set_room(None);

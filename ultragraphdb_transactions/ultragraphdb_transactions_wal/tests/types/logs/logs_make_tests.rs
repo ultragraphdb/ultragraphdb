@@ -6,20 +6,20 @@
 //! The tests of creating a pool (`src/types/logs/logs_make.rs`, contract C4).
 
 use crate::utils_test::must::must;
-use crate::utils_test::plan::class;
-use crate::utils_test::probe::{fill, try_append, written};
-use crate::utils_test::review::close;
-use crate::utils_test::wide::Wide;
-use longshore_common::io::{Completion, Completions, Io, Token};
-use longshore_common::io::extents::Extent;
 use longshore_common::sim::PlacedFault;
-use longshore_file::{FileError, Span};
+use longshore_file::FileError;
 use longshore_file::check::Kind;
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Event, Extents, Format, Limits, Log, LogClass, Logs, Plain, Policy, RefusedError, TestRig, WalConfig, WalError, WalSizes};
+use ultragraphdb_transactions_wal::{
+    Event, LogClass, Policy, RefusedError, TestRig, WalError, WalSizes,
+};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/create.rs`:
 // Creating a pool (contract C4).
+
 #[test]
 fn a_pool_is_created_and_closed() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes())?;
@@ -50,7 +50,10 @@ fn a_pool_is_not_created_over_a_file() -> TestResult {
     let failed = Event::Failed(WalError::file(FileError::Exists));
     assert_eq!(rig.settle()?, vec![failed]);
     // The set is empty again, and makes a pool elsewhere.
-    assert_eq!(rig.call(|logs, io, x| logs.create(io, x, "/pool-2")), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool-2")),
+        Ok(())
+    );
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     Ok(())
 }
@@ -74,7 +77,7 @@ fn the_table_and_the_records_are_synced_before_the_header_is_written() -> TestRe
         .context("a sync of the fill")?;
     // Before the first sync: the open, the reserve, writes that cover the
     // whole file once, and then the set's own blocks but the header.
-    let block = u64::from(TestRig::BLOCK);
+    let block = u64::from(BLOCK);
     let mut covered = 0u64;
     let mut own = Vec::new();
     for (kind, _, off) in of_pool[..first_sync].iter().copied() {
@@ -94,7 +97,11 @@ fn the_table_and_the_records_are_synced_before_the_header_is_written() -> TestRe
             | Kind::Rename
             | Kind::Unlink
             | Kind::Mkdir
-            | Kind::Other => return Err(TestError::new(format!("{kind:?} before the fill was synced"))),
+            | Kind::Other => {
+                return Err(TestError::new(format!(
+                    "{kind:?} before the fill was synced"
+                )));
+            }
         }
     }
     assert_eq!(covered, bytes, "the whole pool is written through");
@@ -132,7 +139,10 @@ fn power_lost_while_creating_leaves_an_empty_set() -> TestResult {
         Err(RefusedError::not_open())
     );
     // Nothing of the lost creation is held: the next one has every slot.
-    assert_eq!(rig.call(|logs, io, x| logs.create(io, x, "/pool-2")), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool-2")),
+        Ok(())
+    );
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     Ok(())
 }
@@ -142,11 +152,14 @@ fn power_lost_while_creating_leaves_an_empty_set() -> TestResult {
 #[test]
 fn a_pool_the_disk_has_no_room_for_is_not_created() -> TestResult {
     // The simulated disk holds files of up to 1 MiB; this pool is 2 MiB.
-    let class = LogClass::new(2, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK)).with_chunks(4);
-    let large = WalSizes::new(8 * u64::from(TestRig::BLOCK), 64).with_class(class);
+    let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(4);
+    let large = WalSizes::new(8 * u64::from(BLOCK), 64).with_class(class);
     let mut rig = TestRig::new(large)?;
     assert!(rig.config().pool_bytes() > 1 << 20);
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     let events = rig.settle()?;
     let no_room = Event::Failed(WalError::file(FileError::NoSpace));
     assert_eq!(events, vec![no_room]);
@@ -165,7 +178,10 @@ fn created_then_opened(short: Option<u64>) -> TestResult<Vec<Event>> {
             .inner_mut()
             .place_disk_fault(at, PlacedFault::ShortWrite);
     }
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready], "op {short:?} cut short");
     if short.is_some() {
         let cut = rig.io_mut().inner_mut().disk_fault_counters().short_write();
@@ -211,6 +227,7 @@ fn a_write_of_creating_cut_short_is_finished_whole() -> TestResult {
 // writes in flight, the classes and identities `add` takes, and the
 // length of a path. A refusal is typed, submits nothing and keeps no
 // hold (C12, W7).
+
 // The file set keeps a path of `(small buffer − 256) / 2 − 1` bytes
 // (`docs/file.md`): 383 with small buffers of 1,024. One byte more is
 // `BadPath`; 383 is taken, by `create` and by `open`. The path names
@@ -246,18 +263,22 @@ fn a_path_of_the_longest_length_is_taken() -> TestResult {
 // again"): an operation the set has taken and the backend has no room
 // for now is kept, tried again from the next `poll`, and completes. No
 // call of its user's is needed, and none is refused for it.
+
 // The same of a pool's creation and of an opening, whose every step is
 // the set's own: with room for one operation at a time, and none at all
 // every other turn, both come through.
 #[test]
 fn a_pool_is_made_and_opened_with_room_for_one_operation_a_turn() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
-    let squeeze = |set: &mut TestRig| {
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
+    let squeeze = |set: &mut TestRig| -> TestResult<Vec<Event>> {
         let mut events = Vec::new();
         for turn in 0..10_000u32 {
             set.io_mut().set_room(Some(turn % 2));
-            set.turn();
+            set.turn()?;
             events.append(&mut set.drain());
             let done = [Event::Ready, Event::Closed];
             if events.last().is_some_and(|e| done.contains(e)) {
@@ -265,21 +286,21 @@ fn a_pool_is_made_and_opened_with_room_for_one_operation_a_turn() -> TestResult 
             }
         }
         set.io_mut().set_room(None);
-        events
+        Ok(events)
     };
-    assert_eq!(squeeze(&mut rig), vec![Event::Ready]);
+    assert_eq!(squeeze(&mut rig)?, vec![Event::Ready]);
     assert!(rig.io_mut().refused() > 0);
     let log = rig.add(7)?;
     let _: u64 = rig.append(log, 100, 1)?;
     let _: Vec<Event> = rig.settle()?;
     must(rig.call(|logs, io, x| logs.close(io, x)), "close")?;
-    assert_eq!(squeeze(&mut rig), vec![Event::Closed]);
+    assert_eq!(squeeze(&mut rig)?, vec![Event::Closed]);
     let refused = rig.io_mut().refused();
     must(
         rig.call(|logs, io, x| logs.open(io, x, "/pool", Policy::Report)),
         "open",
     )?;
-    let events = squeeze(&mut rig);
+    let events = squeeze(&mut rig)?;
     assert!(rig.io_mut().refused() > refused);
     let (again, report) = TestRig::opened(&events, 0)?;
     assert_eq!((report.prefix(), report.held()), (1, false));
@@ -292,6 +313,7 @@ fn a_pool_is_made_and_opened_with_room_for_one_operation_a_turn() -> TestResult 
 // What the set's calls refuse at once (contract C12): each refusal
 // typed, with nothing submitted and nothing held, and the call taken
 // once what was wrong is put right.
+
 #[test]
 fn a_path_is_neither_empty_nor_longer_than_the_set_keeps() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes())?;
@@ -308,7 +330,10 @@ fn a_path_is_neither_empty_nor_longer_than_the_set_keeps() -> TestResult {
     assert_eq!(rig.call(|logs, io, x| logs.create(io, x, "/po\0ol")), bad);
     assert_eq!(rig.submitted(), 0, "nothing was submitted");
     // The set is as it was: it takes a pool.
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     Ok(())
 }

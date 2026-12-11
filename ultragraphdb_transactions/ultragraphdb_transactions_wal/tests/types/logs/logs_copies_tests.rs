@@ -7,17 +7,21 @@
 
 use crate::utils_test::copies::{closed_with_records, damage, open_noting};
 use crate::utils_test::must::must;
-use crate::utils_test::plan::{class, sizes};
-use crate::utils_test::probe::{ENTRY_AT, TABLE_AT, close, closed, flip, forge, newest_table, place_of, written};
 use crate::utils_test::probe;
-use crate::utils_test::read_back::read;
-use crate::utils_test::reopened::reopened;
-use crate::utils_test::review::close;
+use crate::utils_test::probe::{
+    ENTRY_AT, TABLE_AT, close, closed, forge, newest_table, place_of, written,
+};
+use crate::utils_test::review::close_settled;
 use longshore_common::io::{Io, Op};
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Log, LogClass, Part, Policy, TestRig, WalError, WalSizes};
+use ultragraphdb_tool_bdd::{TestError, TestResult};
+use ultragraphdb_transactions_wal::{
+    Copies, Event, Log, LogClass, Part, Policy, TestRig, WalSizes,
+};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/copies.rs`:
 // Two copies of every block beside the chunks (contract C7, C8, W11):
@@ -27,19 +31,23 @@ use ultragraphdb_transactions_wal::{Copies, Event, Log, LogClass, Part, Policy, 
 // table block lost in both makes its slots unreadable and leaves the
 // other blocks' logs; a record lost in both is reported with the log, its
 // area empty, until its user sets one again.
+
 /// Two logs of one class in the table's first block, one of another in
 /// its second, each with an entry; closed.
 fn two_blocks() -> TestResult<(TestRig, [Log; 3])> {
-    let class = |logs| LogClass::new(logs, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK)).with_chunks(2);
-    let sizes = WalSizes::new(8 * u64::from(TestRig::BLOCK), 6)
+    let class = |logs| LogClass::new(logs, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(2);
+    let sizes = WalSizes::new(8 * u64::from(BLOCK), 6)
         .with_class(class(2))
         .with_class(class(1));
     let mut rig = TestRig::new(sizes)?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let mut logs = Vec::new();
     for (of, identity) in [(0, 7), (0, 8), (1, 9)] {
-        let log = must(rig.call(|logs, io, x| logs.add(io, x, of, identity)), "add")?;
+        let log = must(rig.call(|set, io, x| set.add(io, x, of, identity)), "add")?;
         assert_eq!(rig.settle()?, vec![Event::Added { log }]);
         let _: u64 = rig.append(log, 100, 1)?;
         let _: Vec<Event> = rig.settle()?;
@@ -127,7 +135,10 @@ fn a_record_lost_in_both_copies_is_reported_until_one_is_set() -> TestResult {
     assert_eq!(rig.settle()?, vec![Event::RecordSet { log: found }]);
     // Neither copy was read, so both are written (C8), copy 0 first:
     // both verify at the next opening and at the one after.
-    let places = [0, 1].map(|copy| place_of(&rig, Part::Record(copy, found.slot()))?);
+    let places = [0, 1]
+        .into_iter()
+        .map(|copy| place_of(&rig, Part::Record(copy, found.slot())))
+        .collect::<TestResult<Vec<u64>>>()?;
     let wrote = written(&rig, from, Kind::Write);
     assert_eq!(wrote, places.to_vec());
     for copies in [Copies::Two, Copies::Two] {
@@ -165,13 +176,17 @@ fn a_table_copy_with_an_entry_out_of_bounds_does_not_verify() -> TestResult {
 // number, as creating leaves them (`copies.rs`): copy 0, whichever copy
 // was read first. Opening writes the copy it took again, in place, so
 // the place it writes says which it took.
+
 /// A pool just made, with no log and no barrier since: every block
 /// beside the chunks has two copies of one number. Opened after a power
 /// loss with the `fail`-th operation of the opening failed, if any; the
 /// blocks it wrote.
 fn fresh_opened(fail: Option<u64>) -> TestResult<(TestRig, Vec<u64>)> {
     let mut rig = TestRig::new(TestRig::sizes())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     rig.power_loss();
     let n = rig.submitted();
@@ -194,7 +209,9 @@ fn fresh_opened(fail: Option<u64>) -> TestResult<(TestRig, Vec<u64>)> {
             Part::Record(0, 0),
             Part::Record(1, 0),
         ]
-        .map(|p| place_of(&rig, p)?);
+        .into_iter()
+        .map(|p| place_of(&rig, p))
+        .collect::<TestResult<Vec<u64>>>()?;
         assert!(block.is_some_and(|b| parts.contains(&b)), "{failed:?}");
     }
     let wrote = written(&rig, n, Kind::Write);
@@ -235,6 +252,7 @@ fn of_two_copies_with_one_number_copy_0_is_taken() -> TestResult {
 // table block or a record whose number is the highest there is does not
 // verify, as no set wrote it, and its other copy is read; and a number
 // one below it makes nothing overflow.
+
 /// The first block of slot 0's record, in copy 0 and in copy 1: after the
 /// header and the table's one block, on either side of the chunks.
 const RECORD_AT: [u64; 2] = [2, 70];
@@ -242,7 +260,7 @@ const RECORD_AT: [u64; 2] = [2, 70];
 /// The eight bytes at `at` of the block the set wrote last among
 /// `blocks`, as it staged it, and that block.
 fn last_written(rig: &mut TestRig, blocks: [u64; 2], at: usize) -> TestResult<(u64, u64)> {
-    let block = u64::from(TestRig::BLOCK);
+    let block = u64::from(BLOCK);
     let last = rig
         .io()
         .since(0)
@@ -260,7 +278,9 @@ fn last_written(rig: &mut TestRig, blocks: [u64; 2], at: usize) -> TestResult<(u
         })
         .last();
     let Some((written, buf, off)) = last else {
-        return Err(TestError::new(format!("no block of {blocks:?} was written")))
+        return Err(TestError::new(format!(
+            "no block of {blocks:?} was written"
+        )));
     };
     let from = off as usize + at;
     let mut number = [0u8; 8];
@@ -297,7 +317,7 @@ fn a_table_block_numbered_with_the_highest_number_does_not_verify() -> TestResul
 /// [`a_table_block_numbered_with_the_highest_number_does_not_verify`],
 /// with the number `highest`.
 fn table_numbered(highest: u64) -> TestResult {
-    let (mut rig, log) = probe::closed(3);
+    let (mut rig, log) = probe::closed(3)?;
     let (number, block) = last_written(&mut rig, TABLE_AT, 8)?;
     assert!(number > 0 && number < 100, "{number}");
     renumber(&mut rig, block, 8, number, highest)?;
@@ -332,7 +352,7 @@ fn table_numbered(highest: u64) -> TestResult {
 // number).
 #[test]
 fn barriers_go_on_from_a_number_next_to_the_highest() -> TestResult {
-    let (mut rig, log) = probe::closed(3);
+    let (mut rig, log) = probe::closed(3)?;
     let (number, block) = last_written(&mut rig, TABLE_AT, 8)?;
     renumber(&mut rig, block, 8, number, (1u64 << 63) - 3)?;
     let events = rig.open(Policy::Report)?;
@@ -366,7 +386,7 @@ fn a_record_numbered_with_the_highest_number_does_not_verify() -> TestResult {
             "record",
         )?;
         assert_eq!(rig.settle()?, vec![Event::RecordSet { log }]);
-        probe::close(&mut rig);
+        probe::close(&mut rig)?;
         let (number, block) = last_written(&mut rig, RECORD_AT, at)?;
         assert_eq!(number, 1, "the first record, of the first log");
         renumber(&mut rig, block, at, number, highest)?;
@@ -394,11 +414,11 @@ fn a_record_numbered_with_the_highest_number_does_not_verify() -> TestResult {
 
 /// The `born` of the log in `slot` as the last table block written since
 /// the `from`-th operation has it.
-fn born_of(rig: &mut TestRig, from: u64, slot: u32) -> u64 {
-    let entry = probe::entry_written(rig, from, slot);
+fn born_of(rig: &mut TestRig, from: u64, slot: u32) -> TestResult<u64> {
+    let entry = probe::entry_written(rig, from, slot)?;
     let mut born = [0u8; 8];
     born.copy_from_slice(&entry[16..24]);
-    u64::from_le_bytes(born)
+    Ok(u64::from_le_bytes(born))
 }
 
 // C7, C8: the set's barrier numbers go on above every record's `born`.
@@ -410,7 +430,7 @@ fn barriers_go_on_above_a_records_born() -> TestResult {
     let (mut rig, first) = TestRig::with_log()?;
     // Barriers enough that the numbers of a set that forgot them would
     // come to the `born` of the slot's next log.
-    probe::fill(&mut rig, first, 4);
+    probe::fill(&mut rig, first, 4)?;
     assert_eq!(rig.call(|logs, io, x| logs.remove(io, x, first)), Ok(()));
     let _: Vec<Event> = rig.settle()?;
     let log = rig.add(8)?;
@@ -420,10 +440,10 @@ fn barriers_go_on_above_a_records_born() -> TestResult {
         "record",
     )?;
     assert_eq!(rig.settle()?, vec![Event::RecordSet { log }]);
-    probe::close(&mut rig);
+    probe::close(&mut rig)?;
     let (born, _) = last_written(&mut rig, RECORD_AT, 24)?;
     for block in TABLE_AT {
-        probe::flip(&mut rig, block, 200, 3);
+        probe::flip(&mut rig, block, 200, 3)?;
     }
     let events = rig.open(Policy::Report)?;
     assert!(
@@ -438,12 +458,12 @@ fn barriers_go_on_above_a_records_born() -> TestResult {
         let from = rig.submitted();
         let fresh = rig.add(100 + round)?;
         assert_eq!(fresh.slot(), 0);
-        let now = born_of(&mut rig, from, 0);
+        let now = born_of(&mut rig, from, 0)?;
         if now >= born {
             let again = rig.reopen(Policy::Report)?;
             let (found, _) = TestRig::opened(&again, 0)?;
             assert_eq!(rig.logs().record(found), Ok(&b""[..]), "born {now}");
-            return;
+            return Ok(());
         }
         if (born - now) % 2 == 1 && !stepped {
             // A log of the other slot.
@@ -453,19 +473,24 @@ fn barriers_go_on_above_a_records_born() -> TestResult {
         assert_eq!(rig.call(|logs, io, x| logs.remove(io, x, fresh)), Ok(()));
         let _: Vec<Event> = rig.settle()?;
     }
-    return Err(TestError::new(format!("no log was born at {born}")));
-    Ok(())
+    Err(TestError::new(format!("no log was born at {born}")))
 }
 
 // From `units/review/records.rs`:
 // The review's findings on records: barrier numbers against a record's
 // `born`, a read of a record copy that fails once, and a record lost in
 // both copies.
+
 /// R2b: one transient read error on a record copy. The defect it
 /// reproduced: the newest record was replaced by the older. A read that
 /// fails at opening is read once more before it is judged (C7), so the
 /// record is kept, from both copies, at that opening and the next.
 #[test]
+#[expect(
+    clippy::let_underscore_untyped,
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r2b_one_failed_read_of_a_record_copy_keeps_the_record() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     for area in [&b"one"[..], &b"two"[..]] {
@@ -475,7 +500,7 @@ fn r2b_one_failed_read_of_a_record_copy_keeps_the_record() -> TestResult {
         );
         let _ = rig.settle()?;
     }
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     let n = rig.io().submitted();
     // A clean opening first, to learn the numbers of its reads.
     let events = rig.open(Policy::Report)?;
@@ -488,15 +513,15 @@ fn r2b_one_failed_read_of_a_record_copy_keeps_the_record() -> TestResult {
             reads.push((s.number() - n, off));
         }
     }
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     // records of slot 0: block 2 (copy 0) and block 70 (copy 1)
     for target in [2u64, 70] {
         let rel = reads
             .iter()
-            .find(|(_, off)| *off == Some(target * u64::from(TestRig::BLOCK)))
+            .find(|(_, off)| *off == Some(target * u64::from(BLOCK)))
             .map(|r| r.0);
         let Some(rel) = rel else {
-            return Err(TestError::new(format!("no read of block {target}")))
+            return Err(TestError::new(format!("no read of block {target}")));
         };
         let n = rig.io().submitted();
         rig.io_mut()
@@ -505,16 +530,16 @@ fn r2b_one_failed_read_of_a_record_copy_keeps_the_record() -> TestResult {
         let events = rig.open(Policy::Report)?;
         // The fault fell on the read of that copy.
         let read = rig.io().at(n + rel).map(|s| s.describe().2);
-        assert_eq!(read, Some(Some(target * u64::from(TestRig::BLOCK))));
+        assert_eq!(read, Some(Some(target * u64::from(BLOCK))));
         let (l, report) = TestRig::opened(&events, 0)?;
         assert_eq!(report.record(), Copies::Two, "block {target}: {report:?}");
         assert_eq!(rig.logs().record(l), Ok(&b"two"[..]), "block {target}");
-        let _ = close(&mut rig)?;
+        let _ = close_settled(&mut rig)?;
         let events = rig.open(Policy::Report)?;
         let (l, report) = TestRig::opened(&events, 0)?;
         assert_eq!(report.record(), Copies::Two, "block {target}: {report:?}");
         assert_eq!(rig.logs().record(l), Ok(&b"two"[..]), "block {target}");
-        let _ = close(&mut rig)?;
+        let _ = close_settled(&mut rig)?;
     }
     Ok(())
 }

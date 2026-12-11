@@ -6,31 +6,37 @@
 //! The tests of appending (`src/types/logs/logs_append.rs`, contract C5): entries in a chain,
 //! sealed or checked against it, placed in their chunks, and what is refused.
 
-use crate::utils_test::full_area::full;
 use crate::utils_test::must::must;
-use crate::utils_test::plan::{class, sizes};
 use crate::utils_test::probe::{CHUNKS, fill, sum_of, written};
-use crate::utils_test::read_back::read;
 use crate::utils_test::reopened::reopened;
-use longshore_common::io::{Completion, Io, Token};
+use longshore_common::io::Io;
 use longshore_common::io::extents::Extent;
-use longshore_file::{FileError, Span};
+use longshore_file::Span;
 use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Format, Log, LogClass, Plain, PlainBody, Policy, RefusedError, Report, TestRig, WalError, WalSizes};
+use ultragraphdb_tool_bdd::{TestError, TestResult};
+use ultragraphdb_transactions_wal::{
+    Event, Format, Log, LogClass, Plain, PlainBody, Policy, RefusedError, TestRig, WalSizes,
+};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/empty.rs`:
 // The corners of a log (contract C4, C10): a log with no entry through
 // every call and an opening; a log of one entry trimmed to none; an
 // entry that fills its chunk exactly, and one that ends a block short of
 // it.
+
 /// A set whose entries are up to a chunk of eight blocks, in a window of
 /// two; a log of it.
 fn of_whole_chunks() -> TestResult<(TestRig, Log)> {
-    let chunk = u64::from(TestRig::CHUNK_BLOCKS) * u64::from(TestRig::BLOCK);
-    let class = LogClass::new(2, TestRig::CHUNK_BLOCKS * TestRig::BLOCK, 2 * chunk).with_chunks(4);
+    let chunk = u64::from(TestRig::CHUNK_BLOCKS) * u64::from(BLOCK);
+    let class = LogClass::new(2, TestRig::CHUNK_BLOCKS * BLOCK, 2 * chunk).with_chunks(4);
     let mut rig = TestRig::new(WalSizes::new(chunk, 8).with_class(class))?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, [Event::Ready]);
     let log = rig.add(7)?;
     Ok((rig, log))
@@ -43,9 +49,9 @@ fn of_whole_chunks() -> TestResult<(TestRig, Log)> {
 fn an_entry_fills_its_chunk_exactly_or_ends_a_block_short() -> TestResult {
     let (mut rig, log) = of_whole_chunks()?;
     let from = rig.submitted();
-    let chunk = TestRig::CHUNK_BLOCKS * TestRig::BLOCK;
+    let chunk = TestRig::CHUNK_BLOCKS * BLOCK;
     // A whole chunk, twice; seven blocks and one; seven blocks and two.
-    let sizes = [chunk, chunk, 7 * TestRig::BLOCK, 100, 7 * TestRig::BLOCK, 2 * TestRig::BLOCK];
+    let sizes = [chunk, chunk, 7 * BLOCK, 100, 7 * BLOCK, 2 * BLOCK];
     for (op, size) in (1..).zip(sizes) {
         if op == 6 {
             // Four chunks are the quota: the first two are trimmed away,
@@ -83,12 +89,13 @@ fn an_entry_fills_its_chunk_exactly_or_ends_a_block_short() -> TestResult {
 // Events (contract C12): every accepted operation reported exactly once
 // and as its own, none lost by not being pulled, none of an op its log
 // no longer holds; and the edges the first review of this code found.
+
 #[test]
 fn an_entry_that_does_not_fit_its_chunks_end_opens_the_next() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     // A chunk of eight blocks: three entries of two, one of one, and the
     // next of two does not fit the block that is left.
-    let sizes = [2 * TestRig::BLOCK, 2 * TestRig::BLOCK, 2 * TestRig::BLOCK, 100, 2 * TestRig::BLOCK];
+    let sizes = [2 * BLOCK, 2 * BLOCK, 2 * BLOCK, 100, 2 * BLOCK];
     let from = rig.submitted();
     for (fill, size) in (1..).zip(sizes) {
         let _: u64 = rig.append(log, size, fill)?;
@@ -110,7 +117,7 @@ fn an_entry_that_does_not_fit_its_chunks_end_opens_the_next() -> TestResult {
     assert_eq!((report.prefix(), report.held()), (5, false));
     let (extent, _) = rig.entry(100, 0)?;
     for (op, size) in (1..).zip(sizes) {
-        let into = (extent, 0, 2 * TestRig::BLOCK);
+        let into = (extent, 0, 2 * BLOCK);
         assert_eq!(
             rig.call(|logs, io, x| logs.read(io, x, again, op, into)),
             Ok(())
@@ -134,14 +141,18 @@ fn an_entry_that_does_not_fit_its_chunks_end_opens_the_next() -> TestResult {
 // writes in flight, the classes and identities `add` takes, and the
 // length of a path. A refusal is typed, submits nothing and keeps no
 // hold (C12, W7).
+
 /// A set whose logs hold at most `entries` entries each, in quotas of
 /// four chunks of eight blocks; a log of it.
 fn with_entries(entries: u32) -> TestResult<(TestRig, ultragraphdb_transactions_wal::Log)> {
-    let class = LogClass::new(2, 2 * TestRig::BLOCK, 6 * u64::from(TestRig::BLOCK))
+    let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK))
         .with_chunks(4)
         .with_entries(entries);
-    let mut rig = TestRig::new(WalSizes::new(8 * u64::from(TestRig::BLOCK), 8).with_class(class))?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    let mut rig = TestRig::new(WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class))?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, [Event::Ready]);
     let log = rig.add(7)?;
     Ok((rig, log))
@@ -181,7 +192,10 @@ fn a_log_at_its_entries_quota_is_full_until_it_trims() -> TestResult {
 #[test]
 fn entry_writes_in_flight_are_at_most_those_planned() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes().with_writes(2))?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, [Event::Ready]);
     let (a, b) = (rig.add(7)?, rig.add(8)?);
     assert_eq!(rig.append(a, 100, 1)?, 1);
@@ -202,13 +216,17 @@ fn entry_writes_in_flight_are_at_most_those_planned() -> TestResult {
     assert_eq!(rig.append(a, 100, 2)?, 2);
     assert_eq!(rig.append(b, 100, 2)?, 2);
     let _: Vec<Event> = rig.settle()?;
-    assert_eq!((rig.logs().flushed(a), rig.logs().flushed(b)), (Ok(2), Ok(2)));
+    assert_eq!(
+        (rig.logs().flushed(a), rig.logs().flushed(b)),
+        (Ok(2), Ok(2))
+    );
     Ok(())
 }
 
 // From `units/log.rs`:
 // Appending and flushing (contract C5, C6): ops in a chain, one sync for
 // every log, the window and the quotas.
+
 #[test]
 fn entries_are_appended_in_a_chain_and_flushed_by_one_barrier() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
@@ -244,9 +262,9 @@ fn an_append_is_refused_beyond_the_window_and_taken_after_a_flush() -> TestResul
     let (mut rig, log) = TestRig::with_log()?;
     // The window is six blocks: three entries of two reach it exactly.
     for fill in 1..=3 {
-        let _: u64 = rig.append(log, 2 * TestRig::BLOCK, fill)?;
+        let _: u64 = rig.append(log, 2 * BLOCK, fill)?;
     }
-    let (extent, spans) = rig.entry(2 * TestRig::BLOCK, 4)?;
+    let (extent, spans) = rig.entry(2 * BLOCK, 4)?;
     let before = rig.submitted();
     let refused = rig.call(|logs, io, x| logs.append(io, x, log, &spans));
     assert_eq!(refused, Err(RefusedError::window()));
@@ -276,11 +294,11 @@ fn the_window_counts_the_dead_space_a_chunks_end_leaves() -> TestResult {
     }
     assert_eq!(rig.logs().flushed(log), Ok(7));
     // One dead block and two: three of the six. Then five.
-    assert_eq!(rig.append(log, 2 * TestRig::BLOCK, 8)?, 8);
-    assert_eq!(rig.append(log, 2 * TestRig::BLOCK, 9)?, 9);
+    assert_eq!(rig.append(log, 2 * BLOCK, 8)?, 8);
+    assert_eq!(rig.append(log, 2 * BLOCK, 9)?, 9);
     // Two more would be seven, one beyond the window; without the dead
     // block they would be six, and taken.
-    let (extent, spans) = rig.entry(2 * TestRig::BLOCK, 10)?;
+    let (extent, spans) = rig.entry(2 * BLOCK, 10)?;
     let before = rig.submitted();
     let refused = rig.call(|logs, io, x| logs.append(io, x, log, &spans));
     assert_eq!(refused, Err(RefusedError::window()));
@@ -298,10 +316,10 @@ fn a_log_at_its_quota_is_full_until_it_trims() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     // Four chunks of eight blocks: sixteen entries of two blocks.
     for n in 1..=16u64 {
-        assert_eq!(rig.append(log, 2 * TestRig::BLOCK, 9)?, n);
+        assert_eq!(rig.append(log, 2 * BLOCK, 9)?, n);
         let _: Vec<Event> = rig.settle()?;
     }
-    let (extent, spans) = rig.entry(2 * TestRig::BLOCK, 9)?;
+    let (extent, spans) = rig.entry(2 * BLOCK, 9)?;
     let before = rig.submitted();
     let full = rig.call(|logs, io, x| logs.append(io, x, log, &spans));
     assert_eq!(full, Err(RefusedError::full()));
@@ -334,7 +352,10 @@ fn a_sealed_entry_is_taken_only_in_the_chain() -> TestResult {
     let other = rig.add(7 + 1)?;
     // Sealed by one log, with the first op and its identity.
     let (extent, spans) = rig.entry(300, 5)?;
-    assert_eq!(rig.call(|logs, io, x| logs.append(io, x, log, &spans)), Ok(1));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.append(io, x, log, &spans)),
+        Ok(1)
+    );
     let _: Vec<Event> = rig.settle()?;
     // Another identity: not the other log's entry.
     let refused = rig.call(|logs, io, x| logs.append_sealed(io, x, other, &spans));
@@ -351,12 +372,12 @@ fn a_sealed_entry_is_taken_only_in_the_chain() -> TestResult {
 fn spans_that_are_no_entry_are_refused() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     // Larger than the class's largest entry.
-    let (wide, three) = rig.entry(3 * TestRig::BLOCK, 1)?;
+    let (wide, three) = rig.entry(3 * BLOCK, 1)?;
     let large = rig.call(|logs, io, x| logs.append(io, x, log, &three));
     assert_eq!(large, Err(RefusedError::too_large()));
     let _: bool = must(rig.x_mut().release(wide), "release")?;
     // A size that fills one block, in spans of two.
-    let (extent, spans) = rig.entry(2 * TestRig::BLOCK, 1)?;
+    let (extent, spans) = rig.entry(2 * BLOCK, 1)?;
     rig.io_mut().buf(extent.buf())[40..44].copy_from_slice(&100u32.to_le_bytes());
     let refused = rig.call(|logs, io, x| logs.append(io, x, log, &spans));
     assert_eq!(refused, Err(RefusedError::unaligned()));
@@ -374,6 +395,7 @@ fn spans_that_are_no_entry_are_refused() -> TestResult {
 // and both its checksums hold; anything else is `Chain`, with nothing
 // submitted and nothing held. One that is taken is written as it is,
 // flushed, read back and found again.
+
 /// An entry of 300 bytes filled with `fill`, sealed with `op`, `parent`
 /// and `identity`; then `spoil`ed, a byte of it flipped, if given.
 fn sealed_as(
@@ -500,11 +522,17 @@ fn a_new_logs_first_sealed_entry_is_op_1_with_parent_0() -> TestResult {
 // What the set's calls refuse at once (contract C12): each refusal
 // typed, with nothing submitted and nothing held, and the call taken
 // once what was wrong is put right.
+
 /// Append an entry whose header gives `size`, in one span of `blocks`
 /// blocks; what the set said to it.
-fn append_of(rig: &mut TestRig, log: Log, size: u32, blocks: u32) -> TestResult<Result<u64, RefusedError>> {
+fn append_of(
+    rig: &mut TestRig,
+    log: Log,
+    size: u32,
+    blocks: u32,
+) -> TestResult<Result<u64, RefusedError>> {
     let (extent, _) = rig.entry(64, 0)?;
-    let len = blocks * TestRig::BLOCK;
+    let len = blocks * BLOCK;
     rig.io_mut().buf(extent.buf())[40..44].copy_from_slice(&size.to_le_bytes());
     let spans = [Span::Extent { extent, at: 0, len }];
     let taken = rig.call(|logs, io, x| logs.append(io, x, log, &spans));
@@ -530,9 +558,9 @@ fn a_size_below_the_header_is_refused() -> TestResult {
     assert_eq!(append_of(&mut rig, log, 64, 1)?, Ok(1));
     // One byte more than the class takes, and far more.
     let over = Err(RefusedError::too_large());
-    assert_eq!(append_of(&mut rig, log, 2 * TestRig::BLOCK + 1, 3)?, over);
+    assert_eq!(append_of(&mut rig, log, 2 * BLOCK + 1, 3)?, over);
     assert_eq!(append_of(&mut rig, log, u32::MAX, 1)?, over);
-    assert_eq!(append_of(&mut rig, log, 2 * TestRig::BLOCK, 2)?, Ok(2));
+    assert_eq!(append_of(&mut rig, log, 2 * BLOCK, 2)?, Ok(2));
     let events = rig.settle()?;
     assert_eq!(events.last(), Some(&Event::Flushed { log, op: 2 }));
     Ok(())
@@ -541,12 +569,12 @@ fn a_size_below_the_header_is_refused() -> TestResult {
 /// An entry of `spans` blocks in as many spans of one extent, its body
 /// filled with `fill`.
 fn in_spans(rig: &mut TestRig, spans: u32, fill: u8) -> TestResult<(Extent, Vec<Span>)> {
-    let (extent, _) = rig.entry(spans * TestRig::BLOCK, fill)?;
+    let (extent, _) = rig.entry(spans * BLOCK, fill)?;
     let list = (0..spans)
         .map(|k| Span::Extent {
             extent,
-            at: k * TestRig::BLOCK,
-            len: TestRig::BLOCK,
+            at: k * BLOCK,
+            len: BLOCK,
         })
         .collect();
     Ok((extent, list))
@@ -555,9 +583,12 @@ fn in_spans(rig: &mut TestRig, spans: u32, fill: u8) -> TestResult<(Extent, Vec<
 // An entry lies in at most the spans planned: four by default.
 #[test]
 fn an_entry_in_more_spans_than_planned_is_refused() -> TestResult {
-    let class = LogClass::new(2, 5 * TestRig::BLOCK, 10 * u64::from(TestRig::BLOCK)).with_chunks(4);
-    let mut rig = TestRig::new(WalSizes::new(8 * u64::from(TestRig::BLOCK), 8).with_class(class))?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    let class = LogClass::new(2, 5 * BLOCK, 10 * u64::from(BLOCK)).with_chunks(4);
+    let mut rig = TestRig::new(WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class))?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let log = rig.add(7)?;
     let (extent, five) = in_spans(&mut rig, 5, 1)?;
@@ -570,21 +601,24 @@ fn an_entry_in_more_spans_than_planned_is_refused() -> TestResult {
     assert_eq!(rig.x().holds(extent), Some(1), "no hold is kept");
     let _: bool = must(rig.x_mut().release(extent), "release")?;
     let (whole, four) = in_spans(&mut rig, 4, 2)?;
-    assert_eq!(rig.call(|logs, io, x| logs.append(io, x, log, &four)), Ok(1));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.append(io, x, log, &four)),
+        Ok(1)
+    );
     let _: bool = must(rig.x_mut().release(whole), "release")?;
     rig.drive()?;
     let flushed = [Event::Landed { log, op: 1 }, Event::Flushed { log, op: 1 }];
     assert_eq!(rig.drain(), flushed);
     // The body was fed span by span: the entry reads back and verifies.
     let Some(into) = rig.x_mut().take() else {
-        return Err(TestError::new(format!("no extent left to read into")))
+        return Err(TestError::new(format!("no extent left to read into")));
     };
-    let range = (into, 0, 4 * TestRig::BLOCK);
+    let range = (into, 0, 4 * BLOCK);
     must(
         rig.call(|logs, io, x| logs.read(io, x, log, 1, range)),
         "read",
     )?;
-    let result = Ok(4 * TestRig::BLOCK);
+    let result = Ok(4 * BLOCK);
     assert_eq!(rig.settle()?, vec![Event::Read { log, op: 1, result }]);
     let _: bool = must(rig.x_mut().release(into), "release")?;
     Ok(())
@@ -601,7 +635,10 @@ fn a_buffer_given_back_is_refused_as_an_extent() -> TestResult {
     let _: bool = must(rig.x_mut().release(extent), "release")?;
     let before = rig.submitted();
     let stale = Err(RefusedError::extent());
-    assert_eq!(rig.call(|logs, io, x| logs.append(io, x, log, &spans)), stale);
+    assert_eq!(
+        rig.call(|logs, io, x| logs.append(io, x, log, &spans)),
+        stale
+    );
     assert_eq!(
         rig.call(|logs, io, x| logs.append_sealed(io, x, log, &spans)),
         stale
@@ -611,7 +648,7 @@ fn a_buffer_given_back_is_refused_as_an_extent() -> TestResult {
         0,
         "nothing was sealed into it"
     );
-    let into = (extent, 0, TestRig::BLOCK);
+    let into = (extent, 0, BLOCK);
     assert_eq!(
         rig.call(|logs, io, x| logs.read(io, x, log, 1, into)),
         Err(RefusedError::extent())

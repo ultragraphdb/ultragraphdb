@@ -8,23 +8,28 @@
 
 use crate::utils_test::flight::{give, settle_keeping, token_of};
 use crate::utils_test::must::must;
-use crate::utils_test::plan::class;
-use crate::utils_test::probe::{CHUNKS, ENTRY_AT, TABLE_AT, block_of, close, closed, entry_written, fill, flip, forge, newest_table, repair_with, try_append, unconfirmed, written};
+use crate::utils_test::probe::{
+    CHUNKS, TABLE_AT, block_of, close, closed, entry_written, fill, flip, newest_table, try_append,
+    written,
+};
 use crate::utils_test::read_back::read;
 use crate::utils_test::reopened::reopened;
-use crate::utils_test::review::{close, unconfirmed};
+use crate::utils_test::review::{close_settled, op_1_unconfirmed};
 use crate::utils_test::wide::{Wide, wide_append};
-use longshore_common::io::{Completion, Io, Token};
-use longshore_common::io::extents::Extent;
-use longshore_common::sim::{DiskFaults, PlacedFault};
-use longshore_file::{FileError, Span};
-use longshore_file::check::{Kind, Submitted};
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{ConfigError, Copies, Event, Extents, Format, Log, LogClass, Logs, Plain, PlainBody, Policy, RefusedError, Report, TestRig, WalConfig, WalError, WalErrorEnum, WalSizes};
+use longshore_common::io::Io;
+use longshore_file::check::Kind;
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{
+    Copies, Event, Format, Log, Plain, Policy, RefusedError, TestRig,
+};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/change.rs`:
 // Changes of a log's entry in the table (contract C10), records (C8),
 // reads (C9), closing (C12) and poisoning (C11).
+
 #[test]
 fn a_truncated_log_ends_there_and_takes_appends_at_its_new_end() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
@@ -45,8 +50,14 @@ fn a_truncated_log_ends_there_and_takes_appends_at_its_new_end() -> TestResult {
         "no append until the truncation is durable"
     );
     assert_eq!(rig.settle()?, vec![Event::Truncated { log }]);
-    assert_eq!((rig.logs().last(log), rig.logs().flushed(log)), (Ok(2), Ok(2)));
-    assert_eq!(rig.call(|logs, io, x| logs.append(io, x, log, &spans)), Ok(3));
+    assert_eq!(
+        (rig.logs().last(log), rig.logs().flushed(log)),
+        (Ok(2), Ok(2))
+    );
+    assert_eq!(
+        rig.call(|logs, io, x| logs.append(io, x, log, &spans)),
+        Ok(3)
+    );
     let _: bool = must(rig.x_mut().release(extent), "release")?;
     let _: Vec<Event> = rig.settle()?;
     let (result, bytes) = read(&mut rig, log, 3)?;
@@ -56,7 +67,7 @@ fn a_truncated_log_ends_there_and_takes_appends_at_its_new_end() -> TestResult {
         "the new entry, at the old one's place"
     );
     let (into, _) = rig.entry(100, 0)?;
-    let gone = rig.call(|logs, io, x| logs.read(io, x, log, 4, (into, 0, TestRig::BLOCK)));
+    let gone = rig.call(|logs, io, x| logs.read(io, x, log, 4, (into, 0, BLOCK)));
     assert_eq!(gone, Err(RefusedError::range()));
     let _: bool = must(rig.x_mut().release(into), "release")?;
     Ok(())
@@ -74,7 +85,10 @@ fn a_truncation_waits_for_the_logs_writes_in_flight() -> TestResult {
         !events.iter().any(|e| matches!(e, Event::Flushed { .. })),
         "{events:?}"
     );
-    assert_eq!((rig.logs().last(log), rig.logs().flushed(log)), (Ok(0), Ok(0)));
+    assert_eq!(
+        (rig.logs().last(log), rig.logs().flushed(log)),
+        (Ok(0), Ok(0))
+    );
     assert_eq!(rig.append(log, 100, 3)?, 1);
     let after = rig.settle()?;
     assert!(after.contains(&Event::Flushed { log, op: 1 }), "{after:?}");
@@ -160,7 +174,10 @@ fn a_trim_above_flushed_is_refused_though_the_log_holds_the_op() -> TestResult {
     let _: u64 = rig.append(log, 100, 1)?;
     let _: Vec<Event> = rig.settle()?;
     let _: u64 = rig.append(log, 100, 2)?;
-    assert_eq!((rig.logs().flushed(log), rig.logs().last(log)), (Ok(1), Ok(2)));
+    assert_eq!(
+        (rig.logs().flushed(log), rig.logs().last(log)),
+        (Ok(1), Ok(2))
+    );
     assert_eq!(
         rig.call(|logs, io, x| logs.trim(io, x, log, 2)),
         Err(RefusedError::range()),
@@ -177,6 +194,7 @@ fn a_trim_above_flushed_is_refused_though_the_log_holds_the_op() -> TestResult {
 // every call and an opening; a log of one entry trimmed to none; an
 // entry that fills its chunk exactly, and one that ends a block short of
 // it.
+
 // C10: a trim through the last op leaves a log with no entry, which owns
 // no chunk once the trim's barrier is done, and opens so.
 #[test]
@@ -214,6 +232,7 @@ fn a_log_of_one_entry_trimmed_through_it_holds_none() -> TestResult {
 // Events (contract C12): every accepted operation reported exactly once
 // and as its own, none lost by not being pulled, none of an op its log
 // no longer holds; and the edges the first review of this code found.
+
 #[test]
 fn the_last_op_is_never_the_highest_number() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
@@ -244,7 +263,10 @@ fn the_last_op_is_never_the_highest_number() -> TestResult {
     let _: bool = must(rig.x_mut().release(extent), "release")?;
     let _: Vec<Event> = rig.settle()?;
     // Its entry in the table verifies with ops at the edge.
-    assert_eq!(rig.call(|logs, io, x| logs.trim(io, x, log, top - 1)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.trim(io, x, log, top - 1)),
+        Ok(())
+    );
     assert_eq!(rig.settle()?, vec![Event::Trimmed { log }]);
     let events = rig.reopen(Policy::Report)?;
     let (_, report) = TestRig::opened(&events, log.slot())?;
@@ -275,7 +297,11 @@ fn a_log_trimmed_through_its_last_op_goes_on_in_a_new_chunk() -> TestResult {
     // Its next entry opens a chunk, at the chunk's first block (C4).
     let at = written(&rig, from, Kind::WriteSpans);
     assert_eq!(at.len(), 1, "{at:?}");
-    assert_eq!((at[0] - CHUNKS.0) % u64::from(TestRig::CHUNK_BLOCKS), 0, "{at:?}");
+    assert_eq!(
+        (at[0] - CHUNKS.0) % u64::from(TestRig::CHUNK_BLOCKS),
+        0,
+        "{at:?}"
+    );
     assert_eq!(rig.logs().usage().chunks_free(), 7);
     let _: Vec<Event> = rig.settle()?;
     let events = rig.reopen(Policy::Report)?;
@@ -296,12 +322,15 @@ fn a_log_trimmed_through_its_last_op_goes_on_in_a_new_chunk() -> TestResult {
 // under a sync waits for the next; `flushed` rises while later writes
 // are out; a chunk dropped under a barrier is not freed by it; and a
 // change waits for the last one's event to be taken.
+
 /// A log with an entry whose write has completed in the backend and not
 /// been told to the set, then `change` asked of it: nothing of the log is
 /// reported before the set is told of the write, and the log beside it,
 /// which then takes chunks, opens whole. What the log reported once the
 /// set was told, and the log.
-fn waits_for_the_write(change: fn(&mut TestRig, Log) -> Result<(), RefusedError>) -> TestResult<(Vec<Event>, Log)> {
+fn waits_for_the_write(
+    change: fn(&mut TestRig, Log) -> Result<(), RefusedError>,
+) -> TestResult<(Vec<Event>, Log)> {
     let (mut rig, log) = TestRig::with_log()?;
     let other = rig.add(8)?;
     let from = rig.submitted();
@@ -377,11 +406,15 @@ fn a_change_waits_for_the_last_ones_event_to_be_taken() -> TestResult {
 // a 256-byte header whose fields lie at offsets of its own, with
 // checksums of 128 bits, through appends, a close and an opening; and
 // what `Logs::new` refuses of a format, each with `ConfigError::format()`.
+
 // A parent of the full 128 bits fits a format whose checksum has them.
 #[test]
 fn a_reset_takes_a_parent_as_wide_as_the_formats_sum() -> TestResult {
     let mut rig = TestRig::<Wide>::built(TestRig::limits(), TestRig::sizes(), 3, 512)?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let log = rig.add(77)?;
     let parent = u128::MAX;
@@ -407,6 +440,7 @@ fn a_reset_takes_a_parent_as_wide_as_the_formats_sum() -> TestResult {
 // a held log's entry in the table is while it is held and once it is
 // removed, and the table block opening writes over a copy it could not
 // read.
+
 // Layouts, C10: a slot that holds no log is all zero, its held log's mark gone.
 #[test]
 fn the_entry_of_a_slot_whose_held_log_was_removed_is_all_zero() -> TestResult {
@@ -468,6 +502,7 @@ fn a_held_log_is_reset_only_from_its_target_and_not_trimmed() -> TestResult {
 // writes in flight, the classes and identities `add` takes, and the
 // length of a path. A refusal is typed, submits nothing and keeps no
 // hold (C12, W7).
+
 // C10, C12: `add` takes a class there is, and any identity no log of the
 // set has: 0 and the highest too, each sealed into its entries.
 #[test]
@@ -496,7 +531,7 @@ fn add_takes_the_classes_there_are_and_any_identity() -> TestResult {
         assert_eq!((report.prefix(), report.held()), (1, false), "{identity}");
         let (into, _) = rig.entry(100, 0)?;
         must(
-            rig.call(|logs, io, x| logs.read(io, x, again, 1, (into, 0, TestRig::BLOCK))),
+            rig.call(|logs, io, x| logs.read(io, x, again, 1, (into, 0, BLOCK))),
             "read",
         )?;
         let _: Vec<Event> = rig.settle()?;
@@ -513,6 +548,7 @@ fn add_takes_the_classes_there_are_and_any_identity() -> TestResult {
 // `Range`, nothing submitted and the log as it was (C12); one inside is
 // taken, reported once, and the log is then as C10 says, here and at the
 // next opening.
+
 /// A log of ops 1 to 6 of 100 bytes, each flushed, trimmed through op 2:
 /// its beginning is op 3, and its last and its `flushed` op 6.
 fn trimmed() -> TestResult<(TestRig, Log)> {
@@ -665,6 +701,7 @@ fn a_reset_takes_the_last_op_and_above() -> TestResult {
 // finds everything reported flushed, takes nothing beyond the target or
 // beyond a truncation, and holds a log whose table promises more than
 // the disk gives.
+
 #[test]
 fn a_crash_before_a_truncations_barrier_leaves_the_log_as_it_was() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
@@ -687,7 +724,7 @@ fn trims_resets_and_removals_hold_across_a_restart() -> TestResult {
     let (mut rig, a) = TestRig::with_log()?;
     let b = rig.add(8)?;
     for fill in 1..=6 {
-        let _: u64 = rig.append(a, 2 * TestRig::BLOCK, fill)?;
+        let _: u64 = rig.append(a, 2 * BLOCK, fill)?;
         let _: Vec<Event> = rig.settle()?;
     }
     let _: u64 = rig.append(b, 100, 1)?;
@@ -704,7 +741,10 @@ fn trims_resets_and_removals_hold_across_a_restart() -> TestResult {
             .iter()
             .any(|e| matches!(e, Event::Opened { log, .. } if log.slot() == b.slot()))
     );
-    assert_eq!(rig.call(|logs, io, x| logs.reset(io, x, a2, 500, 77)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.reset(io, x, a2, 500, 77)),
+        Ok(())
+    );
     let _: Vec<Event> = rig.settle()?;
     let fresh = rig.add(8)?;
     let _: u64 = rig.append(fresh, 100, 2)?;
@@ -733,7 +773,7 @@ fn a_log_added_where_a_held_log_was_removed_bears_no_mark_of_it() -> TestResult 
     must(rig.call(|logs, io, x| logs.close(io, x)), "close")?;
     let _: Vec<Event> = rig.settle()?;
     // Log a's first chunk is the pool's first: op 3 is its third block.
-    let at = (4 + 2) * u64::from(TestRig::BLOCK) + 80;
+    let at = (4 + 2) * u64::from(BLOCK) + 80;
     must(
         rig.io_mut().inner_mut().corrupt_medium_bit("/pool", at, 1),
         "a bit",
@@ -766,10 +806,13 @@ fn a_log_added_where_a_held_log_was_removed_bears_no_mark_of_it() -> TestResult 
 // what it lost, the walk going on from it; an entry that cannot be the
 // lost one refused; a corrupt entry of an open log repaired in place; a
 // hold for a table block surviving the block's rewriting.
+
 /// A set with one log of one flushed entry, closed, and a bit flipped in
 /// copy `copy` of its table block: the log is found held through the
 /// other copy.
-fn held_through_one_copy(copy: u64) -> TestResult<(TestRig, Log, ultragraphdb_transactions_wal::Report)> {
+fn held_through_one_copy(
+    copy: u64,
+) -> TestResult<(TestRig, Log, ultragraphdb_transactions_wal::Report)> {
     let (mut rig, log) = TestRig::with_log()?;
     let _: u64 = rig.append(log, 100, 1)?;
     let _: Vec<Event> = rig.settle()?;
@@ -777,9 +820,9 @@ fn held_through_one_copy(copy: u64) -> TestResult<(TestRig, Log, ultragraphdb_tr
     let _: Vec<Event> = rig.settle()?;
     // The table's one block is the second block of each copy of the
     // pool's own blocks, which lie on either side of the chunks.
-    let chunks = 8 * u64::from(TestRig::CHUNK_BLOCKS) * u64::from(TestRig::BLOCK);
+    let chunks = 8 * u64::from(TestRig::CHUNK_BLOCKS) * u64::from(BLOCK);
     let side = (rig.config().pool_bytes() - chunks) / 2;
-    let at = copy * (side + chunks) + u64::from(TestRig::BLOCK) + 200;
+    let at = copy * (side + chunks) + u64::from(BLOCK) + 200;
     must(
         rig.io_mut().inner_mut().corrupt_medium_bit("/pool", at, 5),
         "a bit",
@@ -815,6 +858,7 @@ fn a_held_log_truncated_above_its_tables_flushed_is_flushed_to_its_end() -> Test
 // The review's findings on a hold resolved by its user: a truncation at
 // a prefix above the entry's `flushed`, where the log's `flushed` and
 // its window must follow the prefix.
+
 /// The copy of the table block that a barrier did not write last: with it
 /// damaged, an opening reads the newest from the other, and holds its
 /// logs for the copy it lost.
@@ -829,8 +873,12 @@ fn older_table(rig: &TestRig) -> TestResult<u64> {
 
 /// R8: a held log with entries above F in its prefix, resolved by a truncation at its prefix.
 #[test]
+#[expect(
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r8_a_resolved_hold_with_a_prefix_above_flushed() -> TestResult {
-    let (mut rig, log) = unconfirmed()?;
+    let (mut rig, log) = op_1_unconfirmed()?;
     // The older copy of the table block does not verify: the newest is
     // read from one copy, and shows op 1 as its target alone.
     let older = older_table(&rig)?;
@@ -838,7 +886,7 @@ fn r8_a_resolved_hold_with_a_prefix_above_flushed() -> TestResult {
     must(
         rig.io_mut()
             .inner_mut()
-            .corrupt_medium_bit("/pool", older * u64::from(TestRig::BLOCK) + 200, 5),
+            .corrupt_medium_bit("/pool", older * u64::from(BLOCK) + 200, 5),
         "a bit",
     )?;
     let events = rig.open(Policy::Report)?;
@@ -848,7 +896,10 @@ fn r8_a_resolved_hold_with_a_prefix_above_flushed() -> TestResult {
         report.held() && report.prefix() == 1 && report.flushed() == 0,
         "{report:?}"
     );
-    assert_eq!(rig.call(|logs, io, x| logs.truncate(io, x, held, 1)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.truncate(io, x, held, 1)),
+        Ok(())
+    );
     let ev = rig.settle()?;
     eprintln!(
         "R8 after truncate: {ev:?}; last {:?} flushed {:?}",
@@ -858,29 +909,35 @@ fn r8_a_resolved_hold_with_a_prefix_above_flushed() -> TestResult {
     for _ in 0..5 {
         rig.turn()?;
     }
+    let later = rig.events_mut().clone();
     eprintln!(
         "R8 later: {:?}; last {:?} flushed {:?}",
-        rig.events_mut(),
+        later,
         rig.logs().last(held),
         rig.logs().flushed(held)
     );
     let n = rig.io().submitted();
-    let ev = close(&mut rig)?;
+    let ev = close_settled(&mut rig)?;
     let kinds: Vec<_> = rig.io().since(n).map(|s| s.describe().0).collect();
-    eprintln!("R8 close: {ev:?} ops {kinds:?}");
+    eprintln!("R8 close_settled: {ev:?} ops {kinds:?}");
     let next = rig.open(Policy::Report)?;
     let (_, r) = TestRig::opened(&next, log.slot())?;
     eprintln!("R8 next: {r:?}");
-    assert_eq!(r.flushed(), 1, "a close confirms: no tail unjudged");
+    assert_eq!(r.flushed(), 1, "a close_settled confirms: no tail unjudged");
     Ok(())
 }
 
 /// R14: a hold resolved by a truncation at a prefix a window above F: appends are refused for ever.
 #[test]
+#[expect(
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r14_a_resolved_hold_refuses_appends_with_window() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     for fill in 1..=3 {
-        let _: u64 = rig.append(log, 2 * TestRig::BLOCK, fill)?;
+        let _: u64 = rig.append(log, 2 * BLOCK, fill)?;
     }
     rig.land_together()?;
     rig.call(|logs, io, x| logs.poll(io, x));
@@ -892,7 +949,7 @@ fn r14_a_resolved_hold_refuses_appends_with_window() -> TestResult {
     must(
         rig.io_mut()
             .inner_mut()
-            .corrupt_medium_bit("/pool", older * u64::from(TestRig::BLOCK) + 200, 5),
+            .corrupt_medium_bit("/pool", older * u64::from(BLOCK) + 200, 5),
         "a bit",
     )?;
     let events = rig.open(Policy::Report)?;
@@ -902,7 +959,10 @@ fn r14_a_resolved_hold_refuses_appends_with_window() -> TestResult {
         report.held() && report.prefix() == 3 && report.flushed() == 0,
         "{report:?}"
     );
-    assert_eq!(rig.call(|logs, io, x| logs.truncate(io, x, held, 3)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.truncate(io, x, held, 3)),
+        Ok(())
+    );
     let resolved = rig.settle()?;
     assert!(
         resolved.contains(&Event::Truncated { log: held }),
@@ -915,7 +975,7 @@ fn r14_a_resolved_hold_refuses_appends_with_window() -> TestResult {
     // Every append after is taken, each the next op: the window is
     // measured from the `flushed` the truncation left, at the prefix.
     for op in 4..=8 {
-        let (extent, spans) = rig.entry(2 * TestRig::BLOCK, 9)?;
+        let (extent, spans) = rig.entry(2 * BLOCK, 9)?;
         let taken = rig.call(|logs, io, x| logs.append(io, x, held, &spans));
         let _ = rig.x_mut().release(extent);
         let ev = rig.settle()?;
@@ -932,6 +992,7 @@ fn r14_a_resolved_hold_refuses_appends_with_window() -> TestResult {
 // What the set's calls refuse at once (contract C12): each refusal
 // typed, with nothing submitted and nothing held, and the call taken
 // once what was wrong is put right.
+
 // A parent is a checksum of the log's format: `Plain`'s has 64 bits, and
 // an entry sealed after a wider one could not hold it. Taken, the log
 // would flush that entry and be found without it.

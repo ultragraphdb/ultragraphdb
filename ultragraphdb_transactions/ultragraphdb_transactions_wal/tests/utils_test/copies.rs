@@ -7,11 +7,10 @@
 //! again.
 
 use crate::utils_test::must::must;
-use crate::utils_test::probe::{ENTRY_AT, close, closed, fill, flip, forge, newest_table, place_of, written};
-use crate::utils_test::review::close;
+use crate::utils_test::probe::{close, flip, place_of, written};
 use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Log, LogClass, Part, Policy, TestRig, WalError, WalSizes};
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{Event, Log, Part, Policy, TestRig};
 
 /// Damage copy `copy` of `part` on the medium: one bit of its body.
 pub fn damage(rig: &mut TestRig, part: Part) -> TestResult {

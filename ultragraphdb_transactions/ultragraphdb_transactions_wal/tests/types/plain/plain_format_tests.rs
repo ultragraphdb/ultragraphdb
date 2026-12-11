@@ -5,12 +5,13 @@
 
 //! The tests of the default format (`src/types/plain/plain_format.rs`, contract C3).
 
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
+use ultragraphdb_tool_bdd::TestResult;
 use ultragraphdb_transactions_wal::{Format, Plain, PlainBody};
 
 // From `units/format.rs`:
 // The default format (contract C3): a sealed entry checks, and a flipped
 // bit anywhere in it does not.
+
 fn sealed(body: &[u8], op: u64, parent: u128, log: u64) -> Vec<u8> {
     let size = u32::try_from(Plain::HEADER + body.len()).unwrap_or(u32::MAX);
     let mut entry = vec![0u8; Plain::HEADER + body.len()];
@@ -83,6 +84,7 @@ fn an_empty_body_seals() -> TestResult {
 // The default format's bytes (contract C3), pinned: a pool written by one
 // build is read by the next only if every field of `Plain` stays where
 // the layout puts it and both checksums stay what they are.
+
 const OP: u64 = 0x1122_3344_5566_7788;
 
 const PARENT: u64 = 0x0A0B_0C0D_0E0F_1011;
@@ -93,7 +95,7 @@ const LOG: u64 = 0x2122_2324_2526_2728;
 /// published: `0xAE8B_1486_0A79_9888`.
 const BODY: &[u8] = b"123456789";
 
-/// A header started over bytes that are not zero, and sealed_golden.
+/// A header started over bytes that are not zero, and sealed.
 fn sealed_golden(parent: u128) -> [u8; 64] {
     let mut header = [0xEE_u8; 64];
     Plain::start(&mut header, 64 + 9, 0x0102, [0xAB; 16]);
@@ -125,7 +127,7 @@ fn a_sealed_header_is_these_bytes() -> TestResult {
         0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB, 0xAB,
     ];
     assert_eq!(header, golden, "{header:02X?}");
-    assert_eq!(Plain::sum(&header), u128::from_le_bytes(sum_of(&golden)?));
+    assert_eq!(Plain::sum(&header), u128::from_le_bytes(sum_bytes(&golden)));
     assert_eq!(Plain::op(&header), OP);
     assert_eq!(Plain::parent(&header), u128::from(PARENT));
     assert_eq!(Plain::log(&header), LOG);
@@ -139,7 +141,7 @@ fn a_sealed_header_is_these_bytes() -> TestResult {
 }
 
 /// The first eight bytes of a header, as the `u128` a `sum` is.
-fn sum_of(header: &[u8; 64]) -> [u8; 16] {
+fn sum_bytes(header: &[u8; 64]) -> [u8; 16] {
     let mut sum = [0u8; 16];
     sum[..8].copy_from_slice(&header[..8]);
     sum

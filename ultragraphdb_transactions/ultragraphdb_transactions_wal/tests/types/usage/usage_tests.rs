@@ -6,23 +6,27 @@
 //! The tests of `Usage` (`src/types/usage/mod.rs`): each field against what its doc says it counts.
 
 use crate::utils_test::must::must;
-use crate::utils_test::probe::{TABLE_AT, closed, fill, flip};
-use crate::utils_test::read_back::read;
-use crate::utils_test::reopened::reopened;
-use crate::utils_test::review::close;
+use crate::utils_test::probe::{TABLE_AT, closed, flip};
 use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
+use ultragraphdb_tool_bdd::TestResult;
 use ultragraphdb_transactions_wal::{Event, Policy, RefusedError, TestRig};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/usage.rs`:
 // `usage()`: each field against what its doc says it counts.
+
 // A slot holds a log from the call that adds it, and while the log is
 // held.
 #[test]
 fn logs_counts_a_log_being_added_and_a_held_one() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes())?;
     assert_eq!(rig.logs().usage().logs(), 0);
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     assert_eq!(rig.logs().usage().logs(), 0);
     let a = must(rig.call(|logs, io, x| logs.add(io, x, 0, 7)), "add")?;
@@ -31,7 +35,11 @@ fn logs_counts_a_log_being_added_and_a_held_one() -> TestResult {
     let b = rig.add(8)?;
     assert_eq!(rig.logs().usage().logs(), 2);
     must(rig.call(|logs, io, x| logs.remove(io, x, b)), "remove")?;
-    assert_eq!(rig.logs().usage().logs(), 2, "its slot is its own until then");
+    assert_eq!(
+        rig.logs().usage().logs(),
+        2,
+        "its slot is its own until then"
+    );
     assert_eq!(rig.settle()?, vec![Event::Removed { log: b }]);
     assert_eq!(rig.logs().usage().logs(), 1);
     // One copy of the table block lost: the log is held, and is a log.
@@ -51,13 +59,19 @@ fn reads_counts_those_in_flight_and_those_waiting_to_be_reported() -> TestResult
     let _: u64 = rig.append(log, 100, 1)?;
     let _: Vec<Event> = rig.settle()?;
     let (extent, _) = rig.entry(100, 0)?;
-    let into = (extent, 0, TestRig::BLOCK);
+    let into = (extent, 0, BLOCK);
     assert_eq!(rig.logs().usage().reads(), 0);
-    assert_eq!(rig.call(|logs, io, x| logs.read(io, x, log, 1, into)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.read(io, x, log, 1, into)),
+        Ok(())
+    );
     assert_eq!(rig.logs().usage().reads(), 1, "in flight");
     rig.drive()?;
     assert_eq!(rig.logs().usage().reads(), 1, "done, and not yet reported");
-    assert_eq!(rig.call(|logs, io, x| logs.read(io, x, log, 1, into)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.read(io, x, log, 1, into)),
+        Ok(())
+    );
     assert_eq!(rig.logs().usage().reads(), 2, "one of each");
     let read = Event::Read {
         log,
@@ -70,7 +84,10 @@ fn reads_counts_those_in_flight_and_those_waiting_to_be_reported() -> TestResult
     assert_eq!(rig.logs().usage().reads(), 0);
     // The count is what the bound of `with_reads` is held against.
     for _ in 0..4 {
-        assert_eq!(rig.call(|logs, io, x| logs.read(io, x, log, 1, into)), Ok(()));
+        assert_eq!(
+            rig.call(|logs, io, x| logs.read(io, x, log, 1, into)),
+            Ok(())
+        );
     }
     assert_eq!(rig.logs().usage().reads(), 4);
     assert_eq!(
@@ -85,7 +102,10 @@ fn reads_counts_those_in_flight_and_those_waiting_to_be_reported() -> TestResult
 #[test]
 fn writes_counts_entry_writes_in_flight_and_the_fill_of_a_new_pool() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     // The pool is written through with zeros, as many writes in flight
     // as `with_writes` gives entries: 64 by default.
     let mut most = 0;
@@ -128,12 +148,19 @@ fn chunks_free_counts_the_chunks_a_log_can_take() -> TestResult {
 fn barriers_counts_those_completed_since_the_pool_was_created_or_opened() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes())?;
     assert_eq!(rig.logs().usage().barriers(), 0);
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     assert_eq!(rig.logs().usage().barriers(), 0, "creating runs none");
     let made = rig.submitted();
     let log = rig.add(7)?;
-    assert_eq!(rig.logs().usage().barriers(), 1, "the one that added the log");
+    assert_eq!(
+        rig.logs().usage().barriers(),
+        1,
+        "the one that added the log"
+    );
     for fill in 1..=5 {
         let _: u64 = rig.append(log, 100, fill)?;
         let _: Vec<Event> = rig.settle()?;
@@ -164,7 +191,10 @@ fn barriers_counts_those_completed_since_the_pool_was_created_or_opened() -> Tes
 #[test]
 fn a_barrier_of_durable_writes_is_counted_and_syncs_nothing() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes().with_durable_writes(true))?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let made = rig.submitted();
     let log = rig.add(7)?;

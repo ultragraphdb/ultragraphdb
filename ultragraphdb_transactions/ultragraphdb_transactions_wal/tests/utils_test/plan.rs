@@ -5,10 +5,7 @@
 
 //! Sizes and limits the plan is asked about, and why it refuses them.
 
-use crate::utils_test::must::must;
-use longshore_common::sim::{Faults, SimIo};
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{ConfigError, Extents, Limits, LogClass, Logs, Plain, TestRig, WalConfig, WalSizes};
+use ultragraphdb_transactions_wal::{ConfigError, Limits, LogClass, WalConfig, WalSizes};
 
 pub const BLOCK: u32 = 4096;
 

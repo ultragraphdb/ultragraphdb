@@ -7,12 +7,14 @@
 //! of 128 bits, and its entries appended and read.
 
 use crate::utils_test::must::must;
-use crate::utils_test::probe::fill;
 use longshore_common::io::Io;
 use longshore_common::io::extents::Extent;
 use longshore_file::Span;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{ConfigError, Event, Extents, Format, Log, LogClass, Logs, Plain, PlainBody, Policy, TestRig, WalConfig, WalSizes};
+use ultragraphdb_tool_bdd::{TestError, TestResult};
+use ultragraphdb_transactions_wal::{Format, Log, TestRig};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 /// A format with nothing where `Plain` has it: a header of 256 bytes, the
 /// body's checksum at 10, the op at 100, the parent at 120, the identity
@@ -87,9 +89,9 @@ impl Format for Wide {
 /// filled with `fill`; unsealed.
 pub fn wide_entry(rig: &mut TestRig<Wide>, size: u32, fill: u8) -> TestResult<(Extent, u32)> {
     let Some(extent) = rig.x_mut().take() else {
-        return Err(TestError::new(format!("no extent left for an entry")))
+        return Err(TestError::new(format!("no extent left for an entry")));
     };
-    let len = size.div_ceil(TestRig::BLOCK) * TestRig::BLOCK;
+    let len = size.div_ceil(BLOCK) * BLOCK;
     let bytes = &mut rig.io_mut().buf(extent.buf())[..len as usize];
     bytes.fill(0);
     bytes[256..size as usize].fill(fill);
@@ -99,7 +101,12 @@ pub fn wide_entry(rig: &mut TestRig<Wide>, size: u32, fill: u8) -> TestResult<(E
 
 /// Append an entry of `size` bytes filled with `fill` to `log`; the bytes
 /// it was sealed as.
-pub fn wide_append(rig: &mut TestRig<Wide>, log: Log, size: u32, fill: u8) -> TestResult<(u64, Vec<u8>)> {
+pub fn wide_append(
+    rig: &mut TestRig<Wide>,
+    log: Log,
+    size: u32,
+    fill: u8,
+) -> TestResult<(u64, Vec<u8>)> {
     let (extent, len) = wide_entry(rig, size, fill)?;
     let spans = [Span::Extent { extent, at: 0, len }];
     let op = must(

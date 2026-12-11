@@ -7,25 +7,28 @@
 
 use crate::utils_test::full_area::full;
 use crate::utils_test::must::must;
-use crate::utils_test::probe::fill;
-use crate::utils_test::reopened::reopened;
-use crate::utils_test::review::{close, opened_unread};
+use crate::utils_test::review::{close_settled, opened_unread};
 use longshore_common::io::{Completions, Io};
-use longshore_common::sim::{DiskFaults, PlacedFault};
-use longshore_file::FileError;
+use longshore_common::sim::DiskFaults;
 use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Extents, Format, Limits, Log, LogClass, Plain, Policy, RefusedError, TestRig, WalError, WalErrorEnum, WalSizes};
+use ultragraphdb_tool_bdd::{TestError, TestResult};
+use ultragraphdb_transactions_wal::{
+    Copies, Event, Log, Policy, RefusedError, TestRig, WalError, WalErrorEnum,
+};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/area.rs`:
 // The size of a record's area (contract C8): what a block leaves beside
 // the record's own 40 bytes and its checksum. A record of exactly that
 // is written whole and found again; one byte more is refused.
+
 #[test]
 fn a_record_of_the_whole_area_is_kept_across_a_close() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     // 4,096 less 40 of the record's own and 8 of its checksum.
-    assert_eq!(TestRig::BLOCK, 4096);
+    assert_eq!(BLOCK, 4096);
     assert_eq!(rig.logs().record_max(), 4048);
     assert_eq!(rig.config().record_area(), 4048);
     let area = full(4048);
@@ -65,6 +68,7 @@ fn a_record_of_the_whole_area_is_kept_across_a_close() -> TestResult {
 // From `units/change.rs`:
 // Changes of a log's entry in the table (contract C10), records (C8),
 // reads (C9), closing (C12) and poisoning (C11).
+
 #[test]
 fn a_record_is_durable_by_a_barrier_and_reads_back() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
@@ -101,6 +105,7 @@ fn a_record_is_durable_by_a_barrier_and_reads_back() -> TestResult {
 // writes in flight, the classes and identities `add` takes, and the
 // length of a path. A refusal is typed, submits nothing and keeps no
 // hold (C12, W7).
+
 // C8, *Bounds*: a record's area is from empty to a block less 48 bytes,
 // 4,048 with blocks of 4,096; each is durable whole and read back as set.
 #[test]
@@ -125,7 +130,11 @@ fn a_record_takes_an_area_from_empty_to_what_a_block_leaves() -> TestResult {
     }
     let events = rig.reopen(Policy::Report)?;
     let (again, _) = TestRig::opened(&events, log.slot())?;
-    assert_eq!(rig.logs().record(again), Ok(&b""[..]), "the last set, empty");
+    assert_eq!(
+        rig.logs().record(again),
+        Ok(&b""[..]),
+        "the last set, empty"
+    );
     Ok(())
 }
 
@@ -139,6 +148,7 @@ fn a_record_takes_an_area_from_empty_to_what_a_block_leaves() -> TestResult {
 // not verify, and the old record is read from its one copy. What an
 // opening reports of the record it has made durable (C7): a second power
 // loss finds the same, and the opening has written the torn copy again.
+
 /// The record that was durable, and the one being set.
 const OLD: &[u8] = b"view 3, durable";
 
@@ -163,7 +173,10 @@ enum Cut {
 /// as far as `cut`.
 fn setting(seed: u64, sector: u32, cut: Cut) -> TestResult<(TestRig, Log)> {
     let mut rig = TestRig::on_disk(TestRig::sizes(), seed, sector)?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     let log = rig.add(7)?;
     must(
@@ -249,7 +262,7 @@ fn after_power_losses(sector: u32, cut: Cut) -> TestResult<Vec<(Vec<u8>, Copies)
 
 #[test]
 fn a_record_not_yet_written_is_the_old_one_after_a_power_loss() -> TestResult {
-    for sector in [512, TestRig::BLOCK] {
+    for sector in [512, BLOCK] {
         let seen = after_power_losses(sector, Cut::Asked)?;
         assert_eq!(seen, vec![(OLD.to_vec(), Copies::Two)], "sector {sector}");
     }
@@ -260,7 +273,7 @@ fn a_record_not_yet_written_is_the_old_one_after_a_power_loss() -> TestResult {
 fn a_record_written_and_not_synced_is_the_old_or_the_new_one_whole() -> TestResult {
     // A block is written whole or not at all: either record, from two
     // copies.
-    let seen = after_power_losses(TestRig::BLOCK, Cut::Landed)?;
+    let seen = after_power_losses(BLOCK, Cut::Landed)?;
     for outcome in [(NEW.to_vec(), Copies::Two), (OLD.to_vec(), Copies::Two)] {
         assert!(
             seen.contains(&outcome),
@@ -286,7 +299,7 @@ fn a_record_written_and_not_synced_is_the_old_or_the_new_one_whole() -> TestResu
 #[test]
 fn a_record_its_sync_covered_is_the_new_one_after_a_power_loss() -> TestResult {
     for cut in [Cut::Synced, Cut::Reported] {
-        for sector in [512, TestRig::BLOCK] {
+        for sector in [512, BLOCK] {
             let seen = after_power_losses(sector, cut)?;
             assert_eq!(seen, vec![(NEW.to_vec(), Copies::Two)], "{cut:?}");
         }
@@ -339,7 +352,9 @@ fn a_record_under_a_failed_sync_poisons_the_set_and_is_found_whole() -> TestResu
     let (record, copies) = found(&mut rig)?;
     assert_eq!(copies, Copies::Two);
     if record != OLD && record != NEW {
-        return Err(TestError::new(format!("a record that was never set: {record:?}")));
+        return Err(TestError::new(format!(
+            "a record that was never set: {record:?}"
+        )));
     }
     kept_as_found(&mut rig, &record)?;
     // The power lost after the failure in place of a close: either record
@@ -363,6 +378,7 @@ fn a_record_under_a_failed_sync_poisons_the_set_and_is_found_whole() -> TestResu
 // The review's findings on records: barrier numbers against a record's
 // `born`, a read of a record copy that fails once, and a record lost in
 // both copies.
+
 /// R1: a log added to a slot found unreadable has an empty record, then
 /// and at the next opening. The defect the reviewer suspected, barrier
 /// numbers that do not go on above a record's `born`, this does not
@@ -370,6 +386,11 @@ fn a_record_under_a_failed_sync_poisons_the_set_and_is_found_whole() -> TestResu
 /// `numbers::barriers_go_on_above_a_records_born` loses both copies of
 /// the table and brings a new log's `born` to the record's.
 #[test]
+#[expect(
+    clippy::let_underscore_untyped,
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r1_a_log_added_to_an_unreadable_slot_has_an_empty_record() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     assert_eq!(
@@ -378,12 +399,12 @@ fn r1_a_log_added_to_an_unreadable_slot_has_an_empty_record() -> TestResult {
     );
     let ev = rig.settle()?;
     assert!(ev.contains(&Event::RecordSet { log }), "{ev:?}");
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     // table copy 1 is block 69 (4 side blocks + 64 chunk blocks + header copy 1)
     must(
         rig.io_mut()
             .inner_mut()
-            .corrupt_medium_bit("/pool", 69 * u64::from(TestRig::BLOCK) + 200, 3),
+            .corrupt_medium_bit("/pool", 69 * u64::from(BLOCK) + 200, 3),
         "bit",
     )?;
     let events = rig.open(Policy::Report)?;
@@ -397,7 +418,10 @@ fn r1_a_log_added_to_an_unreadable_slot_has_an_empty_record() -> TestResult {
     assert_eq!(rig.logs().record(fresh), Ok(&b""[..]));
     let events = rig.reopen(Policy::Report)?;
     let (again, report) = TestRig::opened(&events, 0)?;
-    eprintln!("R1 reopen: {report:?} record={:?}", rig.logs().record(again));
+    eprintln!(
+        "R1 reopen: {report:?} record={:?}",
+        rig.logs().record(again)
+    );
     assert_eq!(
         rig.logs().record(again),
         Ok(&b""[..]),
@@ -408,6 +432,10 @@ fn r1_a_log_added_to_an_unreadable_slot_has_an_empty_record() -> TestResult {
 
 /// R7: both record copies unreadable: the area is what the staging buffer still held.
 #[test]
+#[expect(
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r7_no_record_copy_and_a_stale_area() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     for area in [&b"one"[..], &b"two"[..]] {
@@ -417,12 +445,12 @@ fn r7_no_record_copy_and_a_stale_area() -> TestResult {
         );
         let _ = rig.settle()?;
     }
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     for block in [2u64, 70] {
         must(
             rig.io_mut()
                 .inner_mut()
-                .corrupt_medium_bit("/pool", block * u64::from(TestRig::BLOCK) + 100, 5),
+                .corrupt_medium_bit("/pool", block * u64::from(BLOCK) + 100, 5),
             "a bit",
         )?;
     }
@@ -446,8 +474,13 @@ fn r7_no_record_copy_and_a_stale_area() -> TestResult {
 // copies an opening could read (C7, C8): the bytes on the disk may still
 // be whole, and an older copy must not win at a later opening over what
 // the set wrote since.
+
 /// A log whose record was set twice, "one" into copy 1 and "two" into
 /// copy 0, which then holds the higher number; closed.
+#[expect(
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn two_records() -> TestResult<TestRig> {
     let (mut rig, log) = TestRig::with_log()?;
     for area in [&b"one"[..], &b"two"[..]] {
@@ -457,13 +490,17 @@ fn two_records() -> TestResult<TestRig> {
         )?;
         assert!(rig.settle()?.contains(&Event::RecordSet { log }));
     }
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     Ok(rig)
 }
 
 /// A record set after an opening that read neither copy is the record
 /// every later opening finds: `RecordSet` said it was durable (C8).
 #[test]
+#[expect(
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn a_record_set_after_neither_copy_was_read_is_kept() -> TestResult {
     // Slot 0's record: block 2 (copy 0) and block 70 (copy 1).
     let (mut rig, events) = opened_unread(two_records, &[2, 70])?;

@@ -5,13 +5,14 @@
 
 //! The tests of the default format's own fields (`src/types/plain/mod.rs`, contract C3).
 
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Format, Plain, PlainBody};
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::Plain;
 
 // From `units/golden.rs`:
 // The default format's bytes (contract C3), pinned: a pool written by one
 // build is read by the next only if every field of `Plain` stays where
 // the layout puts it and both checksums stay what they are.
+
 #[test]
 fn starting_a_header_zeroes_what_it_does_not_set() -> TestResult {
     let mut header = [0xEE_u8; 80];

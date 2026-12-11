@@ -6,21 +6,28 @@
 //! The tests of repairing a log (`src/types/logs/logs_repair.rs`, contract C7).
 
 use crate::utils_test::must::must;
-use crate::utils_test::probe::{ENTRY_AT, TABLE_AT, block_of, close, closed, fill, flip, forge, mark_written, newest_table, repair_with, rewritten, try_append, unconfirmed, with_wide_log, written};
-use crate::utils_test::read_back::read;
-use crate::utils_test::reopened::reopened;
-use crate::utils_test::review::{close, unconfirmed};
+use crate::utils_test::probe::{
+    ENTRY_AT, TABLE_AT, block_of, close, closed, fill, flip, forge, mark_written, newest_table,
+    repair_with, rewritten, try_append, unconfirmed, with_wide_log, written,
+};
+use crate::utils_test::review::close_settled;
 use longshore_common::io::Io;
 use longshore_common::sim::DiskFaults;
 use longshore_file::check::Kind;
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Format, Log, Plain, Policy, RefusedError, TestRig, WalError};
+use ultragraphdb_transactions_wal::{
+    Copies, Event, Format, Log, Plain, Policy, RefusedError, TestRig, WalError,
+};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/marks.rs`:
 // Marks and repairs (contract C7): the mark a repair of an open log is
 // written under, the prefix a mark keeps when its log is found held
 // again, the room the table gives a held log's repair, and the hold a
 // last repair does not end.
+
 /// The mark `repairing` of an entry of the table.
 const REPAIRING: u32 = 8;
 
@@ -68,7 +75,7 @@ fn a_repair_that_would_end_beyond_its_chunks_used_blocks_is_refused() -> TestRes
     let parent = sum_of(&mut rig, held, 7)?;
     // An op 8 of two blocks chains to op 7, and its chunk has one left.
     let from = rig.submitted();
-    let wide = (TestRig::BLOCK + 100, 8);
+    let wide = (BLOCK + 100, 8);
     assert_eq!(
         repair_with(&mut rig, held, wide, 8, parent)?,
         Err(RefusedError::chain())
@@ -97,7 +104,7 @@ fn a_repair_that_would_end_beyond_the_targets_place_is_refused() -> TestResult {
     assert_eq!((report.prefix(), report.missing()), (3, Some((4, 5))));
     let parent = sum_of(&mut rig, held, 3)?;
     let from = rig.submitted();
-    let wide = (2 * TestRig::BLOCK + 100, 4);
+    let wide = (2 * BLOCK + 100, 4);
     assert_eq!(
         repair_with(&mut rig, held, wide, 4, parent)?,
         Err(RefusedError::chain())
@@ -139,7 +146,10 @@ fn the_last_repair_of_a_log_held_for_its_table_block_too_leaves_it_held() -> Tes
         assert_eq!((whole.prefix(), whole.table()), (5, Copies::Two));
         assert_eq!((whole.missing(), whole.unjudged()), (None, None));
         // Its user ends the hold.
-        assert_eq!(rig.call(|logs, io, x| logs.truncate(io, x, still, 5)), Ok(()));
+        assert_eq!(
+            rig.call(|logs, io, x| logs.truncate(io, x, still, 5)),
+            Ok(())
+        );
         let ended = rig.settle()?;
         assert!(
             ended.contains(&Event::Truncated { log: still }),
@@ -155,6 +165,7 @@ fn the_last_repair_of_a_log_held_for_its_table_block_too_leaves_it_held() -> Tes
 // what it lost, the walk going on from it; an entry that cannot be the
 // lost one refused; a corrupt entry of an open log repaired in place; a
 // hold for a table block surviving the block's rewriting.
+
 /// The `sum` of op `op` of `log`, read from the pool.
 fn sum_of(rig: &mut TestRig, log: Log, op: u64) -> TestResult<u128> {
     let extent = match rig.x_mut().take() {
@@ -162,7 +173,7 @@ fn sum_of(rig: &mut TestRig, log: Log, op: u64) -> TestResult<u128> {
         None => return Err(TestError::new(format!("no extent left to read into"))),
     };
     must(
-        rig.call(|logs, io, x| logs.read(io, x, log, op, (extent, 0, TestRig::BLOCK))),
+        rig.call(|logs, io, x| logs.read(io, x, log, op, (extent, 0, BLOCK))),
         "read",
     )?;
     let events = rig.settle()?;
@@ -186,7 +197,7 @@ fn damaged(lost: u64) -> TestResult<(TestRig, Log)> {
     must(rig.call(|logs, io, x| logs.close(io, x)), "close")?;
     let _: Vec<Event> = rig.settle()?;
     // The log's first chunk is the pool's first; an entry a block.
-    let at = (4 + lost - 1) * u64::from(TestRig::BLOCK) + 90;
+    let at = (4 + lost - 1) * u64::from(BLOCK) + 90;
     must(
         rig.io_mut().inner_mut().corrupt_medium_bit("/pool", at, 2),
         "a bit",
@@ -297,7 +308,7 @@ fn a_corrupt_entry_of_an_open_log_is_repaired_in_place() -> TestResult {
     }
     let _: Vec<Event> = rig.settle()?;
     let parent = sum_of(&mut rig, log, 1)?;
-    let at = 5 * u64::from(TestRig::BLOCK) + 90;
+    let at = 5 * u64::from(BLOCK) + 90;
     must(
         rig.io_mut().inner_mut().corrupt_medium_bit("/pool", at, 2),
         "a bit",
@@ -307,7 +318,7 @@ fn a_corrupt_entry_of_an_open_log_is_repaired_in_place() -> TestResult {
         None => return Err(TestError::new(format!("no extent"))),
     };
     must(
-        rig.call(|logs, io, x| logs.read(io, x, log, 2, (extent, 0, TestRig::BLOCK))),
+        rig.call(|logs, io, x| logs.read(io, x, log, 2, (extent, 0, BLOCK))),
         "read",
     )?;
     let corrupt = Event::Read {
@@ -325,7 +336,10 @@ fn a_corrupt_entry_of_an_open_log_is_repaired_in_place() -> TestResult {
     );
     let _: bool = must(rig.x_mut().release(other), "release")?;
     let (copy, same) = rig.sealed(100, 2, 2, parent)?;
-    assert_eq!(rig.call(|logs, io, x| logs.repair(io, x, log, &same)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.repair(io, x, log, &same)),
+        Ok(())
+    );
     let _: bool = must(rig.x_mut().release(copy), "release")?;
     // The log takes appends while its entry is repaired.
     assert_eq!(rig.append(log, 100, 4)?, 4);
@@ -371,14 +385,19 @@ fn a_repair_at_the_target_that_would_end_elsewhere_is_refused() -> TestResult {
 // The review's findings on repairs: a close right after a repair was
 // taken, repairs above `F`, a repair under a failed sync, and the mark
 // `repairing` found by an opening.
+
+#[expect(
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn reviewed_damaged(lost: u64) -> TestResult<(TestRig, Log)> {
     let (mut rig, log) = TestRig::with_log()?;
     for fill in 1..=5 {
         let _: u64 = rig.append(log, 100, fill)?;
     }
     let _: Vec<Event> = rig.settle()?;
-    let _ = close(&mut rig)?;
-    let at = (4 + lost - 1) * u64::from(TestRig::BLOCK) + 90;
+    let _ = close_settled(&mut rig)?;
+    let at = (4 + lost - 1) * u64::from(BLOCK) + 90;
     must(
         rig.io_mut().inner_mut().corrupt_medium_bit("/pool", at, 2),
         "a bit",
@@ -386,11 +405,16 @@ fn reviewed_damaged(lost: u64) -> TestResult<(TestRig, Log)> {
     Ok((rig, log))
 }
 
+#[expect(
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn reviewed_sum_of(rig: &mut TestRig, log: Log, op: u64) -> TestResult<u128> {
     use ultragraphdb_transactions_wal::{Format, Plain};
-    let extent = rig.x_mut().take().context("a value")?;
+    let extent = rig.x_mut().take().context("an extent")?;
     must(
-        rig.call(|logs, io, x| logs.read(io, x, log, op, (extent, 0, TestRig::BLOCK))),
+        rig.call(|logs, io, x| logs.read(io, x, log, op, (extent, 0, BLOCK))),
         "read",
     )?;
     let events = rig.settle()?;
@@ -405,6 +429,12 @@ fn reviewed_sum_of(rig: &mut TestRig, log: Log, op: u64) -> TestResult<u128> {
 
 /// R6a: close right after a held log's repair was accepted.
 #[test]
+#[expect(
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped,
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r6a_a_close_after_a_held_logs_repair() -> TestResult {
     let (mut rig, log) = reviewed_damaged(3)?;
     let events = rig.open(Policy::Report)?;
@@ -417,13 +447,15 @@ fn r6a_a_close_after_a_held_logs_repair() -> TestResult {
     );
     let _ = rig.x_mut().release(extent);
     let n = rig.io().submitted();
-    let events = close(&mut rig)?;
+    let events = close_settled(&mut rig)?;
     let kinds: Vec<_> = rig
         .io()
         .since(n.saturating_sub(1))
         .map(|s| s.describe().0)
         .collect();
-    eprintln!("R6a events after close: {events:?}; ops from the repair's write on: {kinds:?}");
+    eprintln!(
+        "R6a events after close_settled: {events:?}; ops from the repair's write on: {kinds:?}"
+    );
     // An accepted repair reports exactly once (W7): the close's barrier
     // covers it, and ops 4 and 5 lie intact beyond it, so the prefix is
     // the target; then the close.
@@ -437,6 +469,11 @@ fn r6a_a_close_after_a_held_logs_repair() -> TestResult {
 
 /// R6b: close right after an open log's repair was accepted.
 #[test]
+#[expect(
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r6b_a_close_after_an_open_logs_repair() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     for fill in 1..=3 {
@@ -445,17 +482,20 @@ fn r6b_a_close_after_an_open_logs_repair() -> TestResult {
     let _ = rig.settle()?;
     let parent = reviewed_sum_of(&mut rig, log, 1)?;
     let (copy, same) = rig.sealed(100, 2, 2, parent)?;
-    assert_eq!(rig.call(|logs, io, x| logs.repair(io, x, log, &same)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.repair(io, x, log, &same)),
+        Ok(())
+    );
     let _ = rig.x_mut().release(copy);
     eprintln!(
         "R6b holds after the user's release: {:?}",
         rig.x().holds(copy)
     );
     let n = rig.io().submitted();
-    let events = close(&mut rig)?;
+    let events = close_settled(&mut rig)?;
     let kinds: Vec<_> = rig.io().since(n).map(|s| s.describe().0).collect();
     eprintln!(
-        "R6b events after close: {events:?}; ops: {kinds:?}; holds on the entry's extent: {:?}, free extents {}",
+        "R6b events after close_settled: {events:?}; ops: {kinds:?}; holds on the entry's extent: {:?}, free extents {}",
         rig.x().holds(copy),
         rig.x().free_count()
     );
@@ -480,21 +520,41 @@ fn tail_of_three() -> TestResult<(TestRig, Log)> {
     Ok((rig, log))
 }
 
+#[expect(
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn repair_same(
     rig: &mut TestRig,
     held: Log,
     op: u64,
     parent: u128,
 ) -> TestResult<Result<(), ultragraphdb_transactions_wal::RefusedError>> {
-    let (extent, same) = rig.sealed(100, u8::try_from(op).context("a value")?, op, parent)?;
+    let (extent, same) = rig.sealed(
+        100,
+        u8::try_from(op).context("an op of a byte")?,
+        op,
+        parent,
+    )?;
     let r = rig.call(|logs, io, x| logs.repair(io, x, held, &same));
     let _ = rig.x_mut().release(extent);
     Ok(r)
 }
 
+#[expect(
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn sum_in_buf(rig: &mut TestRig, op: u64, parent: u128) -> TestResult<u128> {
     use ultragraphdb_transactions_wal::{Format, Plain};
-    let (extent, _) = rig.sealed(100, u8::try_from(op).context("a value")?, op, parent)?;
+    let (extent, _) = rig.sealed(
+        100,
+        u8::try_from(op).context("an op of a byte")?,
+        op,
+        parent,
+    )?;
     let sum = Plain::sum(&rig.io_mut().buf(extent.buf())[..64]);
     let _ = rig.x_mut().release(extent);
     Ok(sum)
@@ -502,12 +562,16 @@ fn sum_in_buf(rig: &mut TestRig, op: u64, parent: u128) -> TestResult<u128> {
 
 /// TA: repairs above F in an unjudged tail.
 #[test]
+#[expect(
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn ta_repairs_above_flushed() -> TestResult {
     let (mut rig, log) = tail_of_three()?;
     must(
         rig.io_mut()
             .inner_mut()
-            .corrupt_medium_bit("/pool", 5 * u64::from(TestRig::BLOCK) + 90, 2),
+            .corrupt_medium_bit("/pool", 5 * u64::from(BLOCK) + 90, 2),
         "a bit",
     )?;
     rig.power_loss();
@@ -522,7 +586,7 @@ fn ta_repairs_above_flushed() -> TestResult {
     let kinds: Vec<_> = rig
         .io()
         .since(n)
-        .map(|s| (s.describe().0, s.describe().2.map(|o| o / u64::from(TestRig::BLOCK))))
+        .map(|s| (s.describe().0, s.describe().2.map(|o| o / u64::from(BLOCK))))
         .collect();
     eprintln!(
         "TA repair 1: {ev:?} ops {kinds:?} last {:?} flushed {:?}",
@@ -548,7 +612,7 @@ fn ta_repairs_above_flushed() -> TestResult {
     let kinds: Vec<_> = rig
         .io()
         .since(n)
-        .map(|s| (s.describe().0, s.describe().2.map(|o| o / u64::from(TestRig::BLOCK))))
+        .map(|s| (s.describe().0, s.describe().2.map(|o| o / u64::from(BLOCK))))
         .collect();
     eprintln!(
         "TA repair 2: {ev:?} ops {kinds:?} last {:?} flushed {:?}",
@@ -571,6 +635,12 @@ fn ta_repairs_above_flushed() -> TestResult {
 
 /// TB: a held log's repair whose covering sync fails; reopen; power loss; reopen.
 #[test]
+#[expect(
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped,
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn tb_a_repair_and_a_failed_sync() -> TestResult {
     let (mut rig, log) = reviewed_damaged(3)?;
     let events = rig.open(Policy::Report)?;
@@ -588,8 +658,8 @@ fn tb_a_repair_and_a_failed_sync() -> TestResult {
     let ev = rig.settle()?;
     eprintln!("TB repair under a failing sync: {ev:?}");
     rig.io_mut().inner_mut().set_disk_faults(DiskFaults::NONE);
-    let ev = close(&mut rig)?;
-    eprintln!("TB close: {ev:?}");
+    let ev = close_settled(&mut rig)?;
+    eprintln!("TB close_settled: {ev:?}");
     let n = rig.io().submitted();
     let events = rig.open(Policy::Report)?;
     let (_, report) = TestRig::opened(&events, log.slot())?;
@@ -597,10 +667,10 @@ fn tb_a_repair_and_a_failed_sync() -> TestResult {
         .io()
         .since(n)
         .filter(|s| s.describe().0 == Kind::Write)
-        .map(|s| s.describe().2.map(|o| o / u64::from(TestRig::BLOCK)))
+        .map(|s| s.describe().2.map(|o| o / u64::from(BLOCK)))
         .collect();
     eprintln!("TB reopened: {report:?}; writes at blocks {kinds:?}");
-    // Ops 1 to 5 were flushed and op 3 reviewed_damaged; the repair of op 3 was
+    // Ops 1 to 5 were flushed and op 3 damaged; the repair of op 3 was
     // written under a sync that failed, so it may or may not be on the
     // disk. Each flushed op is in the prefix, or the log is held with the
     // ops from 3 missing (W3, W12): whole to 5, or held at 2.
@@ -620,6 +690,12 @@ fn tb_a_repair_and_a_failed_sync() -> TestResult {
 
 /// TC: the mark `repairing` found by an opening.
 #[test]
+#[expect(
+    clippy::let_underscore_must_use,
+    clippy::let_underscore_untyped,
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn tc_the_repairing_mark_found_at_opening() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     for fill in 1..=3 {
@@ -628,7 +704,10 @@ fn tc_the_repairing_mark_found_at_opening() -> TestResult {
     let _ = rig.settle()?;
     let parent = reviewed_sum_of(&mut rig, log, 1)?;
     let (copy, same) = rig.sealed(100, 2, 2, parent)?;
-    assert_eq!(rig.call(|logs, io, x| logs.repair(io, x, log, &same)), Ok(()));
+    assert_eq!(
+        rig.call(|logs, io, x| logs.repair(io, x, log, &same)),
+        Ok(())
+    );
     let _ = rig.x_mut().release(copy);
     // the mark's barrier: table write, then sync; the entry's write is then submitted
     let n = rig.io().submitted();
@@ -638,9 +717,12 @@ fn tc_the_repairing_mark_found_at_opening() -> TestResult {
     let kinds: Vec<_> = rig
         .io()
         .since(n)
-        .map(|s| (s.describe().0, s.describe().2.map(|o| o / u64::from(TestRig::BLOCK))))
+        .map(|s| (s.describe().0, s.describe().2.map(|o| o / u64::from(BLOCK))))
         .collect();
-    eprintln!("TC ops before the loss: {kinds:?} events {:?}", rig.events_mut());
+    eprintln!(
+        "TC ops before the loss: {kinds:?} events {:?}",
+        rig.events_mut()
+    );
     // The mark's barrier, a write of the table's block (copy 0, block 1)
     // and its sync, and only then op 2's entry written in place (block 5).
     let at = |kind: Kind, block: Option<u64>| kinds.iter().position(|&k| k == (kind, block));
@@ -656,7 +738,7 @@ fn tc_the_repairing_mark_found_at_opening() -> TestResult {
         .io()
         .since(n)
         .filter(|s| matches!(s.describe().0, Kind::Write | Kind::Sync))
-        .map(|s| (s.describe().0, s.describe().2.map(|o| o / u64::from(TestRig::BLOCK))))
+        .map(|s| (s.describe().0, s.describe().2.map(|o| o / u64::from(BLOCK))))
         .collect();
     eprintln!("TC reopened: {report:?}; writes {kinds:?}");
     // The opening found the mark and wrote op 2's block again, then synced

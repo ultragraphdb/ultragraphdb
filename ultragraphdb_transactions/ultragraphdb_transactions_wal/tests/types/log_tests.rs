@@ -6,16 +6,14 @@
 //! The tests of a log's handle (`src/types/log.rs`).
 
 use crate::utils_test::must::must;
-use longshore_common::io::{Completion, Io, Token};
-use longshore_common::io::extents::Extent;
-use longshore_file::{FileError, Span};
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Event, Format, Log, LogClass, Plain, Policy, RefusedError, TestRig, WalError, WalSizes};
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{Event, Policy, RefusedError, TestRig};
 
 // From `units/surface.rs`:
 // What the set's calls refuse at once (contract C12): each refusal
 // typed, with nothing submitted and nothing held, and the call taken
 // once what was wrong is put right.
+
 // A handle is its slot and the slot's generation: the next log of the
 // slot has another.
 #[test]

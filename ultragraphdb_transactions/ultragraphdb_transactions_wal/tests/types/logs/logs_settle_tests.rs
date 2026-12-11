@@ -8,13 +8,15 @@
 
 use crate::utils_test::copies::{closed_with_records, damage, open_noting};
 use crate::utils_test::must::must;
-use crate::utils_test::probe::{ENTRY_AT, TABLE_AT, block_of, close, closed, entry_written, fill, flip, forge, newest_table, place_of, try_append, unconfirmed, written};
-use crate::utils_test::review::{a_failed_sync_while_opening, close, unconfirmed, unconfirmed_of};
-use longshore_common::sim::{DiskFaults, PlacedFault};
-use longshore_file::FileError;
+use crate::utils_test::probe::{TABLE_AT, close, closed, flip, newest_table, place_of};
+use crate::utils_test::review::{a_failed_sync_while_opening, op_1_unconfirmed};
+use longshore_common::sim::PlacedFault;
 use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Extents, Log, LogClass, Logs, Part, Policy, RefusedError, TestRig, WalConfig, WalError, WalErrorEnum, WalSizes};
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{Copies, Event, Part, Policy, TestRig};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/copies.rs`:
 // Two copies of every block beside the chunks (contract C7, C8, W11):
@@ -24,6 +26,7 @@ use ultragraphdb_transactions_wal::{Copies, Event, Extents, Log, LogClass, Logs,
 // table block lost in both makes its slots unreadable and leaves the
 // other blocks' logs; a record lost in both is reported with the log, its
 // area empty, until its user sets one again.
+
 #[test]
 fn a_header_copy_damaged_is_written_again_by_the_opening() -> TestResult {
     for copy in [0, 1] {
@@ -71,11 +74,15 @@ fn a_record_copy_damaged_is_written_again_by_the_opening() -> TestResult {
 // a held log's entry in the table is while it is held and once it is
 // removed, and the table block opening writes over a copy it could not
 // read.
+
 // C7: opening writes a table block over the copy of it that did not verify.
 #[test]
 fn a_table_block_read_from_one_copy_is_written_over_the_other_by_opening() -> TestResult {
     let mut rig = TestRig::new(TestRig::sizes())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     close(&mut rig)?;
     flip(&mut rig, TABLE_AT[0], 200, 5)?;
@@ -116,6 +123,7 @@ fn a_marked_logs_table_block_is_written_over_a_copy_lost_since() -> TestResult {
 // writes again what it read, syncs that fail, an unreadable block next
 // to an intact entry, nothing read beyond the target, and the set's own
 // events not taken.
+
 /// R5: a failed sync of opening's writing again of what it read (the
 /// sync before its barrier): the opening fails, and the next finds the
 /// log whole.
@@ -128,13 +136,17 @@ fn r5_a_failed_sync_after_openings_writing_again_fails_it() -> TestResult {
 /// R4b: a failed read in the write-again pass fails opening. Gone: the
 /// place is read again, and the log is found as it is without the fault.
 #[test]
+#[expect(
+    clippy::shadow_unrelated,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r4b_a_failed_read_in_the_write_again_pass_fails_opening() -> TestResult {
-    let (mut twin, twin_log) = unconfirmed()?;
+    let (mut twin, twin_log) = op_1_unconfirmed()?;
     twin.power_loss();
     let n = twin.io().submitted();
     let unfaulted = twin.open(Policy::Report)?;
     let (_, want) = TestRig::opened(&unfaulted, twin_log.slot())?;
-    let entry_at = 4 * u64::from(TestRig::BLOCK);
+    let entry_at = 4 * u64::from(BLOCK);
     let reads: Vec<u64> = twin
         .io()
         .since(n)
@@ -145,7 +157,7 @@ fn r4b_a_failed_read_in_the_write_again_pass_fails_opening() -> TestResult {
         .map(|s| s.number() - n)
         .collect();
     eprintln!("R4b reads of entry at {reads:?}");
-    let (mut rig, log) = unconfirmed()?;
+    let (mut rig, log) = op_1_unconfirmed()?;
     rig.power_loss();
     let n = rig.io().submitted();
     // The one read of the entry fails once: the place is read again.
@@ -160,7 +172,10 @@ fn r4b_a_failed_read_in_the_write_again_pass_fails_opening() -> TestResult {
         (kind, off)
     });
     assert_eq!(faulted, Some((Kind::Read, Some(entry_at))));
-    assert_eq!(rig.io_mut().inner_mut().disk_fault_counters().placed_fail(), 1);
+    assert_eq!(
+        rig.io_mut().inner_mut().disk_fault_counters().placed_fail(),
+        1
+    );
     assert_eq!(events.last(), Some(&Event::Ready), "{events:?}");
     // The failed read was followed by another of the same place.
     let again = rig

@@ -9,17 +9,23 @@
 use crate::utils_test::copies::damage;
 use crate::utils_test::held::held_at_two;
 use crate::utils_test::must::must;
-use crate::utils_test::plan::class;
-use crate::utils_test::probe::{CHUNKS, ENTRY_AT, block_of, chunk_reads, close, closed, fill, flip, forge, newest_table, place_of, repair_with, rewritten, sum_of, unconfirmed, written};
-use crate::utils_test::read_back::read;
-use crate::utils_test::review::{a_failed_sync_while_opening, close, unconfirmed, unconfirmed_of};
+use crate::utils_test::probe::{
+    CHUNKS, close, closed, flip, place_of, repair_with, rewritten, sum_of, unconfirmed, written,
+};
+use crate::utils_test::review::{a_failed_sync_while_opening, close_settled};
 use crate::utils_test::wide::Wide;
 use longshore_common::io::{Completions, Io};
-use longshore_common::sim::{DiskFaults, PlacedFault};
+use longshore_common::sim::PlacedFault;
 use longshore_file::FileError;
 use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Copies, Event, Extents, Format, Limits, Log, LogClass, Logs, Part, Plain, PlainBody, Policy, RefusedError, TestRig, WalConfig, WalError, WalErrorEnum, WalSizes, part_at};
+use ultragraphdb_tool_bdd::{TestError, TestResult};
+use ultragraphdb_transactions_wal::{
+    Copies, Event, Extents, Format, Limits, Log, LogClass, Logs, Part, Plain, Policy, RefusedError,
+    TestRig, WalConfig, WalError, WalErrorEnum, WalSizes,
+};
+
+/// Bytes of a block of the rig's pool.
+const BLOCK: u32 = TestRig::BLOCK;
 
 // From `units/copies.rs`:
 // Two copies of every block beside the chunks (contract C7, C8, W11):
@@ -29,6 +35,7 @@ use ultragraphdb_transactions_wal::{Copies, Event, Extents, Format, Limits, Log,
 // table block lost in both makes its slots unreadable and leaves the
 // other blocks' logs; a record lost in both is reported with the log, its
 // area empty, until its user sets one again.
+
 #[test]
 fn a_pool_that_lost_both_copies_of_its_header_is_no_pool() -> TestResult {
     let (mut rig, _) = closed(3)?;
@@ -41,21 +48,32 @@ fn a_pool_that_lost_both_copies_of_its_header_is_no_pool() -> TestResult {
 
 // From `units/create.rs`:
 // Creating a pool (contract C4).
+
 /// A pool of the rig's sizes, made and closed; and the backend's limits.
 fn made() -> TestResult<(TestRig, Limits)> {
     let mut rig = TestRig::new(TestRig::sizes())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     must(rig.call(|logs, io, x| logs.close(io, x)), "close")?;
     assert_eq!(rig.settle()?, vec![Event::Closed]);
-    let (planned, _) = must(WalConfig::plan(TestRig::limits(), TestRig::sizes()), "the plan")?;
+    let (planned, _) = must(
+        WalConfig::plan(TestRig::limits(), TestRig::sizes()),
+        "the plan",
+    )?;
     Ok((rig, planned))
 }
 
 /// What a set of the format `F` and of `other` sizes reports when it
 /// opens the pool of `rig`, on the same backend, the rig's own set idle;
 /// closed again if it opened.
-fn opened_as<F: Format>(rig: &mut TestRig, planned: Limits, other: WalSizes) -> TestResult<Vec<Event>> {
+fn opened_as<F: Format>(
+    rig: &mut TestRig,
+    planned: Limits,
+    other: WalSizes,
+) -> TestResult<Vec<Event>> {
     let (again, config) = must(WalConfig::plan(TestRig::limits(), other), "the plan")?;
     let shape = |l: &Limits| (l.aligned_buffers(), l.ops_max(), l.files_max());
     assert_eq!(shape(&again), shape(&planned), "the same backend takes it");
@@ -97,16 +115,19 @@ fn a_pool_of_another_plan_or_format_is_a_mismatch() -> TestResult {
     let (mut rig, planned) = made()?;
     let mismatch = vec![Event::Failed(WalError::mismatch())];
     // Another window, another quota of entries: the header names both.
-    let class = LogClass::new(2, 2 * TestRig::BLOCK, 8 * u64::from(TestRig::BLOCK)).with_chunks(4);
-    let window = WalSizes::new(8 * u64::from(TestRig::BLOCK), 8).with_class(class);
-    assert_eq!(opened_as::<Plain>(&mut rig, planned, window), mismatch);
+    let class = LogClass::new(2, 2 * BLOCK, 8 * u64::from(BLOCK)).with_chunks(4);
+    let window = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class);
+    assert_eq!(opened_as::<Plain>(&mut rig, planned, window)?, mismatch);
     let fewer = TestRig::sizes().classes()[0].with_entries(1023);
-    let entries = WalSizes::new(8 * u64::from(TestRig::BLOCK), 8).with_class(fewer);
-    assert_eq!(opened_as::<Plain>(&mut rig, planned, entries), mismatch);
+    let entries = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(fewer);
+    assert_eq!(opened_as::<Plain>(&mut rig, planned, entries)?, mismatch);
     // Another format, with the same sizes.
-    assert_eq!(opened_as::<Wide>(&mut rig, planned, TestRig::sizes()), mismatch);
+    assert_eq!(
+        opened_as::<Wide>(&mut rig, planned, TestRig::sizes())?,
+        mismatch
+    );
     // The same plan and format: opened, and closed.
-    let same = opened_as::<Plain>(&mut rig, planned, TestRig::sizes());
+    let same = opened_as::<Plain>(&mut rig, planned, TestRig::sizes())?;
     assert_eq!(same, [Event::Ready, Event::Closed]);
     assert_eq!(rig.open(Policy::Report)?, [Event::Ready]);
     Ok(())
@@ -118,6 +139,7 @@ fn a_pool_of_another_plan_or_format_is_a_mismatch() -> TestResult {
 // what lies where the set asked. An entry is known by its op, its
 // parent and its log's identity, and a block of the table by its place,
 // so neither is taken for another.
+
 // C7, W11: a place that does not verify is read again before it is
 // judged, so one read taken from elsewhere costs an opening nothing.
 #[test]
@@ -133,7 +155,11 @@ fn one_read_taken_from_elsewhere_costs_an_opening_nothing() -> TestResult {
     assert!(reads >= 8, "{kinds:?}");
     for (at, _) in kinds.iter().enumerate().filter(|(_, k)| **k == Kind::Read) {
         let next = rig.submitted();
-        let misread = rig.io_mut().inner_mut().disk_fault_counters().misdirected_read();
+        let misread = rig
+            .io_mut()
+            .inner_mut()
+            .disk_fault_counters()
+            .misdirected_read();
         rig.io_mut()
             .inner_mut()
             .place_disk_fault(next + 1 + at as u64, PlacedFault::MisdirectedRead);
@@ -141,7 +167,11 @@ fn one_read_taken_from_elsewhere_costs_an_opening_nothing() -> TestResult {
         // The fault fell on that read, and took it from elsewhere.
         let faulted = rig.io().at(next + at as u64).map(|s| s.describe().0);
         assert_eq!(faulted, Some(Kind::Read), "read {at}");
-        let now = rig.io_mut().inner_mut().disk_fault_counters().misdirected_read();
+        let now = rig
+            .io_mut()
+            .inner_mut()
+            .disk_fault_counters()
+            .misdirected_read();
         assert_eq!(now, misread + 1, "read {at}");
         assert_eq!(events.last(), Some(&Event::Ready), "read {at}: {events:?}");
         let (_, report) = TestRig::opened(&events, log.slot())?;
@@ -157,6 +187,7 @@ fn one_read_taken_from_elsewhere_costs_an_opening_nothing() -> TestResult {
 // From `units/mutants/failures.rs`:
 // A write of an opening's walk, and of a repair's walk, that fails: the
 // opening fails, and the ready set is poisoned.
+
 /// The operations of an opening, after a power loss, of a log
 /// [`unconfirmed`] left, counted from the opening's first: of the first
 /// write in place of an entry its walk took (`walk.rs`).
@@ -277,6 +308,7 @@ fn a_failed_write_of_a_repairs_walk_poisons_the_set() -> TestResult {
 
 // From `units/mutants/opening.rs`:
 // What an opening reads, writes and syncs, and in which order.
+
 /// The reads of block `block` since the `from`-th operation.
 fn reads_of(rig: &TestRig, from: u64, block: u64) -> usize {
     written(rig, from, Kind::Read)
@@ -311,6 +343,7 @@ fn a_header_copy_that_does_not_verify_is_read_again() -> TestResult {
 // finds everything reported flushed, takes nothing beyond the target or
 // beyond a truncation, and holds a log whose table promises more than
 // the disk gives.
+
 #[test]
 fn a_closed_pool_opens_with_every_log_whole() -> TestResult {
     let (mut rig, a) = TestRig::with_log()?;
@@ -339,7 +372,10 @@ fn a_closed_pool_opens_with_every_log_whole() -> TestResult {
         (Copies::Two, Copies::Two)
     );
     assert_eq!(rig.logs().record(a2), Ok(&b"view 3"[..]));
-    assert_eq!((rig.logs().last(a2), rig.logs().flushed(a2)), (Ok(3), Ok(3)));
+    assert_eq!(
+        (rig.logs().last(a2), rig.logs().flushed(a2)),
+        (Ok(3), Ok(3))
+    );
     let (b2, other) = TestRig::opened(&events, b.slot())?;
     assert_eq!((other.prefix(), other.held()), (1, false));
     // The old handles are stale; the logs go on where they ended.
@@ -358,7 +394,7 @@ fn a_closed_pool_opens_with_every_log_whole() -> TestResult {
 fn what_was_reported_flushed_is_found_after_a_power_loss() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     for fill in 1..=5 {
-        let _: u64 = rig.append(log, 2 * TestRig::BLOCK, fill)?;
+        let _: u64 = rig.append(log, 2 * BLOCK, fill)?;
         let _: Vec<Event> = rig.settle()?;
     }
     assert_eq!(rig.logs().flushed(log), Ok(5));
@@ -397,7 +433,10 @@ fn a_path_with_no_file_is_refused() -> TestResult {
     let missing = Event::Failed(WalError::file(FileError::NotFound));
     assert_eq!(events, vec![missing]);
     // The set is empty again, and makes a pool.
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     assert_eq!(rig.settle()?, vec![Event::Ready]);
     Ok(())
 }
@@ -407,7 +446,10 @@ fn a_file_that_is_no_pool_is_refused() -> TestResult {
     // A creation cut short by the process's end: the file is there, with
     // what was written of it, and no header, which is written last (C4).
     let mut rig = TestRig::new(TestRig::sizes())?;
-    must(rig.call(|logs, io, x| logs.create(io, x, "/pool")), "create")?;
+    must(
+        rig.call(|logs, io, x| logs.create(io, x, "/pool")),
+        "create",
+    )?;
     for _ in 0..100 {
         if rig.count(0, Kind::Write) > 0 {
             break;
@@ -441,13 +483,18 @@ fn a_file_that_is_no_pool_is_refused() -> TestResult {
 // writes again what it read, syncs that fail, an unreadable block next
 // to an intact entry, nothing read beyond the target, and the set's own
 // events not taken.
+
 /// R2: one transient read error on a table block copy holds every log of it.
 #[test]
+#[expect(
+    clippy::let_underscore_untyped,
+    reason = "a review's reproduction of what it found, kept as the reviewer wrote it"
+)]
 fn r2_one_failed_read_of_a_table_copy_holds_the_logs() -> TestResult {
     let (mut rig, log) = TestRig::with_log()?;
     let _ = rig.append(log, 100, 1)?;
     let _ = rig.settle()?;
-    let _ = close(&mut rig)?;
+    let _ = close_settled(&mut rig)?;
     let n = rig.io().submitted();
     // open, header 0, header 1, table copy 0
     rig.io_mut()
@@ -458,8 +505,11 @@ fn r2_one_failed_read_of_a_table_copy_holds_the_logs() -> TestResult {
     eprintln!("R2 faulted op: {s:?}");
     // The fault fell on the read of table copy 0, block 1.
     let faulted = s.map(|(kind, _, off)| (kind, off));
-    assert_eq!(faulted, Some((Kind::Read, Some(u64::from(TestRig::BLOCK)))));
-    assert_eq!(rig.io_mut().inner_mut().disk_fault_counters().placed_fail(), 1);
+    assert_eq!(faulted, Some((Kind::Read, Some(u64::from(BLOCK)))));
+    assert_eq!(
+        rig.io_mut().inner_mut().disk_fault_counters().placed_fail(),
+        1
+    );
     let (_, report) = TestRig::opened(&events, 0)?;
     eprintln!("R2: {report:?}");
     assert!(

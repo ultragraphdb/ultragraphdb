@@ -5,11 +5,8 @@
 
 //! A set with one log, before the backend is short of room.
 
-use crate::utils_test::must::must;
-use crate::utils_test::probe::try_append;
-use longshore_file::check::Kind;
-use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
-use ultragraphdb_transactions_wal::{Event, Log, LogClass, Policy, RefusedError, TestRig, WalSizes};
+use ultragraphdb_tool_bdd::TestResult;
+use ultragraphdb_transactions_wal::{Log, TestRig};
 
 /// A set with one log, and how many operations it has submitted.
 pub fn ready() -> TestResult<(TestRig, Log, u64)> {
