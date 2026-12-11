@@ -128,7 +128,7 @@ resolve in [Projects](#projects), [Publications](#publications) and [Standards](
 | Slug        | Concept                                                                                                                                                                                         | Kind | Notes |
 |-------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------|-------|
 | `longshore` | The write-ahead log `ultragraphdb_transactions_wal`, moved with its history from longshore's `crates/longshore_wal` (carverauto/longshore#96); its files keep their copyright notices       | Code | —     |
-| `longshore` | The VSR plan (`openspec/changes/add-vsr`) and its design notes (`openspec/designs/VSR Distribution Protocol.md`, `vsr-checking.md`, `vsr-verification.md`), moved from longshore's `openspec/` | Code | —     |
+| `longshore` | The VSR plan (`openspec/changes/stage-8-vsr`, arrived as `add-vsr`) and its design notes (`openspec/designs/VSR Distribution Protocol.md`, `vsr-checking.md`, `vsr-verification.md`), moved from longshore's `openspec/` | Code | —     |
 
 ## Projects
 

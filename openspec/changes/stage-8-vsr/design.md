@@ -1,9 +1,21 @@
 ## Context
-`openspec/designs/VSR Distribution Protocol.md` (the note) designs
-replication for longshore; `openspec/designs/vsr-checking.md` (the checking
-note) designs how it is checked. This change builds the base protocol:
-everything in the note but the fast path. It rests on `add-wal` for the
-journal and on `add-statechart` for the replica's dispatch and coverage.
+`openspec/designs/UltraGraphDB Distribution Protocol.md` (the note)
+designs replication for UltraGraphDB's groups, Viewstamped Replication over
+the ordered log's interface (`OrderedLog`); `openspec/designs/vsr-checking.md`
+(the checking note) designs how it is checked. This change builds the base
+protocol: everything in the note but the fast path. It is built in this
+repository because the database is its only user: its partitions, the
+system group's metadata group and sequencer, and the config service each
+become a group of replicas. The crate is generic over what its entries
+mean, so it is tested alone, as `ultragraphdb_transactions_wal` is, and
+the database's groups are put on it by a later stage-8 change. It rests
+on `ultragraphdb_transactions_wal` for the journal, as stage 6.4 leaves it,
+and on `ultrastate_graph`'s `statechart!` for the replica's dispatch and
+coverage.
+
+The design was written in carverauto/longshore as `add-vsr`, for a crate
+of longshore, and moved here with longshore#96; *Questions settled* records
+what the move decided (2026-12-11).
 
 The first draft of this design was evaluated against the elements of
 thought and the intellectual standards of Paul and Elder's *Miniature
@@ -11,8 +23,8 @@ Guide to Critical Thinking*; *Evaluation* at the end lists the findings
 and where each is met.
 
 ## What was read for it
-- *Viewstamped Replication Revisited* (Liskov and Cowling, 2012;
-  `ctx/vr-revisited.pdf`), in full: sections 4 (the protocol), 5 (logs,
+- *Viewstamped Replication Revisited* (Liskov and Cowling, 2012,
+  MIT-CSAIL-TR-2012-021; `ATTRIBUTION.md`'s `vsr`), in full: sections 4 (the protocol), 5 (logs,
   checkpoints, state transfer, smaller view-change messages), 7
   (reconfiguration) and 8 (why it is correct), which the contract cites by
   number.
@@ -45,9 +57,10 @@ and where each is met.
   against the theorems within stated bounds, with every transition of the
   replica's graph reached.
 - Non-Goals: the fast path; latest-state reads; a client table; flexible
-  quorums; measuring G1 on real nodes (`verify-vsr`); protocol-aware
-  recovery beyond what V9 states; multi-node simulation of a database,
-  which stays with UltraGraphDB.
+  quorums; measuring G1 on real nodes (`verify-vsr`, stage 10);
+  protocol-aware recovery beyond what V9 states; putting the database's
+  groups on the crate and simulating the database across nodes, which are
+  the later stage-8 change's.
 
 ## Alternatives considered
 | Option | Why not, or why |
@@ -55,7 +68,7 @@ and where each is met.
 | Raft | Raft's safety argument rests on a server persisting a log entry before acknowledging it and its vote before granting it. Acknowledging from memory breaks the first, and Raft has no protocol for a server that restarts without what it acknowledged. |
 | Multi-Paxos | The same reliance on durable acceptor state; no recovery for an amnesiac acceptor. |
 | VR Revisited (chosen) | No disk write on the normal path, and recovery with a nonce for a replica that restarts without its state: the two things acknowledgement from memory needs. TigerBeetle runs it at speed. |
-| A thread a group | Simpler per group, but cores multiply by groups; longshore drives everything of a core from one thread (first principle 1). |
+| A thread a group | Simpler per group, but cores multiply by groups; this repository drives everything of a core from one thread (`AGENTS.md`: thread per core). |
 | Whole logs in `DoViewChange` (VR Revisited) | Unbounded messages; replaced by the last `pipeline` headers (V7). |
 
 ## Decisions
@@ -70,10 +83,11 @@ and where each is met.
   its settings. So the same inputs give the same outputs, a run is
   replayed from its seed, and the code that ships is the code that
   stateright explores and the stress simulator drives
-  (`vsr-checking.md`). The driver alone touches a bus, a `ultragraphdb_transactions_wal`
+  (`vsr-checking.md`). The driver alone touches a bus, an `ultragraphdb_transactions_wal`
   set and `Io`.
 - **The replica is a statechart.** Its states, transitions and branches are
-  one `statechart!` declaration (`add-statechart`, now done), which gives
+  one `statechart!` declaration (`ultrastate_graph`'s, built by ultrastate's
+  `add-statechart`, done), which gives
   the dispatch, the coverage marks and the drawing that is reviewed. The
   declaration proposed for task 0.1, the rules of the protocol checked on
   its graph when the crate compiles, and how the chart and the types keep
@@ -85,6 +99,10 @@ and where each is met.
   which is one replica of each group (V2).
 - **`W = 0` by default.** Memory acknowledgement ships as a setting and
   becomes a default only when `verify-vsr` passes G1.
+- **Membership changes replace fixed members.** The architecture note
+  states that a group's members are fixed. V17 replaces that rule: a
+  group's replicas join, leave and are replaced while it serves. The
+  architecture note is brought in line by its owner, not by this change.
 
 ## The contract
 
@@ -92,13 +110,14 @@ and where each is met.
 `VsrSizes` names the groups a core hosts, each with its replicas'
 endpoints, `f`, `W` (bytes), pipeline depth, largest entry, and timers.
 `VsrConfig::plan(limits, sizes)` plans the bus's share, the `Logs` set
-(`add-wal`), the replicas' tables, the held entries, the buffers for
-fetches, view changes and checkpoint chunks, and refuses at plan time what
-does not fit. `Replicas::new`, `on_completion`, `poll`, `next_event`, as
-`Files` and `Net`. Nothing is allocated after build. The crate offers no
-API across threads: an application on another core reaches a replica
-through its own `longshore_mailbox` queue, which `mailbox_model` already
-checks with loom, so this change adds no loom model.
+(`ultragraphdb_transactions_wal`), the replicas' tables, the held entries,
+the buffers for fetches, view changes and checkpoint chunks, and refuses at
+plan time what does not fit. `Replicas::new`, `on_completion`, `poll`,
+`next_event`, as longshore's `Files` and `Net`. Nothing is allocated after
+build. The crate offers no API across threads: an application on another
+core reaches a replica through its own queue to the replica's core, which
+that application checks with Loom (`tdd-protocol.md`: a type sharing state
+across threads has a Loom model), so this change adds no Loom model.
 
 ### V2 The failure model
 A replica fails by crashing, losing its memory, or by its disk losing or
@@ -116,7 +135,7 @@ preparing replica lie. Every message starts with this
 header, and its checksum is checked before anything in it is used. A
 `Prepare` is an entry, header and body. The log identity of a group's
 entries is the group's, given to every replica's log when it is created
-(`add-wal`, a given identity), so a backup appends its primary's entry as
+(`ultragraphdb_transactions_wal`'s given identity), so a backup appends its primary's entry as
 it is. The primary stamps the protocol's fields and seals the entry with
 the format, then appends it with `append_sealed`, as every backup does.
 
@@ -267,7 +286,7 @@ of its own. The cost is two record writes on each replica a view change,
 the view and then the log view, off the normal path.
 
 ### V8 Recovery
-On restart a replica opens its log (`add-wal`, policy `Report`) and reads
+On restart a replica opens its log (`ultragraphdb_transactions_wal`, policy `Report`) and reads
 its marker.
 - **Guarded or clean, and the log's report has no corrupt hole:** it
   rejoins from its disk as a replica out of touch, in the view and log view
@@ -319,7 +338,7 @@ the replica sends no `DoViewChange` and no `RecoveryResponse` covering it.
 A replica behind the primary's trimmed log asks for state (`GetState`),
 receives the application's checkpoint in chunks (`NewState`), which its
 application installs, and resets its log to continue after the
-checkpoint's op (`add-wal`, `reset`).
+checkpoint's op (`ultragraphdb_transactions_wal`, `reset`).
 
 **Trust by the chain, not by the sender.** A replica answers
 `RequestPrepare`, `RequestHeaders` and `GetState` from what it holds in
@@ -376,7 +395,7 @@ pass one conformance suite.
 
 ### V13 Timers
 Heartbeat, view-change timeout, peer-missed timeout, retransmission and
-recovery timeouts are settings of each group (first principle 6), read from
+recovery timeouts are settings of each group, chosen by its application, read from
 the driver's clock. The plan refuses a peer-missed timeout that is not
 shorter than the view-change timeout, and a heartbeat that is not shorter
 than the peer-missed timeout: a replica must start its flush before it
@@ -476,7 +495,7 @@ are in every replica's record, and every message carries the epoch.
 - **Leaving.** A replica that is not in the next configuration answers
   state transfer until `f' + 1` replicas of the new group have sent
   `EpochStarted`; then it reports `Retired`, and its log is removed
-  (`add-wal`, `remove`). Every old replica, leaving or staying, resends
+  (`ultragraphdb_transactions_wal`, `remove`). Every old replica, leaving or staying, resends
   `StartEpoch` on a timer to the joining replicas it has not heard
   `EpochStarted` from, so joining replicas learn of the epoch when no
   replica leaves, as when a group grows.
@@ -571,7 +590,7 @@ faults stop.
   TigerBeetle's answer, replicas telling a never-received entry from a
   corrupt one, is the next step if that stall is seen.
 - A generated dispatch must read well for a protocol this size;
-  `add-statechart` shows it first, and the fallback is hand-written dispatch.
+  `ultrastate_graph` showed it first, and the fallback is hand-written dispatch.
 - One sync per core couples the guarded latency of every group on it.
 - A view on disk before a message of it (V7) adds two record writes on
   each replica to every view change, and a fast marker one to every return
@@ -581,9 +600,15 @@ faults stop.
 - A large change: five groups of tasks, each reviewed.
 
 ## Migration Plan
-New crate. UltraGraphDB adopts it at its stage 8, in its own repository;
-its Round frame needs the group and commit fields the note lists, a change
-to its PROTOCOL.
+New crate, built and checked before any group of the database uses it;
+nothing of the database changes in this change. A later stage-8 change,
+specified once the open items of the architecture's stage 8 (*The path*)
+are settled, puts the database's groups on it: each group behind
+`OrderedLog` becomes a group of replicas, in the `dev-ha` profile of groups
+of three in one container, and the Round frame
+(`specification/binary_protocol/PROTOCOL.md` §12) takes the group, commit
+and epoch fields the note lists. Stage 10's `verify-vsr` takes the replicas
+to separate nodes and measures G1; `W` stays 0 until it passes.
 
 ## Questions settled
 The questions this design left open, answered and folded into the
@@ -599,19 +624,21 @@ contract above. None is open.
    in this change.** A lease is safe only while clocks on different
    machines drift within a bound (the paper says so of Harp's leases,
    6.3.1), and this protocol reads no clock at all: its time is ticks
-   (V16), its timers its own settings (first principle 6), and correctness
-   comes before latency. A round costs one exchange for every read waiting
+   (V16), its timers settings its application chooses (V13), and
+   correctness comes before latency (`AGENTS.md`: correctness, speed and
+   scale, in that order). A round costs one exchange for every read waiting
    when it starts. UltraGraphDB's reads at a closed epoch need neither,
    and reads at backups (6.3.2) need only the commit number a replica
    already has. When a user needs it, it comes as `confirm`; a lease could
    follow only as a setting of a deployment that can bound its drift,
-   justified by a benchmark (first principle 7).
+   justified by a benchmark.
 3. **A client table in the crate: no.** VR's client table (4.1) makes a
    retried request take effect once. Here an entry is opaque: only its
    application can tell a retry from a new request, and its table of
    sessions belongs in its state machine, where it is replicated because
    it is built from applied entries, and sized by the application, not by
-   the crate's plan (first principle 2). The crate gives what that needs:
+   the crate's plan, which allocates everything at build (V1; Ultra Style,
+   rule 3). The crate gives what that needs:
    every replica applies the same entries in the same order, each once
    (T6). `docs/vsr.md` says how an application gets exactly-once.
 4. **Flexible quorums: no; majorities.** A smaller replication quorum buys
@@ -622,12 +649,37 @@ contract above. None is open.
    paper's argument (8.1) as it is and `f` the one setting of a
    configuration.
 
+Decided by the maintainer on 2026-12-11, when the plan moved from
+carverauto/longshore (longshore#96):
+
+5. **A generic crate here.** `ultragraphdb_cluster_vsr`, at
+   `ultragraphdb_cluster/ultragraphdb_cluster_vsr`, a member through the
+   `ultragraphdb_cluster/*` glob. It stays generic over what its entries
+   mean (its `Format` extending `ultragraphdb_transactions_wal`'s, the
+   state machine committed entries are handed to, checkpoints) and is
+   tested alone. Its one user is the database: each group behind
+   `OrderedLog` (partitions, the metadata group, the sequencer, the config
+   service) becomes a group of its replicas.
+6. **Membership changes stay in stage 8** (V17), with learners. The
+   architecture note's rule that a group's members are fixed is replaced
+   by V17; the note's owner changes it.
+7. **Order.** Stage 6.4, the pooled WAL behind `OrderedLog` on longshore's
+   I/O, comes first. This change follows stages 6.5, 6.6, 6.7, 7 and 7.5,
+   in `ROADMAP.md`'s order. It builds the crate, its checks and its
+   measurement on one host; the database's groups go on it in a later
+   stage-8 change; `verify-vsr` is stage 10's, and `W` defaults to 0 until
+   it passes G1. The fast path stays a change after G1.
+8. **One protocol note.** `openspec/designs/UltraGraphDB Distribution
+   Protocol.md` is the one protocol note, holding the second review's
+   revision of the design (Dec 9, 2026); every reference to the note here
+   is to it.
+
 ## Evaluation against the Miniature Guide to Critical Thinking
 
 | Element or standard | Finding on the first draft | Where it is met |
 |---|---|---|
-| Information, accuracy | The log's identity was drawn at random per log, but a group's replicas must share one | V3; `add-wal` amended: a given identity |
-| Completeness | State transfer "resets the log" with no such operation in `add-wal` | V9; `add-wal` amended: `reset` |
+| Information, accuracy | The log's identity was drawn at random per log, but a group's replicas must share one | V3; the log (`ultragraphdb_transactions_wal`, then `add-wal`) amended: a given identity |
+| Completeness | State transfer "resets the log" with no such operation in the log | V9; the log amended: `reset` |
 | Logic | The bus may lose messages, and nothing was resent | V12 |
 | Accuracy, precision | `DoViewChange` carried "headers after the commit", unbounded when a backup's commit number lags | V7: the last `pipeline` headers |
 | Precision | `W` mixed ops and bytes | V4: bytes |
@@ -641,8 +693,8 @@ contract above. None is open.
 | Precision | A declared loss had no mechanism | V11 |
 | Concepts | "Linearizable" without its sequential object | T7 |
 | Implications | A failed sync takes every replica of a core down | *Decisions*, V8 |
-| Relevance | loom was promised for submissions across threads, which the crate does not offer | V1: none here; `mailbox_model` covers the queue |
-| Implications | UltraGraphDB's frame lacks two fields | *Migration Plan* |
+| Relevance | loom was promised for submissions across threads, which the crate does not offer | V1: none here; the application's queue to a replica's core is its own, with its Loom model |
+| Implications | UltraGraphDB's Round frame lacks fields the note lists | *Migration Plan*: the later stage-8 change |
 
 ## Second review, against VR Revisited (2026-12-09)
 

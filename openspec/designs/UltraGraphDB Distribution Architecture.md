@@ -25,7 +25,7 @@ design to this one is in `archive/UltraGraphDB Architecture Reviw.md` and
 | The object-store binding of the tile store | Decided 2026-11-12; enters the tile store's specification before stage 6.5 is built |
 | The system group hosted by storage | Built (stage 5.8, `../changes/archive/2026-11-17-stage-5-8-system-group`) |
 | Client discovery by seed addresses and a versioned node list; compute tags | Decided 2026-11-12; the protocol with the merge, the drivers when several compute nodes run |
-| Replication of every group | Designed (`UltraGraphDB Distribution Protocol.md`); stage 8, then stage 10 |
+| Replication of every group | Designed (`UltraGraphDB Distribution Protocol.md`); the crate specified (`../changes/stage-8-vsr`); stage 8, then stage 10 |
 | Several compute nodes | From stage 5.9, with the node list (`PROTOCOL.md` section 11.14; decided 2026-11-12) |
 
 ## Cluster architecture
@@ -582,9 +582,11 @@ These rules are Viewstamped Replication's, as TigerBeetle runs them in productio
   that cannot gather a quorum stops leading.
 - **Compute is each group's client.** The placement map names a group's members. Compute learns the group's view from
   them and sends to the primary; a member that is no primary forwards the request or answers with its view.
-- **A group's members are fixed.** The list is settled when the group is formed. A cluster grows by forming new
-  groups and moving bucket groups onto them, and a lost node is replaced under its place in the list. TigerBeetle runs
-  on fixed members: its reconfigure operation validates a request and changes nothing.
+- **A group's members change through the log** (decided 2026-12-11). A reconfiguration is an entry the group commits:
+  replicas join, leave and are replaced, and a group grows or shrinks, while it serves, with learners catching up
+  before they vote so the pause stays short (V17 of `../changes/stage-8-vsr`). Forming new groups and moving bucket
+  groups onto them remains how a cluster spreads its load. TigerBeetle runs on fixed members: its reconfigure operation
+  validates a request and changes nothing, so this part leaves it and rests on VR Revisited's reconfiguration.
 - **A version switch goes through the log.** A replica advertises the versions it holds, and the primary commits the
   switch once every member holds the new one.
 
@@ -614,8 +616,9 @@ while the sequencer is silent.
 
 ## Runtime model
 
-- **Thread per core on compio.** An endpoint core per CPU in compute, a runtime per partition in storage, each
-  owning its listener and its ring, pinned where the platform allows.
+- **Thread per core on compio, then on longshore's I/O.** An endpoint core per CPU in compute, a runtime per partition
+  in storage, each owning its listener and its ring, pinned where the platform allows. Stage 6.4 replaces compio with
+  longshore's I/O and puts the pooled write-ahead log (`ultragraphdb_transactions_wal`) behind the log's interface.
 - **No I/O in the core logic.** The state machines, the engine and the transport's framing take I/O through traits;
   their shells are compio and the deterministic simulator.
 - **Zero copy on the wire and in the log.** A frame is read in place. Compute relays a write's body unchanged,
@@ -752,7 +755,14 @@ Blind spots to close:
 - **Deletions need approval:** the frontend's binary with its image, its test crate and its chart entry, once their
   contents live under compute's name.
 
-### 3. Stage 6.5: the tile store, with the object binding
+### 3. Stage 6.4: the pooled log behind the log's interface, on longshore's I/O
+
+The write-ahead log arrived from longshore as `ultragraphdb_transactions_wal` (`../changes/adopt-longshore-wal`), tested
+alone and used by nothing. Stage 6.4 makes it the database's log behind `OrderedLog` and replaces compio with
+longshore's I/O, in a change set of its own (decided 2026-12-11). The tile store's file path (stage 6.3) and stage 8's
+replication both build on it.
+
+### 4. Stage 6.5: the tile store, with the object binding
 
 Settle before the grid is built:
 
@@ -779,7 +789,7 @@ Blind spots to close:
   first is decided and specified (`STORAGE.md` section 14.6).
 - **Scope.** The stage is the largest on the roadmap, and the object binding adds to it.
 
-### 4. Stages 6.6 and 6.7: UGS on tiles
+### 5. Stages 6.6 and 6.7: UGS on tiles
 
 The whole of UGS: syntax, static semantics, the catalog version, Install and Describe, then instances, their rules at
 commit, indexes, the RDF view, the UQL subset for tests and the client, all on tiles. The RDF view and the UQL subset
@@ -790,7 +800,7 @@ land in compute. Stage 6.7's chaos testing includes the object store's faults.
 - The change's first group, the wire, is done. Its groups for syntax and static semantics add crates that no earlier
   stage touches.
 
-### 5. Stages 7 and 7.5: the query core
+### 6. Stages 7 and 7.5: the query core
 
 The SPARQL and GQL core, planned and executed in compute.
 
@@ -801,7 +811,7 @@ The SPARQL and GQL core, planned and executed in compute.
   algorithm is one more operator and one more procedure later.
 - Every procedure declares the tag it needs, and compilation refuses a call the node has no tag for, naming the tag.
 
-### 6. Stage 8: replication in one container
+### 7. Stage 8: replication in one container
 
 Settle before it is specified:
 
@@ -810,8 +820,8 @@ Settle before it is specified:
   exactly-once.
 - **The home of a commit in flight.** The system group holds it today, which is what refuses a session's second
   commit.
-- **Fixed members.** Whether growth by new groups and replacement under a member's place make changing a group's
-  members unnecessary. TigerBeetle offers no model for changing them.
+- **Fixed members.** Settled 2026-12-11: groups change their members through the log, built by `../changes/stage-8-vsr`
+  (V17), which builds the replication crate itself; the database's groups go on it in a later stage-8 change.
 - **Leaders under arithmetic.** The view number fixes the primary. How the preferred leaders of P8 hold after a
   failure heals.
 - **How compute learns a group's view,** and whether a member that is no primary forwards a request or answers with
@@ -828,12 +838,12 @@ Settle before it is specified:
 
 
 
-### 7. Stage 10: separate nodes
+### 8. Stage 10: separate nodes
 
 Replicas on separate machines, measured on physical Linux. A compute core holds a connection per partition, so the
 count grows as compute cores times partitions. The tracked hardening options are decided here.
 
-### 8. After stage 10: graph algorithms on GPUs
+### 9. After stage 10: graph algorithms on GPUs
 
 Settle before it is specified:
 
@@ -861,6 +871,9 @@ Settle before it is specified:
 | The object binding's format | Extent records in the manifest's checkpoint in both bindings; an extent's object keyed by its number and the checksum of its placed blocks; a checkpoint record published last; no durable record of what a node holds, a punched extent repaired by fetch | 2026-11-12 |
 | Order of the next stages | 5.8 the system group to storage, 5.9 the merge into compute, 6.5 the tile store, 6.6 UGS | 2026-11-12 |
 | Replication and availability | Stage 8 in one container, stage 10 on separate nodes | 2026-11-12 |
+| The replication crate | Built here as `ultragraphdb_cluster_vsr`, generic over what its entries mean and tested alone; the database's groups behind `OrderedLog` its only user | 2026-12-11 |
+| A group's members | Changed through the log by reconfiguration, in stage 8 | 2026-12-11 |
+| The log and the runtime | Stage 6.4: the pooled write-ahead log behind `OrderedLog`, compio replaced by longshore's I/O, before the tile store | 2026-12-11 |
 | Graph algorithms on GPUs | A later requirement, after stage 10; they run in compute, on the nodes tagged `gpu`, with no role of their own | 2026-11-12 |
 | Load control | Credit to send, granted by the node from its queueing delay, with refusal above a threshold; the node's requests in flight and latency on replies and probes for the driver's choice. After Breakwater and Prequal. A direction, proved and simulated before it is built | 2026-11-12 |
 | Client discovery | Seed addresses for the first contact; the node list with tags and a list version sent once the connection authenticated, replaced whole by a higher version | 2026-11-12 |
@@ -893,7 +906,8 @@ Settle before it is specified:
 - [ ] Do the sequencer and the metadata state machine share one log inside the system group, or keep two?
 
 - [ ] How is a quota for a tenant held across the whole cluster, if one is wanted?
-- [ ] Does a group ever change its members, or do new groups and replacement cover every case?
+- [x] Does a group ever change its members, or do new groups and replacement cover every case? It changes them through
+  the log, in stage 8 (decided 2026-12-11).
 - [x] In the object binding, can a partition run on two replicas, with the object store's conditional writes
   deciding its failover? No: the log is local, so the store holds no round above a published checkpoint (decided
   2026-11-17).

@@ -3,7 +3,8 @@
 `ultragraphdb_transactions_wal` is a write-ahead log for programs that keep their own
 state: logs of entries in op order, in a format the program declares,
 written from the memory they lie in and checked on restart. Its first user
-is `longshore_vsr`, which keeps a replica group's journal in it. This page
+is to be `ultragraphdb_cluster_vsr` (`openspec/changes/stage-8-vsr`), which keeps a
+replica group's journal in it. This page
 describes the API, sizing, the format, the pool on disk, durability, what
 opening reports and what its user does with that, every refusal and
 every error with when it arises, and what the crate does not do. Its
