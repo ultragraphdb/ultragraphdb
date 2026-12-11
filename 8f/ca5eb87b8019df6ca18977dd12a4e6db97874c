@@ -1,0 +1,56 @@
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/types/join_view_property_tests.rs
+  s_1dc7ef6a432d89::t_bee44068a7a013 156-162
+ultragraphdb_tool/ultragraphdb_tool_bdd/tests/utils/ports_tests.rs
+  s_1dc7ef6a432d89::t_cdb89991495620 29,38-42
+ultragraphdb/ultragraphdb_compute_tests/tests/played_system.rs
+  s_1dc7ef6a432d89::t_eaeba43e6cf4e7 229-255,269
+ultragraphdb/ultragraphdb_compute_tests/tests/reverse_version_steps.rs
+  s_1dc7ef6a432d89::t_fb4f4263c01b3b 47,58,60
+  s_1dc7ef6a432d89::t_ecc13b13677495 15,48-52
+ultragraphdb_common/ultragraphdb_common_role/tests/utils/serve_tests.rs
+  s_1dc7ef6a432d89::t_bd8a7eeb9c5854 609,611
+ultragraphdb/ultragraphdb_storage_tests/tests/played_system.rs
+  s_1dc7ef6a432d89::t_18428963ac1e38 255-261
+ultragraphdb/ultragraphdb_compute_tests/tests/robust_steps.rs
+  s_1dc7ef6a432d89::t_fb4f4263c01b3b 94,291-298,397-400
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/types/epoch_close_view_property_tests.rs
+  s_1dc7ef6a432d89::t_bee44068a7a013 137-138
+ultragraphdb_common/ultragraphdb_common_role/tests/types/role_client_tests.rs
+  s_1dc7ef6a432d89::t_bd8a7eeb9c5854 225-226,230
+ultragraphdb/ultragraphdb_compute_tests/tests/played_partition.rs
+  s_1dc7ef6a432d89::t_0cc2722333271f 176-209,340,343
+  s_1dc7ef6a432d89::t_ecc13b13677495 23-24
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/property/types/nodes_view_property_tests.rs
+  s_1dc7ef6a432d89::t_993eb48a2a9d50 186-202,215,231,243-257,287,296-298,300-310,313-314
+  s_1dc7ef6a432d89::t_51d09d7334b302 311-312
+  s_1dc7ef6a432d89::t_5a846329ce99fa 299,334-337,453-456
+ultragraphdb/ultragraphdb_compute_tests/tests/client.rs
+  s_1dc7ef6a432d89::t_fb4f4263c01b3b 199-219,221
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/types/nodes_view/nodes_view_tests.rs
+  s_1dc7ef6a432d89::t_5a846329ce99fa 203-205,207,210,212,214,541-542,544,548,550-559,621-622,628-629,631
+ultragraphdb_protocol/ultragraphdb_protocol_wire/tests/ugs_steps.rs
+  s_1dc7ef6a432d89::t_ce9dcf7072214e 277-279,283-289
+  s_1dc7ef6a432d89::t_5a846329ce99fa 13-15
+ultragraphdb_client/ultragraphdb_client_core/tests/bdd_steps/describe_steps.rs
+  s_1dc7ef6a432d89::t_0e0834c6f247c7 93-94
+ultragraphdb_client/ultragraphdb_client_core/tests/types/client_core/client_core_describe_tests.rs
+  s_1dc7ef6a432d89::t_7885b41e25862a 149-150,179-180,227-228
+ultragraphdb_tool/ultragraphdb_tool_toml/tests/types/toml_document/toml_document_unsupported_tests.rs
+  s_1dc7ef6a432d89::t_adc2abbd032588 54-55,91-108,147-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8fca5eb87b8019df6ca18977dd12a4e6db97874c",
+  "prompts": {},
+  "sessions": {
+    "s_1dc7ef6a432d89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2b8544b-bd0a-46b4-ba12-80dec5106405",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
