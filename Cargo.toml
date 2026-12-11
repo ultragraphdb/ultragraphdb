@@ -150,10 +150,10 @@ opentelemetry_sdk = { version = "0.33", default-features = false, features = ["t
 oxilangtag = { version = "0.1", default-features = false }
 oxrdf = { version = "0.3", features = ["rdf-12"] }
 oxsdatatypes = { version = "0.2", default-features = false }
-rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+rcgen = { version = "0.14", default-features = false, features = ["pem", "aws_lc_rs"] }
 rust-stemmers = { version = "1.2", default-features = false }
 rustix = { version = "1.1", default-features = false, features = ["fs", "process"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "tls12", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "tls12", "std"] }
 rustls-pki-types = { version = "1", features = ["std"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }

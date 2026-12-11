@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
-use rustls::ProtocolVersion;
+use rustls::{NamedGroup, ProtocolVersion};
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
 use ultragraphdb_transport_tls::{TestEcho, TestPki, TlsConnector, TlsErrorEnum, TlsTrust};
 
@@ -34,6 +34,12 @@ fn test_a_trusted_certificate_verifies_by_name_and_by_address() -> TestResult {
             Some(ProtocolVersion::TLSv1_3),
             "{host}"
         );
+        // Both sides prefer the post-quantum hybrid, so they agree on it.
+        assert_eq!(
+            tls.session().key_exchange_group(),
+            Some(NamedGroup::X25519MLKEM768),
+            "{host}"
+        );
         tls.write_all(b"ping\n").context("a write")?;
         let mut echoed = [0u8; 5];
         tls.read_exact(&mut echoed).context("the echo")?;
@@ -52,6 +58,11 @@ fn test_a_server_speaking_tls_1_2_alone_is_verified_over_tls_1_2() -> TestResult
     assert_eq!(
         tls.session().protocol_version(),
         Some(ProtocolVersion::TLSv1_2)
+    );
+    // TLS 1.2 has no hybrid group: the first classical one both sides list.
+    assert_eq!(
+        tls.session().key_exchange_group(),
+        Some(NamedGroup::secp384r1)
     );
     tls.write_all(b"ping\n").context("a write")?;
     let mut echoed = [0u8; 5];

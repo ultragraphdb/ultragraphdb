@@ -6,7 +6,7 @@
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
-use rustls::ProtocolVersion;
+use rustls::{NamedGroup, ProtocolVersion};
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 use ultragraphdb_tool_bdd::{Context, TestError, TestResult};
@@ -160,6 +160,10 @@ fn test_accept_completes_the_handshake_before_the_caller_reads() -> TestResult {
     assert_eq!(
         tls.session().protocol_version(),
         Some(ProtocolVersion::TLSv1_3)
+    );
+    assert_eq!(
+        tls.session().key_exchange_group(),
+        Some(NamedGroup::X25519MLKEM768)
     );
     assert_eq!(tls.session().host(), "");
     // The server speaks first here; the client's application echoes it.
