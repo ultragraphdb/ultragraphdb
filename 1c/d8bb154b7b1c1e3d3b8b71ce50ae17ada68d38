@@ -1,0 +1,61 @@
+ultragraphdb_common/ultragraphdb_common_compute/tests/apart/apart_tap.rs
+  s_1dc7ef6a432d89::t_0521102aef65ac 138-139
+ultragraphdb_common/ultragraphdb_common_compute/tests/property/types/endpoint_view_property_tests.rs
+  s_1dc7ef6a432d89::t_9c0bd06f7f180f 134-137,146,148,151,158-159,161-165
+ultragraphdb_common/ultragraphdb_common_compute/tests/link_steps.rs
+  s_1dc7ef6a432d89::t_bde9c48de064c9 838,843-849,891,897,899-900
+ultragraphdb_common/ultragraphdb_common_compute/tests/endpoint_stage.rs
+  s_1dc7ef6a432d89::t_531157a8c99f74 124-151,164
+ultragraphdb_common/ultragraphdb_common_compute/tests/property/types/system_turns_property_tests.rs
+  s_1dc7ef6a432d89::t_9526c7d33cfb9e 29,45,52
+  s_1dc7ef6a432d89::t_95d8f3738510a0 12,30,46,53,83,93-114
+  s_1dc7ef6a432d89::t_bf4d79da08a57d 115-116
+ultragraphdb_common/ultragraphdb_common_compute/tests/property/types/read_executor_property_tests.rs
+  s_1dc7ef6a432d89::t_8ccb4d47b531f0 99,274,279,339-344
+ultragraphdb_common/ultragraphdb_common_compute/tests/types/role_link/role_link_tests.rs
+  s_1dc7ef6a432d89::t_ecb8b204a069c6 382
+ultragraphdb_common/ultragraphdb_common_compute/tests/property/utils/recall_order_property_tests.rs
+  s_1dc7ef6a432d89::t_40d5169057c46d 68-71,90-93
+ultragraphdb_common/ultragraphdb_common_compute/tests/property/types/role_link_property_tests.rs
+  s_1dc7ef6a432d89::t_8ccb4d47b531f0 394
+ultragraphdb_common/ultragraphdb_common_compute/tests/types/client_session_tests.rs
+  s_1dc7ef6a432d89::t_ce18e9f4620e64 647-673,690
+ultragraphdb_common/ultragraphdb_common_compute/tests/endpoint_steps.rs
+  s_1dc7ef6a432d89::t_39d20dc872d257 1235,1237
+ultragraphdb_common/ultragraphdb_common_compute/tests/types/compute_core/compute_core_catalog_tests.rs
+  s_1dc7ef6a432d89::t_ecb8b204a069c6 60-63,77-80,82-85,98-101,157-160,184-187,194
+ultragraphdb_common/ultragraphdb_common_compute/tests/types/read_executor_tests.rs
+  s_1dc7ef6a432d89::t_5a846329ce99fa 146,242-243,286
+ultragraphdb_common/ultragraphdb_common_compute/tests/types/system_link_tests.rs
+  s_1dc7ef6a432d89::t_44a00849533b24 218,275,281,597-599,707-709,733-734
+ultragraphdb_common/ultragraphdb_common_compute/tests/endpoint_steps_requests.rs
+  s_1dc7ef6a432d89::t_bde9c48de064c9 704-705
+ultragraphdb_common/ultragraphdb_common_compute/tests/executor_steps.rs
+  s_1dc7ef6a432d89::t_bde9c48de064c9 358
+ultragraphdb_common/ultragraphdb_common_compute/tests/property/types/auth_throttle_property_tests.rs
+  s_1dc7ef6a432d89::t_fad357d383e6b6 114-118
+ultragraphdb_common/ultragraphdb_common_compute/tests/apart/apart_link.rs
+  s_1dc7ef6a432d89::t_1a9ffabf1de92d 42,44,46
+ultragraphdb_common/ultragraphdb_common_compute/tests/apart/apart_partition.rs
+  s_1dc7ef6a432d89::t_273343e951e285 27,54-57,67,69,71
+ultragraphdb_common/ultragraphdb_common_compute/tests/apart/apart_reads.rs
+  s_1dc7ef6a432d89::t_3ef42692871f00 119,121,123,125
+ultragraphdb_common/ultragraphdb_common_compute/tests/played/played_system.rs
+  s_1dc7ef6a432d89::t_ad80cade084062 300,319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1cd8bb154b7b1c1e3d3b8b71ce50ae17ada68d38",
+  "prompts": {},
+  "sessions": {
+    "s_1dc7ef6a432d89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2b8544b-bd0a-46b4-ba12-80dec5106405",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
