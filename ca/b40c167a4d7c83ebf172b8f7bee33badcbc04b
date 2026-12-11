@@ -1,0 +1,162 @@
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/lib.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 53-54
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/utils_test/test_rig/test_rig_access.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 21-24
+ultragraphdb_transactions/ultragraphdb_transactions_wal/BUILD.bazel
+  s_1dc7ef6a432d89::t_33d18b29970348 42,52,57-62,95-105,117-119,132,134-137,139-140,147,149-151,161-163,179-182
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/logs/logs_judge_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 12-16,18,48,61-67,71-72,79-82,86-91,94,96,101,106,109,115-116,120,128,132-134,137-139,146,151-152,158,165,173-180,182,189,191,194-197
+  s_1dc7ef6a432d89::t_33d18b29970348 1-11,17,19-47,49-60,68-70,73-78,83-85,92-93,95,97-100,102-105,107-108,110-114,117-119,121-127,129-131,135-136,140-145,147-150,153-157,159-164,166-172,181,183-188,190,192-193,198
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/creating.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 25,52,62-63,65-66,75,77,105,108,129-134,139-140,142,145-146,162-165,176,194-197
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/run.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 102-105,150-153
+  s_1dc7ef6a432d89::t_33d18b29970348 20-23,43-44,48,109,149,154,174,250,269,272,276,281
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/wal_config/wal_config_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 9
+  s_1dc7ef6a432d89::t_33d18b29970348 1-8,10-226
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils_test/set_model.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-434
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/mod.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 5-18
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/bits.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 35-38,152-153
+  s_1dc7ef6a432d89::t_33d18b29970348 18,24,43,63,112,120-124,158,240
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils/raw_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-86
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/checks.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 19,28,37,44,46,49,106,110,120,126,157,171,275,314,345
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 341-342
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/invariants.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 25
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/acts.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 125,163,191,193,225,265,269,365
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/bdd.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 121-138,196,228-243,245-252,257-260,264-267,290,329-336,416-417,420,455-458
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-120,139-195,197-227,244,253-256,261-263,268-289,291-328,337-415,418-419,421-454,459-473
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils/table_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-43
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/logs/logs_append_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 143-147
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-142,148-149
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils_test/pool_edits.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-278
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/logs/logs_repair_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 6-12,17-18,21-25,29,38,41-42,44,48,50,59-60,65,70,84,88,90-91,93,104-112,116-117,119,121,124,128-130,135-136,144,152-155,160
+  s_1dc7ef6a432d89::t_33d18b29970348 1-5,13-16,19-20,26-28,30-37,39-40,43,45-47,49,51-58,61-64,66-69,71-83,85-87,89,92,94-103,113-115,118,120,122-123,125-127,131-134,137-143,145-151,156-159,161
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/repairs.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 16-19,38-39,44,46,49,54-58,60-63,69-70,72-75,77-79,83,91-92,96,99,104-105
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/traits/format_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 10-13,17,158,169-172,186-187,195,207,209-210,215-216,218,220,227,229,240-241,246-247,255,262,287,289
+  s_1dc7ef6a432d89::t_33d18b29970348 1-9,14-16,18-157,159-168,173-185,188-194,196-206,208,211-214,217,219,221-226,228,230-239,242-245,248-254,256-261,263-286,288,290-291
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/logs/logs_property_tests.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-226
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils/mod.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-15
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/world.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 13,17,217-221,231-232,235-237
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils_test/set_rig.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 11
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-10,12-341
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/logs/logs_route_property_tests.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-182
+AGENTS.md
+  s_1dc7ef6a432d89::t_33d18b29970348 245
+ultragraphdb_transactions/ultragraphdb_transactions_wal/Cargo.toml
+  s_1dc7ef6a432d89::t_33d18b29970348 43-45,64-67
+  s_1dc7ef6a432d89::t_e54deee9c13c3f 68
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/utils/check.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 145-151,155
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/faults.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 16-19,47,49,60,62,106,153,164,185-188,200-204,206,209,212,225,243-244
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/plain/mod.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-7
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils/record_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-55
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/plain/plain_format_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 10
+  s_1dc7ef6a432d89::t_33d18b29970348 1-9,11-89
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/ops.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 42-45,74-75,92,108,151-155,168-172,195-199,214,231-235,254
+ultragraphdb_transactions/ultragraphdb_transactions_wal/src/utils_test/test_rig/mod.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 97-102,219-221,252-255,317-320
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils_test/must.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-17
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/logs/logs_open_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-102
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils_test/mod.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-23
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/wal_config/mod.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-7
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils/disk_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 6-10,12-16,19-20,22,25-43,46-63,72-76,82-127
+  s_1dc7ef6a432d89::t_33d18b29970348 1-5,11,17-18,21,23-24,44-45,64-71,77-81,128-129
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils_test/set_steps.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-229
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils_test/draw.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-44
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils_test/set_draw.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-58
+openspec/designs/vsr-verification.md
+  s_1dc7ef6a432d89::t_33d18b29970348 707
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils_test/set_entries.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-125
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/explored.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 172,177-179
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/campaigns.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 14,75,77,85,95,103,125,174
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 82-83,88-91,110-113
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/logs/logs_walk_property_tests.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 14,18-20,23-25,36,46-54,60,69,74-77,85,87-93,100,102-108,119,122,126-127,132-133,142,148,152-155,157,161-162,164-168,170,172-174,180-188,190-192,194,202,219,221,233,235-268,270-282,307,315,317,319-320,322-323,326
+  s_1dc7ef6a432d89::t_33d18b29970348 1-13,15-17,21-22,26-35,37-45,55-59,61-68,70-73,78-84,86,94-99,101,109-118,120-121,123-125,128-131,134-141,143-147,149-151,156,158-160,163,169,171,175-179,189,193,195-201,203-218,220,222-232,234,269,283-306,308-314,316,318,321,324-325,327
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/losses.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 22-23,35,65,69-72
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/mod.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-11
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/logs/mod.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-23
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/alloc/main.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 19-20,22,24-46,63,66-69,71,73,98-101,105,108-111,113-115,118-120,122-123,125-126,128-130,134,136-138,140-141,143-160,164-175,177-181,183-186,188-189,192,194,196,198-199,201-204,208-210,212,214-217,220-221,223-225,227-228,231,233-235,237-243,248,250-253,255,257,261-262,264,266,268,270-272,274-275,279-281,283,285-286,288-297,300-302,304-306,309-313,315-317,321-322,324-330,332-335
+ultragraphdb_transactions/ultragraphdb_transactions_wal/features/pooled-log.feature
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-18
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/logs/logs_ops_property_tests.rs
+  s_1dc7ef6a432d89::t_3a4e5d462a62dc 1-113
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/traits/mod.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-7
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils/entry_property_tests.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 1-5,17-18,20-164,183,196,211,217
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 6-16,19,165-182,184-195,197-210,212-216
+ultragraphdb_transactions/ultragraphdb_transactions_wal/docs/wal.md
+  s_1dc7ef6a432d89::t_33d18b29970348 54,104,120,474,511,513,544-545,549-550
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/state_digest.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 11,43-50,67-68
+openspec/changes/adopt-longshore-wal/specs/pooled-log/spec.md
+  s_1dc7ef6a432d89::t_33d18b29970348 9-13,15-24
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/types/logs/logs_make_property_tests.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 1-5,9,13-16,19,21-51,53-74,76-89,91,93-95,97-111,113,115-117,119-133,135-142,257
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 6-8,10-12,17-18,20,52,75,90,92,96,112,114,118,134,143-256
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/model/drive.rs
+  s_1dc7ef6a432d89::t_33d18b29970348 157,190,193,232,238,256,258,261,269,278-279,281-285,295-298,356-357
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 170,200,204-211
+  s_1dc7ef6a432d89::t_1162ef9bc5ef1e 212-213
+ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/property/utils_test/blocks_draw.rs
+  s_1dc7ef6a432d89::t_9d829db3e6b9c2 1-127
+Cargo.lock
+  s_1dc7ef6a432d89::t_c6e32a07dc8267 4324-4325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cab40c167a4d7c83ebf172b8f7bee33badcbc04b",
+  "prompts": {},
+  "sessions": {
+    "s_1dc7ef6a432d89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2b8544b-bd0a-46b4-ba12-80dec5106405",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
