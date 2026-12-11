@@ -17,7 +17,7 @@ use longshore_common::io::Completions;
 use longshore_common::io::extents::Extent;
 use longshore_common::sim::choose::{Chooser, Fault, Kind};
 use longshore_file::check::{fail, must};
-use ultragraphdb_transactions_wal::raw::part_at;
+use ultragraphdb_transactions_wal::part_at;
 use ultragraphdb_transactions_wal::{Event, Log, LogClass, WalSizes};
 
 /// Two logs of two chunks each in a pool of four: a log is often at its

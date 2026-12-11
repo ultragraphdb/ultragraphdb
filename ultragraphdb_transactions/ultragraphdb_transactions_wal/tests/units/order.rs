@@ -9,9 +9,11 @@
 //! the logs had to report, before what was dropped.
 
 use super::rig::{BLOCK, Rig, opened, sizes};
+
 use longshore_common::sim::DiskFaults;
 use longshore_file::FileError;
 use longshore_file::check::must;
+use ultragraphdb_transactions_wal::WalErrorEnum;
 use ultragraphdb_transactions_wal::{Event, Policy, WalError};
 
 #[test]
@@ -36,7 +38,7 @@ fn reads_come_before_the_logs_and_landed_before_flushed() {
         "record",
     );
     rig.drive();
-    let result = Err(WalError::Gone);
+    let result = Err(WalError::gone());
     let expected = [
         Event::Read {
             log: a,
@@ -89,7 +91,7 @@ fn poisoned_comes_after_what_the_logs_had_to_report_and_before_dropped() {
             [
                 first,
                 Event::Landed { log: landed, op: 2 },
-                Event::Poisoned(WalError::File(FileError::SyncFailed { .. })),
+                Event::Poisoned(WalError(WalErrorEnum::File(FileError::SyncFailed { .. }))),
                 Event::Dropped { log: dropped },
             ] if first == read && landed == log && dropped == log
         ),
@@ -123,7 +125,7 @@ fn a_ready_not_taken_and_a_poisoning_are_both_reported() {
             [
                 Event::Ready,
                 Event::Landed { log: landed, op: 1 },
-                Event::Poisoned(WalError::File(FileError::SyncFailed { .. })),
+                Event::Poisoned(WalError(WalErrorEnum::File(FileError::SyncFailed { .. }))),
                 Event::Dropped { log: dropped },
                 Event::Added { log: added },
             ] if landed == log && dropped == log && added == log

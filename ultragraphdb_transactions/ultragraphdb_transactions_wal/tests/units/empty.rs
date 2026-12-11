@@ -12,7 +12,7 @@ use super::probe::{CHUNKS, fill, written};
 use super::rig::{BLOCK, CHUNK_BLOCKS, Rig, opened};
 use longshore_file::check::{Kind, must};
 use ultragraphdb_transactions_wal::{
-    Copies, Event, Log, LogClass, Policy, Refused, Report, WalSizes,
+    Copies, Event, Log, LogClass, Policy, RefusedError, Report, WalSizes,
 };
 
 /// What an opening reports of the log in `log`'s slot, the pool closed
@@ -42,20 +42,20 @@ fn an_empty_log_through_every_call_and_an_opening() {
     // `flushed`, which is below it.
     for through in [0, 1] {
         let trim = rig.logs.trim(&mut rig.io, &mut rig.x, log, through);
-        assert_eq!(trim, Err(Refused::Range), "trim {through}");
+        assert_eq!(trim, Err(RefusedError::range()), "trim {through}");
     }
     let (into, _) = rig.entry(100, 0);
     for op in [0, 1] {
         let read = rig
             .logs
             .read(&mut rig.io, &mut rig.x, log, op, (into, 0, BLOCK));
-        assert_eq!(read, Err(Refused::Range), "read {op}");
+        assert_eq!(read, Err(RefusedError::range()), "read {op}");
     }
     let _: bool = must(rig.x.release(into), "release");
     // A truncation to nothing: the op before the beginning is the last.
     assert_eq!(
         rig.logs.truncate(&mut rig.io, &mut rig.x, log, 1),
-        Err(Refused::Range)
+        Err(RefusedError::range())
     );
     assert_eq!(rig.submitted(), before, "nothing submitted");
     assert_eq!(rig.logs.truncate(&mut rig.io, &mut rig.x, log, 0), Ok(()));

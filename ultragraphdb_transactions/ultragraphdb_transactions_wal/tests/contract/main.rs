@@ -10,7 +10,8 @@
 mod tests {
     use longshore_common::io::Limits;
     use longshore_common::sim::{DiskConfig, Faults, SimIo};
-    use ultragraphdb_transactions_wal::check;
+    use longshore_file::check::must;
+    use ultragraphdb_transactions_wal::check_all;
 
     fn sim(l: Limits) -> SimIo {
         let mut s = SimIo::new(l, 5, Faults::NONE);
@@ -30,7 +31,7 @@ mod tests {
 
     #[test]
     fn the_contract_holds_on_the_simulator() {
-        check::run_all(&mut sim, "/");
+        must(check_all(&mut sim, "/"), "the contract");
     }
 
     #[cfg(unix)]
@@ -44,7 +45,10 @@ mod tests {
         ));
         must(std::fs::create_dir_all(&dir), "the work directory");
         let root = format!("{}/", dir.display());
-        check::run_all(&mut |l| must(PosixIo::new(l), "the backend"), &root);
+        must(
+            check_all(&mut |l| must(PosixIo::new(l), "the backend"), &root),
+            "the contract",
+        );
         let _: Option<()> = std::fs::remove_dir_all(&dir).ok();
     }
 }

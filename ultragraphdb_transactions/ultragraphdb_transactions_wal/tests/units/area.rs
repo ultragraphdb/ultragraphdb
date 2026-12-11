@@ -11,7 +11,7 @@ use super::rig::{BLOCK, Rig, limits, opened};
 use longshore_common::io::Io;
 use longshore_file::check::must;
 use ultragraphdb_transactions_wal::{
-    Copies, Event, Limits, LogClass, Plain, Policy, Refused, WalSizes,
+    Copies, Event, Limits, LogClass, Plain, Policy, RefusedError, WalSizes,
 };
 
 /// A record that fills its area, every byte of it telling where it lies.
@@ -40,7 +40,7 @@ fn a_record_of_the_whole_area_is_kept_across_a_close() {
     let before = rig.submitted();
     assert_eq!(
         rig.logs.set_record(&mut rig.io, &mut rig.x, log, &over),
-        Err(Refused::TooLarge)
+        Err(RefusedError::too_large())
     );
     assert_eq!(rig.submitted(), before);
     assert_eq!(rig.logs.record(log), Ok(&area[..]));
@@ -107,7 +107,7 @@ fn a_set_runs_in_blocks_of_8192_bytes() {
     rig.io.buf(extent.buf())[40..44].copy_from_slice(&over.to_le_bytes());
     assert_eq!(
         rig.logs.append(&mut rig.io, &mut rig.x, log, &spans),
-        Err(Refused::TooLarge)
+        Err(RefusedError::too_large())
     );
     let _: bool = must(rig.x.release(extent), "release");
     let _: Vec<Event> = rig.settle();

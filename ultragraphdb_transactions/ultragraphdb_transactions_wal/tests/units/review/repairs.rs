@@ -127,7 +127,7 @@ fn repair_same(
     held: Log,
     op: u64,
     parent: u128,
-) -> Result<(), ultragraphdb_transactions_wal::Refused> {
+) -> Result<(), ultragraphdb_transactions_wal::RefusedError> {
     let (extent, same) = rig.sealed(100, u8::try_from(op).unwrap(), op, parent);
     let r = rig.logs.repair(&mut rig.io, &mut rig.x, held, &same);
     let _ = rig.x.release(extent);

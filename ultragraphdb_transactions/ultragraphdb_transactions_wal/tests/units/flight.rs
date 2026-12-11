@@ -16,7 +16,7 @@ use super::probe::fill;
 use super::rig::{BLOCK, Rig, of_log, opened};
 use longshore_common::io::{Completion, Io};
 use longshore_file::check::{Kind, Submitted, fail, must, some};
-use ultragraphdb_transactions_wal::{Event, Log, Policy, Refused, WalError};
+use ultragraphdb_transactions_wal::{Event, Log, Policy, RefusedError, WalError};
 
 /// The operation completion `c` answers: the last one submitted with its
 /// token.
@@ -77,7 +77,7 @@ fn token_of(rig: &Rig, n: u64, kind: Kind) -> longshore_common::io::Token {
 /// reported before the set is told of the write, and the log beside it,
 /// which then takes chunks, opens whole. What the log reported once the
 /// set was told, and the log.
-fn waits_for_the_write(change: fn(&mut Rig, Log) -> Result<(), Refused>) -> (Vec<Event>, Log) {
+fn waits_for_the_write(change: fn(&mut Rig, Log) -> Result<(), RefusedError>) -> (Vec<Event>, Log) {
     let (mut rig, log) = Rig::with_log();
     let other = rig.add(8);
     let from = rig.submitted();
@@ -156,7 +156,7 @@ fn a_read_of_an_op_truncated_and_appended_again_meanwhile_is_gone() {
     let gone = Event::Read {
         log,
         op: 2,
-        result: Err(WalError::Gone),
+        result: Err(WalError::gone()),
     };
     assert_eq!(events, [gone], "{result:?}");
 }
@@ -242,9 +242,9 @@ fn a_change_waits_for_the_last_ones_event_to_be_taken() {
     assert_eq!(rig.logs.truncate(&mut rig.io, &mut rig.x, log, 2), Ok(()));
     rig.drive();
     let again = rig.logs.truncate(&mut rig.io, &mut rig.x, log, 1);
-    assert_eq!(again, Err(Refused::Busy));
+    assert_eq!(again, Err(RefusedError::busy()));
     let reset = rig.logs.reset(&mut rig.io, &mut rig.x, log, 5, 0);
-    assert_eq!(reset, Err(Refused::Busy));
+    assert_eq!(reset, Err(RefusedError::busy()));
     assert_eq!(rig.drain(), vec![Event::Truncated { log }]);
     assert_eq!(rig.logs.truncate(&mut rig.io, &mut rig.x, log, 1), Ok(()));
     assert_eq!(rig.settle(), vec![Event::Truncated { log }]);

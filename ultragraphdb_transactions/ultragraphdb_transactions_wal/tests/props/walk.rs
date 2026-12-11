@@ -16,8 +16,8 @@ use hegel::TestCase;
 use hegel::generators as gs;
 use longshore_common::io::{Io, Op};
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::raw::{Part, part_at};
 use ultragraphdb_transactions_wal::{Event, Log, Policy, WalError};
+use ultragraphdb_transactions_wal::{Part, part_at};
 
 /// An entry appended: its op, its size and the byte its body is filled
 /// with.
@@ -197,7 +197,7 @@ fn a_log_walked_on_a_damaged_disk_is_whole_or_held_at_what_reads(tc: TestCase) {
     let events = h.rig.open(Policy::Report);
     if both(Part::Header) {
         // Two flips of one bit of one copy undo each other: then it opens.
-        let refused = events == [Event::Failed(WalError::NotAPool)];
+        let refused = events == [Event::Failed(WalError::not_a_pool())];
         assert!(
             refused || events.last() == Some(&Event::Ready),
             "{events:?}"

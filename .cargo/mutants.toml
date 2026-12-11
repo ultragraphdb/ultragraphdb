@@ -636,33 +636,33 @@ exclude_re = [
     # Where the function has the same operator elsewhere, live, the
     # pattern names the line and column, as the patterns below do for the
     # same reason.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge\\.rs:.*replace missing_opens -> bool with false",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge\\.rs:.*replace < with (==|>|<=) in missing_opens",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:.*replace beyond -> bool with false",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:.*replace (>|<) with (==|<|>|>=|<=) in beyond",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:.*delete ! in beyond",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:.*replace Logs<F>::walk_past with \\(\\)",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:.*replace > with (==|<|>=) in Logs<F>::walk_past",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:.*replace \\+ with (-|\\*) in Logs<F>::walk_past",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:394:75: replace > with (==|<|>=) in Logs<F>::walk_check",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/copies\\.rs:92:20: replace < with (==|>|<=) in Logs<F>::table_copy",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/copies\\.rs:137:24: replace < with (==|>|<=) in Logs<F>::record_copy",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_judge\\.rs:.*replace missing_opens -> bool with false",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_judge\\.rs:.*replace < with (==|>|<=) in missing_opens",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:.*replace beyond -> bool with false",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:.*replace (>|<) with (==|<|>|>=|<=) in beyond",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:.*delete ! in beyond",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:.*replace Logs<F>::walk_past with \\(\\)",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:.*replace > with (==|<|>=) in Logs<F>::walk_past",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:.*replace \\+ with (-|\\*) in Logs<F>::walk_past",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:400:75: replace > with (==|<|>=) in Logs<F>::walk_check",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_copies\\.rs:97:20: replace < with (==|>|<=) in Logs<F>::table_copy",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_copies\\.rs:142:24: replace < with (==|>|<=) in Logs<F>::record_copy",
     # `put_target`: no code but a deliberate bug's calls it.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/entry\\.rs:.*replace put_target with \\(\\)",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/utils/entry\\.rs:.*replace put_target with \\(\\)",
     # The room a walk reads past its target in: only a walk that
     # `beyond` lets on, which none is but a deliberate bug's, gets there.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:138:43: replace - with (\\+|/) in Logs<F>::walk_next",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:144:43: replace - with (\\+|/) in Logs<F>::walk_next",
     # `walk_past`'s guard, `cfg!(..) && walk.op > landed` to `||`: a walk
     # takes an entry above its target only when `beyond` let it read past
     # it, which no walk but a deliberate bug's does, so the op is never
     # above it there.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:.*replace && with \\|\\| in Logs<F>::walk_past",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:.*replace && with \\|\\| in Logs<F>::walk_past",
     # `walk_check`'s bounds on an entry's size, `&&` to `||` in `size >=
     # HEADER && size <= entry_max && blocks <= walk.blocks`: a size below
     # the header's is refused all the same by the body's slice (`get(
     # HEADER..size)?`), and one above `entry_max` takes more blocks than
     # the walk read, which the last term refuses.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:379:(47|76): replace && with \\|\\| in Logs<F>::walk_check",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:385:(47|76): replace && with \\|\\| in Logs<F>::walk_check",
     # Opening's first step: `Open::File` and `Open::Idle` are one to
     # every reader but the explorer's digest (`open_step` does nothing in
     # either), and `sent` is set again by `opened` before the first
@@ -674,77 +674,77 @@ exclude_re = [
     # source carries one. A full run reports these two as missed, and a
     # run narrowed with --re runs every deleted field of the crate: narrow
     # with --in-diff instead.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/open\\.rs:.*delete field (step|sent) from struct Opening expression in Logs<F>::open",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_open\\.rs:.*delete field (step|sent) from struct Opening expression in Logs<F>::open",
     # The `again` of a header's read: `header_done` goes by the cursor,
     # and nothing reads a header job's `again`.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/open\\.rs:.*replace == with != in Logs<F>::header_read",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_open\\.rs:.*replace == with != in Logs<F>::header_read",
     # The hold bits are distinct powers of two: `HOLD_SHORT | HOLD_TABLE
     # | HOLD_CHUNK` (and `HOLDS`, with `REPAIRING`) and the same with `^`
     # are one constant.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge\\.rs:.*replace \\| with \\^ in Logs<F>::(load|in_doubt)",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/entry\\.rs:.*replace \\| with \\^$",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_judge\\.rs:.*replace \\| with \\^ in Logs<F>::(load|in_doubt)",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/utils/entry\\.rs:.*replace \\| with \\^$",
     # The piece `copy_block` moves, `len - done` to `len + done`: a block
     # is a whole number of 512-byte pieces, so the piece is 512 bytes
     # either way.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/copies\\.rs:.*replace - with \\+ in copy_block",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_copies\\.rs:.*replace - with \\+ in copy_block",
     # A log with no chunk, `e.links > 0` to `>= 0` in `ops_hold`: its `F`
     # and `t` are both the op before its beginning (`chain_holds`), so the
     # two sums already checked, `F`'s against the parent and against
     # `t`'s, hold `t`'s against the parent.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/entry\\.rs:203:21: replace > with >= in ops_hold",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/utils/entry\\.rs:150:21: replace > with >= in ops_hold",
     # `within`'s `p.pos < e.links` to `<=`: no place it is asked of is at
     # the chain's end. The beginning is at 0 of a chain of one or more,
     # `t` in the last chunk, and `F` at or before `t`.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/entry\\.rs:243:15: replace < with <= in chain_holds",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/utils/entry\\.rs:190:15: replace < with <= in chain_holds",
     # `last` and the report's `prefix` as a log is loaded, `begin_op - 1`
     # to `begin_op / 1`: every loaded log is walked, and its walk's end
     # sets `last` (`walk_end`) and its judging the report's `prefix`
     # (`judge`) before either is read.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge\\.rs:.*replace - with / in Logs<F>::load",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_judge\\.rs:.*replace - with / in Logs<F>::load",
     # The chunks after a held log's cut, `k + 1..` to `k * 1..`: the
     # chunk at the cut is then contested a second time, which changes
     # nothing (`contest` has cut the other log there, or left it whose
     # standing differs, as it does again).
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge\\.rs:.*replace \\+ with \\* in Logs<F>::claim_chain",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_judge\\.rs:.*replace \\+ with \\* in Logs<F>::claim_chain",
     # Opening's writing again of what it read, its heals and the start of
     # its walks, `cursor += 1` to `*= 1`: the cursor stays at 0, and the
     # loop over the blocks or the logs never moves on. The tests hang on
     # it, as they must.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge/settle\\.rs:51:33: replace \\+= with \\*= in Logs<F>::settle_step",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge/settle\\.rs:85:33: replace \\+= with \\*= in Logs<F>::heal_step",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:65:33: replace \\+= with \\*= in Logs<F>::walks_step",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_settle\\.rs:53:33: replace \\+= with \\*= in Logs<F>::settle_step",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_settle\\.rs:87:33: replace \\+= with \\*= in Logs<F>::heal_step",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:71:33: replace \\+= with \\*= in Logs<F>::walks_step",
     # Copying a block through a buffer of 512 bytes, `done < len` to `<=`
     # and `done += n` to `*= n`: the loop no longer ends. The tests hang
     # on it, as they must.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/copies\\.rs:.*replace < with <= in copy_block",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/copies\\.rs:.*replace \\+= with \\*= in copy_block",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_copies\\.rs:.*replace < with <= in copy_block",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_copies\\.rs:.*replace \\+= with \\*= in copy_block",
     # An entry's span against its class's bound, `t - (b - 1)` to `t +
     # (b - 1)`: caught by wal_units (`mutants::opening::a_trimmed_log_
     # whose_ops_passed_its_bound_opens_whole`) in a second, but wal_props
     # runs first, fails on it too, and Hegel's shrinking of what failed
     # outlasts the time limit.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/entry\\.rs:206:24: replace - with \\+ in ops_hold",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/utils/entry\\.rs:153:24: replace - with \\+ in ops_hold",
     # Leaving the writing again for the heals once nothing is in flight,
     # `flying == 0` to `!= 0`: the step moves while the writes are out,
     # but the heals wait for `flying == 0` all the same (`heal_step`), and
     # the sync for the heals, so nothing is done in another order.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge/settle\\.rs:53:69: replace == with != in Logs<F>::settle_step",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_settle\\.rs:55:69: replace == with != in Logs<F>::settle_step",
     # Opening's sync and its heals each run with nothing else of the
     # opening in flight, so counting them, `+= 1` to `*= 1`, changes
     # nothing: the sync's in `flying`, which nothing reads at the step
     # it is at (`Open::Sync`); either's in `busy`, which a failure waits
     # on only when another operation is out.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge/settle\\.rs:(69:37|70:27): replace \\+= with \\*= in Logs<F>::settle_step",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge/settle\\.rs:115:31: replace \\+= with \\*= in Logs<F>::heal_step",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_settle\\.rs:(71:37|72:27): replace \\+= with \\*= in Logs<F>::settle_step",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_settle\\.rs:122:31: replace \\+= with \\*= in Logs<F>::heal_step",
     # A walk's write in place counted in `flying`, `+= 1` to `*= 1`:
     # while walks are out, opening waits on its jobs (`walks_step`), not on
     # `flying`, which nothing reads until every walk has ended and it is 0.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:355:37: replace \\+= with \\*= in Logs<F>::walk_write",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:361:37: replace \\+= with \\*= in Logs<F>::walk_write",
     # Opening's writes in place of what it read counted in `busy`, `+= 1`
     # to `*= 1`: nothing else of the set runs while it opens, so the count
     # is the opening's alone, and it is read only by a failure, which
     # closes the pool; `Files` holds that close until the writes report.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge/settle\\.rs:45:35: replace \\+= with \\*= in Logs<F>::settle_step",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_settle\\.rs:47:35: replace \\+= with \\*= in Logs<F>::settle_step",
     # Opening refused for room (`FileError::Full`): the read of a copy
     # once more kept for a later turn (`read_again`, `==` to `!=`), a heal
     # tried again (`heal_step`, `cursor -= 1` to `+=` or `/=`), and the
@@ -760,9 +760,9 @@ exclude_re = [
     # logs`) out. A backend short of room is no refusal: `Files` queues
     # the operation (`launch`), as `room::a_pool_is_made_and_opened_with_
     # room_for_one_operation_a_turn` shows.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/open\\.rs:305:32: replace == with != in Logs<F>::read_again",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge/settle\\.rs:117:61: replace -= with (\\+=|/=) in Logs<F>::heal_step",
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/judge/settle\\.rs:62:13: replace \\|\\| with && in Logs<F>::settle_step",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_open\\.rs:313:32: replace == with != in Logs<F>::read_again",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_settle\\.rs:124:61: replace -= with (\\+=|/=) in Logs<F>::heal_step",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_settle\\.rs:64:13: replace \\|\\| with && in Logs<F>::settle_step",
     # A walk's read refused, kept for a later turn only while the set has
     # its pool and is not poisoned (`walk_next`, `&&` to `||` and the `!`
     # deleted). Refused for room: never, in opening (above) or in a
@@ -774,10 +774,10 @@ exclude_re = [
     # an aligned read within the pool of its open file; and after a write
     # fails, the set's walks go no further (`route`: a failing or poisoned
     # set routes nothing of theirs).
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:161:(36|39): (replace && with \\|\\||delete !) in Logs<F>::walk_next",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:167:(36|39): (replace && with \\|\\||delete !) in Logs<F>::walk_next",
     # A walk's write in place reported short, the guard `got == expected`
     # to `true`: `Files` reports a write whole or with an error, resuming
     # a short one itself (`advance`), so `Ok` is always the whole length.
-    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/walk\\.rs:225:28: replace match guard got == expected with true in Logs<F>::walk_done",
+    "ultragraphdb_transactions/ultragraphdb_transactions_wal/src/types/logs/logs_walk\\.rs:231:28: replace match guard got == expected with true in Logs<F>::walk_done",
 
 ]

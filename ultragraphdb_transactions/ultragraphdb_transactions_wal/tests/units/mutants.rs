@@ -14,7 +14,7 @@ mod opening;
 
 use super::probe::{closed, flip, place_of};
 use super::rig::{Rig, opened};
-use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::Part;
 use ultragraphdb_transactions_wal::{Log, Policy};
 
 /// A pool whose log holds ops 1 to 5, each a block, with op 3 damaged on

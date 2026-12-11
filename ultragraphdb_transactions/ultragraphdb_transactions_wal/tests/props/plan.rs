@@ -9,7 +9,7 @@
 use super::common::between;
 use hegel::TestCase;
 use hegel::generators as gs;
-use ultragraphdb_transactions_wal::raw;
+use ultragraphdb_transactions_wal::entry_len;
 use ultragraphdb_transactions_wal::{ConfigError, Limits, LogClass, WalConfig, WalSizes};
 
 /// The reasons C2 gives for refusing these sizes; empty when it plans
@@ -24,33 +24,33 @@ fn refusals(
     let mut why = Vec::new();
     let b = u64::from(block);
     if !chunk.is_multiple_of(b) || aligned < 2 * block {
-        why.push(ConfigError::Blocks);
+        why.push(ConfigError::blocks());
     }
     if classes.is_empty() || classes.len() > 4 {
-        why.push(ConfigError::Classes);
+        why.push(ConfigError::classes());
     }
     let mut quota = 0u64;
     for c in classes.iter().take(4) {
         if c.logs() == 0 || c.entries() == 0 {
-            why.push(ConfigError::Classes);
+            why.push(ConfigError::classes());
         }
         let rounded = u64::from(c.entry_max()).next_multiple_of(b);
         if c.entry_max() == 0 || rounded > u64::from(aligned) || chunk < rounded {
-            why.push(ConfigError::EntryMax);
+            why.push(ConfigError::entry_max());
         }
         if !c.window_bytes().is_multiple_of(b) || c.window_bytes() < 2 * rounded {
-            why.push(ConfigError::Window);
+            why.push(ConfigError::window());
         }
         // A log's entry in the table lies in one block, under the
         // block's head and before its checksum.
-        let entry = raw::entry_len(c.chunks()).map_or(u64::MAX, |n| n as u64);
+        let entry = entry_len(c.chunks()).map_or(u64::MAX, |n| n as u64);
         if c.chunks() < 2 || entry > b - 40 {
-            why.push(ConfigError::Quota);
+            why.push(ConfigError::quota());
         }
         quota += u64::from(c.logs()) * u64::from(c.chunks());
     }
     if quota > u64::from(chunks) {
-        why.push(ConfigError::Quota);
+        why.push(ConfigError::quota());
     }
     why
 }
@@ -206,7 +206,7 @@ fn the_plan_refuses_or_plans_what_c2_says(tc: TestCase) {
             let table: u64 = classes
                 .iter()
                 .map(|c| {
-                    let entry = raw::entry_len(c.chunks()).map_or(u64::MAX, |n| n as u64);
+                    let entry = entry_len(c.chunks()).map_or(u64::MAX, |n| n as u64);
                     u64::from(c.logs()).div_ceil((b - 40) / entry)
                 })
                 .sum();

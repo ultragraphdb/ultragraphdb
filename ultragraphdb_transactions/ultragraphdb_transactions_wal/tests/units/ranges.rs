@@ -11,7 +11,7 @@
 
 use super::probe::fill;
 use super::rig::{Rig, of_log, opened};
-use ultragraphdb_transactions_wal::{Event, Log, Policy, Refused};
+use ultragraphdb_transactions_wal::{Event, Log, Policy, RefusedError};
 
 /// A log of ops 1 to 6 of 100 bytes, each flushed, trimmed through op 2:
 /// its beginning is op 3, and its last and its `flushed` op 6.
@@ -26,7 +26,7 @@ fn trimmed() -> (Rig, Log) {
 
 /// The log's beginning, last op and `flushed`.
 fn ends(rig: &Rig, log: Log) -> (u64, u64, u64) {
-    let of = |r: Result<u64, Refused>| r.unwrap_or(u64::MAX);
+    let of = |r: Result<u64, RefusedError>| r.unwrap_or(u64::MAX);
     (
         of(rig.logs.beginning(log)),
         of(rig.logs.last(log)),
@@ -40,10 +40,10 @@ fn out_of_range(
     rig: &mut Rig,
     log: Log,
     what: u64,
-    call: impl FnOnce(&mut Rig) -> Result<(), Refused>,
+    call: impl FnOnce(&mut Rig) -> Result<(), RefusedError>,
 ) {
     let (before, was) = (rig.submitted(), ends(rig, log));
-    assert_eq!(call(rig), Err(Refused::Range), "{what}");
+    assert_eq!(call(rig), Err(RefusedError::range()), "{what}");
     assert_eq!(rig.submitted(), before, "{what}: nothing submitted");
     assert_eq!(ends(rig, log), was, "{what}");
     let changes = [
@@ -62,7 +62,7 @@ fn out_of_range(
 #[test]
 fn a_truncation_takes_the_op_before_the_beginning_to_the_last() {
     // Taken: the op before the beginning (the log left empty), the
-    // beginning (one entry), one inside, the last (nothing cut). Refused:
+    // beginning (one entry), one inside, the last (nothing cut). RefusedError:
     // below the op before the beginning, above the last, the highest.
     let taken = [2, 3, 5, 6];
     for after in [0, 1, 2, 3, 5, 6, 7, u64::MAX] {
@@ -91,7 +91,7 @@ fn a_truncation_takes_the_op_before_the_beginning_to_the_last() {
 #[test]
 fn a_trim_takes_the_beginning_to_flushed() {
     // Taken: the beginning, one inside, `flushed` with an op after it.
-    // Refused: the op before the beginning, the op landed above
+    // RefusedError: the op before the beginning, the op landed above
     // `flushed`, the highest.
     let taken = [3, 4, 6];
     for through in [2, 3, 4, 6, 7, u64::MAX] {
@@ -128,7 +128,7 @@ fn a_trim_takes_the_beginning_to_flushed() {
 #[test]
 fn a_reset_takes_the_last_op_and_above() {
     // Taken: the last, one above, the highest that leaves an op after
-    // the next. Refused: below the last, and the two highest.
+    // the next. RefusedError: below the last, and the two highest.
     let top = u64::MAX;
     let taken = [6, 7, top - 2];
     for after in [5, 6, 7, top - 2, top - 1, top] {

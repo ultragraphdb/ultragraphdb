@@ -14,7 +14,7 @@ use hegel::TestCase;
 use longshore_common::io::{Io, Limits};
 use longshore_file::Span;
 use longshore_file::check::{must, some};
-use ultragraphdb_transactions_wal::{Event, Format, LogClass, Policy, Refused, WalSizes};
+use ultragraphdb_transactions_wal::{Event, Format, LogClass, Policy, RefusedError, WalSizes};
 
 /// A body's sum, of 128 bits.
 #[derive(Clone, Copy, Default)]
@@ -174,7 +174,11 @@ fn round_trip<F: Format>(run: &Run) {
             let wide = rig
                 .logs
                 .reset(&mut rig.io, &mut rig.x, log, after, 1u128 << 65);
-            assert_eq!(wide, Err(Refused::Range), "a parent wider than the sum");
+            assert_eq!(
+                wide,
+                Err(RefusedError::range()),
+                "a parent wider than the sum"
+            );
             must(
                 rig.logs.reset(&mut rig.io, &mut rig.x, log, after, parent),
                 "reset",

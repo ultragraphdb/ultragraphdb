@@ -20,7 +20,7 @@ use super::campaigns::campaign;
 use super::repairs::repairs;
 use super::world::Campaign;
 use std::process::Command;
-use ultragraphdb_transactions_wal::machine::{COVER, GRAPH};
+use ultragraphdb_transactions_wal::{LIFE_COVER as COVER, LIFE_GRAPH as GRAPH};
 use ultrastate_graph::{COVER_ON, Counts, Row, Tran};
 
 /// The name of the run, as the test harness knows it.

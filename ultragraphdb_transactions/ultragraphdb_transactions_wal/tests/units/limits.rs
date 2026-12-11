@@ -14,7 +14,9 @@ use super::probe::fill;
 use super::rig::{BLOCK, Rig, opened, sizes};
 use longshore_common::io::Io;
 use longshore_file::check::must;
-use ultragraphdb_transactions_wal::{Event, Format, LogClass, Plain, Policy, Refused, WalSizes};
+use ultragraphdb_transactions_wal::{
+    Event, Format, LogClass, Plain, Policy, RefusedError, WalSizes,
+};
 
 // C9: a read takes an op from the log's beginning to its last, landed,
 // into memory of at least the blocks the entry fills.
@@ -32,21 +34,21 @@ fn a_read_takes_the_ops_from_the_beginning_to_the_last() {
     assert_eq!(rig.append(log, 100, 5), 5);
     let before = rig.submitted();
     let early = rig.logs.read(&mut rig.io, &mut rig.x, log, 5, wide);
-    assert_eq!(early, Err(Refused::Busy));
+    assert_eq!(early, Err(RefusedError::busy()));
     assert_eq!(rig.submitted(), before);
     let _: Vec<Event> = rig.settle();
     // (op, into, refusal or size read): op 0, the trimmed op 1, the
     // beginning, op 4 of two blocks into a byte less than two blocks and
     // into two, the last, beyond it, the highest number.
     let cases = [
-        (0, wide, Err(Refused::Range)),
-        (1, wide, Err(Refused::Range)),
+        (0, wide, Err(RefusedError::range())),
+        (1, wide, Err(RefusedError::range())),
         (2, wide, Ok(100)),
-        (4, (into, 0, 2 * BLOCK - 1), Err(Refused::TooLarge)),
+        (4, (into, 0, 2 * BLOCK - 1), Err(RefusedError::too_large())),
         (4, wide, Ok(2 * BLOCK)),
         (5, wide, Ok(100)),
-        (6, wide, Err(Refused::Range)),
-        (u64::MAX, wide, Err(Refused::Range)),
+        (6, wide, Err(RefusedError::range())),
+        (u64::MAX, wide, Err(RefusedError::range())),
     ];
     for (op, range, expected) in cases {
         let sent = rig.submitted();
@@ -91,7 +93,7 @@ fn a_record_takes_an_area_from_empty_to_what_a_block_leaves() {
         let before = rig.submitted();
         let area = vec![9u8; len];
         let refused = rig.logs.set_record(&mut rig.io, &mut rig.x, log, &area);
-        assert_eq!(refused, Err(Refused::TooLarge), "{len}");
+        assert_eq!(refused, Err(RefusedError::too_large()), "{len}");
         assert_eq!(rig.submitted(), before, "{len}");
         assert_eq!(rig.logs.record(log), Ok(&b""[..]), "{len}");
     }
@@ -123,7 +125,7 @@ fn a_log_at_its_entries_quota_is_full_until_it_trims() {
         let (extent, spans) = rig.entry(100, 9);
         let before = rig.submitted();
         let full = rig.logs.append(&mut rig.io, &mut rig.x, log, &spans);
-        assert_eq!(full, Err(Refused::Full), "{entries}");
+        assert_eq!(full, Err(RefusedError::full()), "{entries}");
         assert_eq!(rig.submitted(), before, "{entries}");
         assert_eq!(rig.logs.usage().chunks_free(), 7, "one chunk, with room");
         assert_eq!(rig.logs.trim(&mut rig.io, &mut rig.x, log, 1), Ok(()));
@@ -136,7 +138,7 @@ fn a_log_at_its_entries_quota_is_full_until_it_trims() {
         let _: Vec<Event> = rig.settle();
         let (more, again) = rig.entry(100, 10);
         let refused = rig.logs.append(&mut rig.io, &mut rig.x, log, &again);
-        assert_eq!(refused, Err(Refused::Full), "{entries}");
+        assert_eq!(refused, Err(RefusedError::full()), "{entries}");
         let _: bool = must(rig.x.release(more), "release");
     }
 }
@@ -156,7 +158,7 @@ fn entry_writes_in_flight_are_at_most_those_planned() {
         let (extent, spans) = rig.entry(100, 2);
         let before = rig.submitted();
         let busy = rig.logs.append(&mut rig.io, &mut rig.x, log, &spans);
-        assert_eq!(busy, Err(Refused::Busy));
+        assert_eq!(busy, Err(RefusedError::busy()));
         assert_eq!(rig.submitted(), before);
         assert_eq!(rig.x.holds(extent), Some(1), "no hold kept");
         let _: bool = must(rig.x.release(extent), "release");
@@ -177,7 +179,7 @@ fn add_takes_the_classes_there_are_and_any_identity() {
     let (mut rig, first) = Rig::with_log();
     for class in [1, u32::MAX] {
         let refused = rig.logs.add(&mut rig.io, &mut rig.x, class, 9);
-        assert_eq!(refused, Err(Refused::Range), "class {class}");
+        assert_eq!(refused, Err(RefusedError::range()), "class {class}");
     }
     must(rig.logs.remove(&mut rig.io, &mut rig.x, first), "remove");
     assert_eq!(rig.settle(), [Event::Removed { log: first }]);
@@ -185,7 +187,7 @@ fn add_takes_the_classes_there_are_and_any_identity() {
     let before = rig.submitted();
     for identity in [0, u64::MAX] {
         let refused = rig.logs.add(&mut rig.io, &mut rig.x, 0, identity);
-        assert_eq!(refused, Err(Refused::Range), "{identity} twice");
+        assert_eq!(refused, Err(RefusedError::range()), "{identity} twice");
     }
     assert_eq!(rig.submitted(), before);
     for log in [zero, top] {
@@ -221,7 +223,7 @@ fn a_path_of_the_longest_length_is_taken() {
     let over = format!("/{longest}");
     assert_eq!((longest.len(), over.len()), (383, 384));
     let bad = rig.logs.create(&mut rig.io, &mut rig.x, &over);
-    assert_eq!(bad, Err(Refused::BadPath));
+    assert_eq!(bad, Err(RefusedError::bad_path()));
     assert_eq!(rig.submitted(), 0);
     assert_eq!(rig.logs.create(&mut rig.io, &mut rig.x, &longest), Ok(()));
     assert_eq!(rig.settle(), [Event::Ready]);
@@ -230,7 +232,7 @@ fn a_path_of_the_longest_length_is_taken() {
     let refused = rig
         .logs
         .open(&mut rig.io, &mut rig.x, &over, Policy::Report);
-    assert_eq!(refused, Err(Refused::BadPath));
+    assert_eq!(refused, Err(RefusedError::bad_path()));
     let taken = rig
         .logs
         .open(&mut rig.io, &mut rig.x, &longest, Policy::Report);

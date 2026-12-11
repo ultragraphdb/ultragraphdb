@@ -12,7 +12,7 @@ use super::super::probe::{place_of, written};
 use super::super::rig::{Rig, sizes};
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::Part;
 use ultragraphdb_transactions_wal::{Event, Policy};
 
 /// A pool just made, with no log and no barrier since: every block

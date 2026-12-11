@@ -6,7 +6,7 @@
 //! A format of the user's (contract C3, the spec's scenario of that name):
 //! a 256-byte header whose fields lie at offsets of its own, with
 //! checksums of 128 bits, through appends, a close and an opening; and
-//! what `Logs::new` refuses of a format, each with `ConfigError::Format`.
+//! what `Logs::new` refuses of a format, each with `ConfigError::format()`.
 
 use super::rig::{BLOCK, Rig, limits, opened, sizes};
 use longshore_common::io::Io;
@@ -146,7 +146,7 @@ fn with_entries_of(entry_max: u32) -> WalSizes {
 
 #[test]
 fn a_header_is_at_least_a_byte_and_at_most_a_block() {
-    let refused = (Some(ConfigError::Format), false);
+    let refused = (Some(ConfigError::format()), false);
     assert_eq!(built::<Odd<0, 64>>(sizes()), refused, "an empty header");
     assert_eq!(built::<Odd<4097, 64>>(sizes()), refused, "over a block");
     assert_eq!(built::<Odd<8192, 64>>(sizes()), refused, "two blocks");
@@ -160,7 +160,7 @@ fn a_header_is_at_least_a_byte_and_at_most_a_block() {
 // no entry at all: the set is not built.
 #[test]
 fn a_header_fits_the_largest_entry_of_every_class() {
-    let refused = (Some(ConfigError::Format), false);
+    let refused = (Some(ConfigError::format()), false);
     assert_eq!(built::<Plain>(with_entries_of(10)), refused);
     assert_eq!(built::<Plain>(with_entries_of(63)), refused);
     // An entry that is a header and no body is the least.
@@ -179,7 +179,7 @@ fn a_header_fits_the_largest_entry_of_every_class() {
 
 #[test]
 fn a_checksum_is_of_one_to_128_bits() {
-    let refused = (Some(ConfigError::Format), false);
+    let refused = (Some(ConfigError::format()), false);
     assert_eq!(built::<Odd<64, 0>>(sizes()), refused);
     assert_eq!(built::<Odd<64, 129>>(sizes()), refused);
     assert_eq!(built::<Odd<64, 1>>(sizes()), (None, true));

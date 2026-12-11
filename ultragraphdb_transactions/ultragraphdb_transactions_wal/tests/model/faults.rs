@@ -13,7 +13,7 @@ use super::rig::{BLOCK, opened};
 use super::run::Run;
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::{fail, must};
-use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::Part;
 use ultragraphdb_transactions_wal::{Event, Policy, WalError};
 
 impl Run {
@@ -103,7 +103,7 @@ impl Run {
         self.landed.clear();
         let events = self.rig.open(Policy::Report);
         if gone {
-            let refused = [Event::Failed(WalError::NotAPool)];
+            let refused = [Event::Failed(WalError::not_a_pool())];
             assert_eq!(events, refused, "{silent}: no copy of the header is left");
             return false;
         }

@@ -22,6 +22,8 @@ autobins = false
 # The simulator, for this crate's tests and its users', and durable writes
 # on macOS, which only a simulated disk makes durable there.
 sim = ["longshore_common/sim", "longshore_file/sim"]
+# The rig the test targets share (`TestRig`), on the simulator.
+test-utils = ["sim"]
 
 [dependencies]
 longshore_common = { workspace = true }
@@ -31,11 +33,13 @@ longshore_file = { workspace = true }
 ultrastate_graph = { workspace = true }
 
 [dev-dependencies]
-ultragraphdb_transactions_wal = { path = ".", default-features = false, features = ["sim"] }
+ultragraphdb_transactions_wal = { path = ".", default-features = false, features = ["test-utils"] }
 longshore_common = { workspace = true, features = ["sim"] }
 # The spy the tests watch the backend through.
 longshore_file = { workspace = true, features = ["sim"] }
-hegeltest = { workspace = true }
+hegeltest = { workspace = true, features = ["static-engine"] }
+# TestResult and Context, through which every test fails.
+ultragraphdb_tool_bdd = { workspace = true }
 # The machine's counters, for the coverage run.
 ultrastate_graph = { workspace = true, features = ["cover"] }
 # The explorer the log model's explorations run in.
@@ -47,12 +51,12 @@ name = "wal_uring"
 path = "src/bin/wal_uring.rs"
 
 [[test]]
-name = "wal_units"
-path = "tests/units/main.rs"
+name = "unit"
+path = "tests/mod.rs"
 
 [[test]]
-name = "wal_props"
-path = "tests/props/main.rs"
+name = "property"
+path = "tests/property/mod.rs"
 
 [[test]]
 name = "wal_model"
@@ -61,10 +65,6 @@ path = "tests/model/main.rs"
 [[test]]
 name = "wal_alloc"
 path = "tests/alloc/main.rs"
-
-[[test]]
-name = "wal_contract"
-path = "tests/contract/main.rs"
 
 [lints]
 workspace = true

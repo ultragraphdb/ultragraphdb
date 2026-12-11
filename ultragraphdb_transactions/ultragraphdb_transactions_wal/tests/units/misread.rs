@@ -14,8 +14,8 @@ use super::rig::{BLOCK, Rig, opened, sizes};
 use longshore_common::io::Io;
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::raw::{Part, part_at};
 use ultragraphdb_transactions_wal::{Event, Policy, WalError};
+use ultragraphdb_transactions_wal::{Part, part_at};
 
 /// A pool on a disk whose sector is the pool's block, so that a read
 /// taken from elsewhere often brings exactly another entry; its log
@@ -50,7 +50,7 @@ fn a_read_taken_from_elsewhere_is_never_another_entry() {
             let corrupt = Event::Read {
                 log,
                 op,
-                result: Err(WalError::Corrupt { op }),
+                result: Err(WalError::corrupt(op)),
             };
             assert_eq!(rig.settle(), vec![corrupt], "seed {seed}, op {op}");
             // Where it was taken from: a block of the log's chunk holds

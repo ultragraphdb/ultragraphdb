@@ -7,11 +7,13 @@
 //! opening fails, and the ready set is poisoned.
 
 use super::super::probe::{CHUNKS, repair_with, rewritten, sum_of, unconfirmed};
+
 use super::super::rig::{Rig, opened};
 use super::held_at_two;
 use longshore_common::sim::PlacedFault;
 use longshore_file::FileError;
 use longshore_file::check::{Kind, fail, must};
+use ultragraphdb_transactions_wal::WalErrorEnum;
 use ultragraphdb_transactions_wal::{Event, Log, Policy, WalError};
 
 /// The operations of an opening, after a power loss, of a log
@@ -55,7 +57,9 @@ fn a_failed_write_of_a_walk_fails_the_opening() {
     assert!(
         matches!(
             failed[..],
-            [Event::Failed(WalError::File(FileError::Io { .. }))]
+            [Event::Failed(WalError(WalErrorEnum::File(
+                FileError::Io { .. }
+            )))]
         ),
         "{failed:?}"
     );
@@ -114,7 +118,10 @@ fn a_failed_write_of_a_repairs_walk_poisons_the_set() {
     assert!(
         matches!(
             events[..],
-            [Event::Poisoned(WalError::File(FileError::Io { .. })), ..]
+            [
+                Event::Poisoned(WalError(WalErrorEnum::File(FileError::Io { .. }))),
+                ..
+            ]
         ),
         "{events:?}"
     );

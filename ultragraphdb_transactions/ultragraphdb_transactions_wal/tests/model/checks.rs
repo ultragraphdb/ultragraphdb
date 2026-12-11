@@ -16,7 +16,7 @@ use super::world::Campaign;
 use longshore_common::io::extents::Extent;
 use longshore_common::io::{Io, Op};
 use longshore_file::check::{fail, must};
-use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::Part;
 use ultragraphdb_transactions_wal::{Copies, Event, Format, Log, Plain, Policy, Report};
 
 impl Run {

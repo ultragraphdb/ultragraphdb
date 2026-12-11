@@ -13,7 +13,7 @@ use longshore_common::io::{Completion, Io, Token};
 use longshore_file::check::{fail, must};
 use longshore_file::{FileError, Span};
 use ultragraphdb_transactions_wal::{
-    Event, Format, Log, LogClass, Plain, Policy, Refused, WalError, WalSizes,
+    Event, Format, Log, LogClass, Plain, Policy, RefusedError, WalError, WalSizes,
 };
 
 // The state table: `close` is taken of a set that is ready or poisoned,
@@ -21,7 +21,7 @@ use ultragraphdb_transactions_wal::{
 #[test]
 fn close_is_refused_while_a_pool_is_created_opened_or_closed() {
     let mut rig = Rig::new(sizes());
-    let not_open = Err(Refused::NotOpen);
+    let not_open = Err(RefusedError::not_open());
     assert_eq!(rig.logs.close(&mut rig.io, &mut rig.x), not_open, "empty");
     must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
     assert_eq!(rig.logs.close(&mut rig.io, &mut rig.x), not_open, "making");
@@ -125,13 +125,13 @@ fn create_and_open_are_refused_while_an_event_of_the_set_waits() {
         "open",
     );
     rig.drive();
-    let busy = Err(Refused::Busy);
+    let busy = Err(RefusedError::busy());
     assert_eq!(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), busy);
     let opening = rig
         .logs
         .open(&mut rig.io, &mut rig.x, "/pool", Policy::Report);
     assert_eq!(opening, busy);
-    let failed = Event::Failed(WalError::File(FileError::NotFound));
+    let failed = Event::Failed(WalError::file(FileError::NotFound));
     assert_eq!(rig.drain(), vec![failed]);
     must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
     assert_eq!(rig.settle(), vec![Event::Ready]);
@@ -150,7 +150,7 @@ fn create_and_open_are_refused_while_an_event_of_the_set_waits() {
 #[test]
 fn a_path_is_neither_empty_nor_longer_than_the_set_keeps() {
     let mut rig = Rig::new(sizes());
-    let bad = Err(Refused::BadPath);
+    let bad = Err(RefusedError::bad_path());
     assert_eq!(rig.logs.create(&mut rig.io, &mut rig.x, ""), bad);
     let opening = rig.logs.open(&mut rig.io, &mut rig.x, "", Policy::Report);
     assert_eq!(opening, bad);
@@ -171,7 +171,7 @@ fn a_path_is_neither_empty_nor_longer_than_the_set_keeps() {
 
 /// Append an entry whose header gives `size`, in one span of `blocks`
 /// blocks; what the set said to it.
-fn append_of(rig: &mut Rig, log: Log, size: u32, blocks: u32) -> Result<u64, Refused> {
+fn append_of(rig: &mut Rig, log: Log, size: u32, blocks: u32) -> Result<u64, RefusedError> {
     let (extent, _) = rig.entry(64, 0);
     let len = blocks * BLOCK;
     rig.io.buf(extent.buf())[40..44].copy_from_slice(&size.to_le_bytes());
@@ -190,7 +190,7 @@ fn a_size_below_the_header_is_refused() {
     for size in [0, 1, 63] {
         assert_eq!(
             append_of(&mut rig, log, size, 1),
-            Err(Refused::TooLarge),
+            Err(RefusedError::too_large()),
             "{size}"
         );
     }
@@ -198,7 +198,7 @@ fn a_size_below_the_header_is_refused() {
     // A header and no body is the least entry there is.
     assert_eq!(append_of(&mut rig, log, 64, 1), Ok(1));
     // One byte more than the class takes, and far more.
-    let over = Err(Refused::TooLarge);
+    let over = Err(RefusedError::too_large());
     assert_eq!(append_of(&mut rig, log, 2 * BLOCK + 1, 3), over);
     assert_eq!(append_of(&mut rig, log, u32::MAX, 1), over);
     assert_eq!(append_of(&mut rig, log, 2 * BLOCK, 2), Ok(2));
@@ -232,7 +232,7 @@ fn an_entry_in_more_spans_than_planned_is_refused() {
     let before = rig.submitted();
     assert_eq!(
         rig.logs.append(&mut rig.io, &mut rig.x, log, &five),
-        Err(Refused::TooLarge)
+        Err(RefusedError::too_large())
     );
     assert_eq!(rig.submitted(), before);
     assert_eq!(rig.x.holds(extent), Some(1), "no hold is kept");
@@ -267,7 +267,7 @@ fn a_buffer_given_back_is_refused_as_an_extent() {
     let (extent, spans) = rig.entry(100, 2);
     let _: bool = must(rig.x.release(extent), "release");
     let before = rig.submitted();
-    let stale = Err(Refused::Extent);
+    let stale = Err(RefusedError::extent());
     assert_eq!(rig.logs.append(&mut rig.io, &mut rig.x, log, &spans), stale);
     assert_eq!(
         rig.logs.append_sealed(&mut rig.io, &mut rig.x, log, &spans),
@@ -281,7 +281,7 @@ fn a_buffer_given_back_is_refused_as_an_extent() {
     let into = (extent, 0, BLOCK);
     assert_eq!(
         rig.logs.read(&mut rig.io, &mut rig.x, log, 1, into),
-        Err(Refused::Extent)
+        Err(RefusedError::extent())
     );
     assert_eq!(rig.submitted(), before);
     assert_eq!(rig.logs.usage().reads(), 0);
@@ -297,7 +297,7 @@ fn a_reset_refuses_a_parent_wider_than_the_formats_sum() {
     let wide = (1u128 << 64) | 5;
     assert_eq!(
         rig.logs.reset(&mut rig.io, &mut rig.x, log, 10, wide),
-        Err(Refused::Range)
+        Err(RefusedError::range())
     );
     assert_eq!(rig.settle(), vec![]);
     assert_eq!(
@@ -339,7 +339,7 @@ fn a_handle_names_its_slot_and_the_slots_generation() {
     assert_eq!(rig.settle(), vec![Event::Removed { log: first }]);
     let second = rig.add(9);
     assert_eq!((second.slot(), second.generation()), (0, 1));
-    assert_eq!(rig.logs.last(first), Err(Refused::Stale));
+    assert_eq!(rig.logs.last(first), Err(RefusedError::stale()));
     assert_eq!(rig.logs.last(second), Ok(0));
     // A close is a generation of every slot.
     let events = rig.reopen(Policy::Report);
@@ -347,13 +347,13 @@ fn a_handle_names_its_slot_and_the_slots_generation() {
     assert_eq!((found.slot(), found.generation()), (0, 2));
     let (kept, _) = opened(&events, 1);
     assert_eq!((kept.slot(), kept.generation()), (1, 1));
-    assert_eq!(rig.logs.last(second), Err(Refused::Stale));
+    assert_eq!(rig.logs.last(second), Err(RefusedError::stale()));
     // And so is a loss of power: every handle is stale, for every call
     // that takes one.
     rig.power_loss();
-    assert_eq!(rig.logs.flushed(found), Err(Refused::Stale));
-    assert_eq!(rig.logs.beginning(found), Err(Refused::Stale));
-    assert_eq!(rig.logs.record(kept).err(), Some(Refused::Stale));
+    assert_eq!(rig.logs.flushed(found), Err(RefusedError::stale()));
+    assert_eq!(rig.logs.beginning(found), Err(RefusedError::stale()));
+    assert_eq!(rig.logs.record(kept).err(), Some(RefusedError::stale()));
 }
 
 // The set's tokens are a range from the base its user gave: a completion

@@ -7,11 +7,13 @@
 //! reads (C9), closing (C12) and poisoning (C11).
 
 use super::rig::{BLOCK, Rig, of_log};
+
 use longshore_common::io::Io;
 use longshore_common::sim::DiskFaults;
 use longshore_file::FileError;
 use longshore_file::check::{fail, must};
-use ultragraphdb_transactions_wal::{Event, Extents, Log, Refused, WalError};
+use ultragraphdb_transactions_wal::WalErrorEnum;
+use ultragraphdb_transactions_wal::{Event, Extents, Log, RefusedError, WalError};
 
 /// Read op `op` of `log` and give what the read reports, and the bytes.
 fn read(rig: &mut Rig, log: Log, op: u64) -> (Result<u32, WalError>, Vec<u8>) {
@@ -53,9 +55,13 @@ fn an_entry_reads_back_verified_and_a_flipped_bit_is_reported() {
     let (extent, _) = rig.entry(100, 0);
     let into = (extent, 0, 2 * BLOCK);
     let early = rig.logs.read(&mut rig.io, &mut rig.x, log, 2, into);
-    assert_eq!(early, Err(Refused::Busy), "its write has not completed");
+    assert_eq!(
+        early,
+        Err(RefusedError::busy()),
+        "its write has not completed"
+    );
     let none = rig.logs.read(&mut rig.io, &mut rig.x, log, 3, into);
-    assert_eq!(none, Err(Refused::Range));
+    assert_eq!(none, Err(RefusedError::range()));
     let _: bool = must(rig.x.release(extent), "release");
     let _: Vec<Event> = rig.settle();
     let (result, bytes) = read(&mut rig, log, 1);
@@ -68,7 +74,7 @@ fn an_entry_reads_back_verified_and_a_flipped_bit_is_reported() {
         rig.io.inner_mut().corrupt_medium_bit("/pool", at, 3),
         "a bit",
     );
-    assert_eq!(read(&mut rig, log, 1).0, Err(WalError::Corrupt { op: 1 }));
+    assert_eq!(read(&mut rig, log, 1).0, Err(WalError::corrupt(1)));
     assert_eq!(
         read(&mut rig, log, 2).0,
         Ok(300),
@@ -85,14 +91,14 @@ fn a_truncated_log_ends_there_and_takes_appends_at_its_new_end() {
     let _: Vec<Event> = rig.settle();
     assert_eq!(
         rig.logs.truncate(&mut rig.io, &mut rig.x, log, 5),
-        Err(Refused::Range)
+        Err(RefusedError::range())
     );
     assert_eq!(rig.logs.truncate(&mut rig.io, &mut rig.x, log, 2), Ok(()));
     let (extent, spans) = rig.entry(100, 9);
     let busy = rig.logs.append(&mut rig.io, &mut rig.x, log, &spans);
     assert_eq!(
         busy,
-        Err(Refused::Busy),
+        Err(RefusedError::busy()),
         "no append until the truncation is durable"
     );
     assert_eq!(rig.settle(), vec![Event::Truncated { log }]);
@@ -110,7 +116,7 @@ fn a_truncated_log_ends_there_and_takes_appends_at_its_new_end() {
     let gone = rig
         .logs
         .read(&mut rig.io, &mut rig.x, log, 4, (into, 0, BLOCK));
-    assert_eq!(gone, Err(Refused::Range));
+    assert_eq!(gone, Err(RefusedError::range()));
     let _: bool = must(rig.x.release(into), "release");
 }
 
@@ -168,7 +174,7 @@ fn a_reset_log_is_empty_and_continues_after_the_op_given() {
     let _: Vec<Event> = rig.settle();
     assert_eq!(
         rig.logs.reset(&mut rig.io, &mut rig.x, log, 1, 0),
-        Err(Refused::Range)
+        Err(RefusedError::range())
     );
     assert_eq!(
         rig.logs.reset(&mut rig.io, &mut rig.x, log, 500, 0xabc),
@@ -194,17 +200,17 @@ fn a_log_is_removed_and_its_slot_and_identity_taken_again() {
     let other = rig.add(8);
     assert_eq!(
         rig.logs.add(&mut rig.io, &mut rig.x, 0, 7),
-        Err(Refused::Range),
+        Err(RefusedError::range()),
         "an identity twice"
     );
     assert_eq!(
         rig.logs.add(&mut rig.io, &mut rig.x, 0, 9),
-        Err(Refused::Full),
+        Err(RefusedError::full()),
         "two slots"
     );
     assert_eq!(
         rig.logs.add(&mut rig.io, &mut rig.x, 1, 9),
-        Err(Refused::Range),
+        Err(RefusedError::range()),
         "one class"
     );
     let _: u64 = rig.append(log, 100, 1);
@@ -214,7 +220,7 @@ fn a_log_is_removed_and_its_slot_and_identity_taken_again() {
     let (extent, spans) = rig.entry(100, 2);
     assert_eq!(
         rig.logs.append(&mut rig.io, &mut rig.x, log, &spans),
-        Err(Refused::Stale)
+        Err(RefusedError::stale())
     );
     let again = rig.add(7);
     assert_ne!(again, log);
@@ -237,7 +243,7 @@ fn a_record_is_durable_by_a_barrier_and_reads_back() {
     let wide = vec![0u8; rig.logs.record_max() as usize + 1];
     assert_eq!(
         rig.logs.set_record(&mut rig.io, &mut rig.x, log, &wide),
-        Err(Refused::TooLarge)
+        Err(RefusedError::too_large())
     );
     assert_eq!(
         rig.logs.set_record(&mut rig.io, &mut rig.x, log, b"view 3"),
@@ -245,7 +251,7 @@ fn a_record_is_durable_by_a_barrier_and_reads_back() {
     );
     assert_eq!(
         rig.logs.set_record(&mut rig.io, &mut rig.x, log, b"view 4"),
-        Err(Refused::Busy)
+        Err(RefusedError::busy())
     );
     assert_eq!(rig.logs.record(log), Ok(&[][..]), "not durable yet");
     assert_eq!(rig.settle(), vec![Event::RecordSet { log }]);
@@ -275,7 +281,7 @@ fn a_close_completes_what_is_in_flight_and_then_reports() {
     let (extent, spans) = rig.entry(100, 4);
     assert_eq!(
         rig.logs.append(&mut rig.io, &mut rig.x, log, &spans),
-        Err(Refused::NotOpen)
+        Err(RefusedError::not_open())
     );
     let _: bool = must(rig.x.release(extent), "release");
     let events = rig.settle();
@@ -301,7 +307,7 @@ fn a_trim_above_flushed_is_refused_though_the_log_holds_the_op() {
     assert_eq!((rig.logs.flushed(log), rig.logs.last(log)), (Ok(1), Ok(2)));
     assert_eq!(
         rig.logs.trim(&mut rig.io, &mut rig.x, log, 2),
-        Err(Refused::Range),
+        Err(RefusedError::range()),
         "op 2 is appended, not flushed"
     );
     assert_eq!(rig.logs.trim(&mut rig.io, &mut rig.x, log, 1), Ok(()));
@@ -333,9 +339,9 @@ fn a_failed_sync_poisons_every_log() {
     assert!(
         matches!(
             poisoned[..],
-            [Event::Poisoned(WalError::File(
+            [Event::Poisoned(WalError(WalErrorEnum::File(
                 FileError::SyncFailed { .. }
-            ))]
+            )))]
         ),
         "{events:?}"
     );
@@ -352,7 +358,7 @@ fn a_failed_sync_poisons_every_log() {
     let (extent, spans) = rig.entry(100, 3);
     assert_eq!(
         rig.logs.append(&mut rig.io, &mut rig.x, a, &spans),
-        Err(Refused::Poisoned)
+        Err(RefusedError::poisoned())
     );
     let _: bool = must(rig.x.release(extent), "release");
     assert_eq!(rig.logs.close(&mut rig.io, &mut rig.x), Ok(()));

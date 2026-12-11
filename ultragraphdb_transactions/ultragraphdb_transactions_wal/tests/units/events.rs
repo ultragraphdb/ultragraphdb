@@ -10,7 +10,7 @@
 use super::probe::{CHUNKS, written};
 use super::rig::{BLOCK, CHUNK_BLOCKS, Rig, log_of, opened, sizes};
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::{Event, Policy, Refused, WalError};
+use ultragraphdb_transactions_wal::{Event, Policy, RefusedError, WalError};
 
 #[test]
 fn nothing_is_reported_of_an_op_a_truncation_took_away() {
@@ -48,7 +48,7 @@ fn a_removed_logs_events_are_its_own() {
     let busy = rig.logs.set_record(&mut rig.io, &mut rig.x, log, b"more");
     assert_eq!(
         busy,
-        Err(Refused::Busy),
+        Err(RefusedError::busy()),
         "a log being removed takes reads alone"
     );
     let events = rig.settle();
@@ -73,7 +73,7 @@ fn a_removed_logs_events_are_its_own() {
     assert_eq!(slots, [0, 1]);
     assert_eq!(
         rig.logs.add(&mut rig.io, &mut rig.x, 0, 11),
-        Err(Refused::Full)
+        Err(RefusedError::full())
     );
 }
 
@@ -105,7 +105,7 @@ fn a_read_is_refused_while_as_many_wait_to_be_told() {
     }
     assert_eq!(
         rig.logs.read(&mut rig.io, &mut rig.x, log, 1, into),
-        Err(Refused::Busy)
+        Err(RefusedError::busy())
     );
     let events = rig.drain();
     let read = Event::Read {
@@ -125,15 +125,15 @@ fn the_last_op_is_never_the_highest_number() {
     let top = u64::MAX;
     assert_eq!(
         rig.logs.truncate(&mut rig.io, &mut rig.x, log, top),
-        Err(Refused::Range)
+        Err(RefusedError::range())
     );
     assert_eq!(
         rig.logs.reset(&mut rig.io, &mut rig.x, log, top, 1),
-        Err(Refused::Range)
+        Err(RefusedError::range())
     );
     assert_eq!(
         rig.logs.reset(&mut rig.io, &mut rig.x, log, top - 1, 1),
-        Err(Refused::Range)
+        Err(RefusedError::range())
     );
     assert_eq!(
         rig.logs.reset(&mut rig.io, &mut rig.x, log, top - 2, 1),
@@ -144,7 +144,7 @@ fn the_last_op_is_never_the_highest_number() {
     let (extent, spans) = rig.entry(100, 2);
     assert_eq!(
         rig.logs.append(&mut rig.io, &mut rig.x, log, &spans),
-        Err(Refused::Full)
+        Err(RefusedError::full())
     );
     let _: bool = must(rig.x.release(extent), "release");
     let _: Vec<Event> = rig.settle();
@@ -248,7 +248,7 @@ fn a_read_of_an_entry_its_log_dropped_meanwhile_is_gone() {
     let gone = Event::Read {
         log,
         op: 2,
-        result: Err(WalError::Gone),
+        result: Err(WalError::gone()),
     };
     // The read first (C12: the reads' events before the logs'), once.
     assert_eq!(events, [gone, Event::Truncated { log }]);

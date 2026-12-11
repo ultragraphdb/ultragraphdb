@@ -15,8 +15,8 @@ use longshore_common::io::{Completions, Limits};
 use longshore_common::sim::choose::Chooser;
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
 use longshore_file::check::{Spy, must};
-use ultragraphdb_transactions_wal::raw::{Part, part_at};
 use ultragraphdb_transactions_wal::{Extents, LogClass, Logs, WalConfig, WalSizes};
+use ultragraphdb_transactions_wal::{Part, part_at};
 
 /// What a campaign does to the set between its operations.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

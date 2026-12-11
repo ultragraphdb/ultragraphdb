@@ -12,8 +12,8 @@ use longshore_common::sim::PlacedFault;
 use longshore_file::FileError;
 use longshore_file::check::{Kind, must};
 use ultragraphdb_transactions_wal::{
-    Event, Extents, Format, Limits, LogClass, Logs, Plain, Policy, Refused, WalConfig, WalError,
-    WalSizes,
+    Event, Extents, Format, Limits, LogClass, Logs, Plain, Policy, RefusedError, WalConfig,
+    WalError, WalSizes,
 };
 
 #[test]
@@ -22,7 +22,7 @@ fn a_pool_is_created_and_closed() {
     assert_eq!(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), Ok(()));
     assert_eq!(
         rig.logs.create(&mut rig.io, &mut rig.x, "/other"),
-        Err(Refused::NotOpen),
+        Err(RefusedError::not_open()),
         "a set makes one pool at a time"
     );
     assert_eq!(rig.settle(), vec![Event::Ready]);
@@ -30,7 +30,7 @@ fn a_pool_is_created_and_closed() {
     assert_eq!(rig.settle(), vec![Event::Closed]);
     assert_eq!(
         rig.logs.close(&mut rig.io, &mut rig.x),
-        Err(Refused::NotOpen)
+        Err(RefusedError::not_open())
     );
 }
 
@@ -42,7 +42,7 @@ fn a_pool_is_not_created_over_a_file() {
     assert_eq!(rig.logs.close(&mut rig.io, &mut rig.x), Ok(()));
     assert_eq!(rig.settle(), vec![Event::Closed]);
     assert_eq!(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), Ok(()));
-    let failed = Event::Failed(WalError::File(FileError::Exists));
+    let failed = Event::Failed(WalError::file(FileError::Exists));
     assert_eq!(rig.settle(), vec![failed]);
     // The set is empty again, and makes a pool elsewhere.
     assert_eq!(rig.logs.create(&mut rig.io, &mut rig.x, "/pool-2"), Ok(()));
@@ -122,7 +122,7 @@ fn power_lost_while_creating_leaves_an_empty_set() {
     assert_eq!(rig.settle(), vec![]);
     assert_eq!(
         rig.logs.close(&mut rig.io, &mut rig.x),
-        Err(Refused::NotOpen)
+        Err(RefusedError::not_open())
     );
     // Nothing of the lost creation is held: the next one has every slot.
     assert_eq!(rig.logs.create(&mut rig.io, &mut rig.x, "/pool-2"), Ok(()));
@@ -140,11 +140,11 @@ fn a_pool_the_disk_has_no_room_for_is_not_created() {
     assert!(rig.config.pool_bytes() > 1 << 20);
     must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
     let events = rig.settle();
-    let no_room = Event::Failed(WalError::File(FileError::NoSpace));
+    let no_room = Event::Failed(WalError::file(FileError::NoSpace));
     assert_eq!(events, vec![no_room]);
     // Whatever the attempt left of the file, it has no header.
     let opened = rig.open(Policy::Report);
-    assert_eq!(opened, vec![Event::Failed(WalError::NotAPool)]);
+    assert_eq!(opened, vec![Event::Failed(WalError::not_a_pool())]);
 }
 
 /// What opening a pool just created and closed reports, its writes all
@@ -233,7 +233,7 @@ fn opened_as<F: Format>(rig: &mut Rig, planned: Limits, other: WalSizes) -> Vec<
             }
             events.push(e);
         }
-        let done = [Event::Closed, Event::Failed(WalError::Mismatch)];
+        let done = [Event::Closed, Event::Failed(WalError::mismatch())];
         let ended = events.last().is_some_and(|e| done.contains(e));
         if ended && rig.io.outstanding() == 0 {
             break;
@@ -248,7 +248,7 @@ fn opened_as<F: Format>(rig: &mut Rig, planned: Limits, other: WalSizes) -> Vec<
 #[test]
 fn a_pool_of_another_plan_or_format_is_a_mismatch() {
     let (mut rig, planned) = made();
-    let mismatch = vec![Event::Failed(WalError::Mismatch)];
+    let mismatch = vec![Event::Failed(WalError::mismatch())];
     // Another window, another quota of entries: the header names both.
     let class = LogClass::new(2, 2 * BLOCK, 8 * u64::from(BLOCK)).with_chunks(4);
     let window = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class);

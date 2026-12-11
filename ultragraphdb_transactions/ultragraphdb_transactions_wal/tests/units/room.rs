@@ -11,7 +11,7 @@
 use super::probe::try_append;
 use super::rig::{BLOCK, Rig, opened, sizes};
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::{Event, Log, LogClass, Policy, Refused, WalSizes};
+use ultragraphdb_transactions_wal::{Event, Log, LogClass, Policy, RefusedError, WalSizes};
 
 /// A set with one log, and how many operations it has submitted.
 fn ready() -> (Rig, Log, u64) {
@@ -99,7 +99,7 @@ fn everything_the_plan_names_is_in_flight_at_once() {
     // Two entry writes, which are all the writes planned.
     let _: u64 = rig.append(logs[0], 100, 2);
     let _: u64 = rig.append(logs[1], 100, 3);
-    assert_eq!(try_append(&mut rig, logs[2], 4), Err(Refused::Busy));
+    assert_eq!(try_append(&mut rig, logs[2], 4), Err(RefusedError::busy()));
     // Four reads, which are all the reads planned.
     let (into, _) = rig.entry(100, 0);
     let range = (into, 0, BLOCK);
@@ -110,7 +110,7 @@ fn everything_the_plan_names_is_in_flight_at_once() {
         );
     }
     let fifth = rig.logs.read(&mut rig.io, &mut rig.x, logs[0], 1, range);
-    assert_eq!(fifth, Err(Refused::Busy));
+    assert_eq!(fifth, Err(RefusedError::busy()));
     // A record of every log.
     for log in logs {
         must(

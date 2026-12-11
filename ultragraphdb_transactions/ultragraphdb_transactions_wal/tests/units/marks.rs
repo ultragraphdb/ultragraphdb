@@ -14,7 +14,7 @@ use super::probe::{
 };
 use super::rig::{BLOCK, Rig, opened};
 use longshore_file::check::Kind;
-use ultragraphdb_transactions_wal::{Copies, Event, Policy, Refused};
+use ultragraphdb_transactions_wal::{Copies, Event, Policy, RefusedError};
 
 /// The mark `repairing` of an entry of the table.
 const REPAIRING: u32 = 8;
@@ -103,7 +103,7 @@ fn a_repair_that_would_end_beyond_its_chunks_used_blocks_is_refused() {
     let wide = (BLOCK + 100, 8);
     assert_eq!(
         repair_with(&mut rig, held, wide, 8, parent),
-        Err(Refused::Chain)
+        Err(RefusedError::chain())
     );
     assert_eq!(rig.submitted(), from, "nothing is written of it");
     assert_eq!(repair_with(&mut rig, held, (100, 8), 8, parent), Ok(()));
@@ -131,7 +131,7 @@ fn a_repair_that_would_end_beyond_the_targets_place_is_refused() {
     let wide = (2 * BLOCK + 100, 4);
     assert_eq!(
         repair_with(&mut rig, held, wide, 4, parent),
-        Err(Refused::Chain)
+        Err(RefusedError::chain())
     );
     assert_eq!(rig.submitted(), from, "nothing is written of it");
     assert_eq!(repair_with(&mut rig, held, (100, 4), 4, parent), Ok(()));
@@ -162,7 +162,7 @@ fn the_last_repair_of_a_log_held_for_its_table_block_too_leaves_it_held() {
         assert_eq!(rig.settle(), vec![repaired]);
         // Whole to its target, and held: the copy of its table block that
         // was read may be the older.
-        assert_eq!(try_append(&mut rig, held, 6), Err(Refused::Held));
+        assert_eq!(try_append(&mut rig, held, 6), Err(RefusedError::held()));
         let next = rig.reopen(Policy::Report);
         let (still, whole) = opened(&next, log.slot());
         assert!(whole.held(), "{whole:?}");

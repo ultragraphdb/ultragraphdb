@@ -11,6 +11,7 @@
 //! pool reported ready is one after any power loss.
 
 use super::explore::{Bounds, Scenario, Seen, Stepped};
+
 use super::explored::caught;
 use super::rig::Rig;
 use super::world::{BLOCK, EXPLORED, explored_rig};
@@ -20,7 +21,8 @@ use longshore_common::sim::digest::{Digest, Digester};
 use longshore_file::check::{Kind, fail, must};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::Duration;
-use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::Part;
+use ultragraphdb_transactions_wal::WalErrorEnum;
 use ultragraphdb_transactions_wal::{Event, Policy, WalError};
 
 pub const WHOLE: &str = "a crash while a pool is created leaves no pool, or a whole one (C4)";
@@ -81,7 +83,9 @@ fn crash(rig: &mut Rig, made: bool) {
     }
     let none = matches!(
         events.as_slice(),
-        [Event::Failed(WalError::NotAPool | WalError::File(_))]
+        [Event::Failed(
+            WalError(WalErrorEnum::NotAPool) | WalError(WalErrorEnum::File(_))
+        )]
     );
     if !whole && (made || !none) {
         fail(format_args!(

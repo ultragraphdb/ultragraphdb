@@ -21,7 +21,9 @@ use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::{Completions, Io, Limits, OpenFlags};
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
 use longshore_file::{Event as FileEvent, FileConfig, FileSizes, Files};
-use ultragraphdb_transactions_wal::{raw, Event, Format, Log, LogClass, Logs, Plain, PlainBody, Policy, Report};
+use ultragraphdb_transactions_wal::{
+    Event, Format, Log, LogClass, Logs, Plain, PlainBody, Policy, Report, reseal,
+};
 use ultragraphdb_transactions_wal::{WalConfig, WalSizes};
 
 const BLOCK: u32 = 4096;
@@ -155,7 +157,7 @@ impl Rig {
                 // A value in a field, and the block's checksum made right.
                 bytes[at] = edit[3];
                 bytes[(at + 1) % BLOCK as usize] = edit[4];
-                raw::reseal(bytes);
+                reseal(bytes);
             }
         }
         let _ = self

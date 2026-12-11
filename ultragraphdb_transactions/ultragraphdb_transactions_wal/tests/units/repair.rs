@@ -12,7 +12,9 @@ use super::probe::{ENTRY_AT, forge, newest_table, repair_with, unconfirmed};
 use super::rig::{BLOCK, Rig, opened};
 use longshore_common::io::Io;
 use longshore_file::check::{fail, must};
-use ultragraphdb_transactions_wal::{Copies, Event, Format, Log, Plain, Policy, Refused, WalError};
+use ultragraphdb_transactions_wal::{
+    Copies, Event, Format, Log, Plain, Policy, RefusedError, WalError,
+};
 
 /// The `sum` of op `op` of `log`, read from the pool.
 fn sum_of(rig: &mut Rig, log: Log, op: u64) -> u128 {
@@ -65,7 +67,7 @@ fn a_held_log_is_repaired_and_the_walk_goes_on_over_what_is_intact() {
     let (wrong, spans) = rig.sealed(100, 4, 4, parent);
     assert_eq!(
         rig.logs.repair(&mut rig.io, &mut rig.x, held, &spans),
-        Err(Refused::Chain)
+        Err(RefusedError::chain())
     );
     let _: bool = must(rig.x.release(wrong), "release");
     // The entry a peer holds: op 3 as it was sealed.
@@ -103,7 +105,7 @@ fn an_entry_that_cannot_be_the_lost_one_is_refused_at_the_tables_end() {
     let (other, spans) = rig.sealed(100, 9, 5, parent);
     assert_eq!(
         rig.logs.repair(&mut rig.io, &mut rig.x, held, &spans),
-        Err(Refused::Chain)
+        Err(RefusedError::chain())
     );
     let _: bool = must(rig.x.release(other), "release");
     let (extent, same) = rig.sealed(100, 5, 5, parent);
@@ -171,7 +173,7 @@ fn a_corrupt_entry_of_an_open_log_is_repaired_in_place() {
     let corrupt = Event::Read {
         log,
         op: 2,
-        result: Err(WalError::Corrupt { op: 2 }),
+        result: Err(WalError::corrupt(2)),
     };
     assert_eq!(rig.settle(), vec![corrupt]);
     let _: bool = must(rig.x.release(extent), "release");
@@ -179,7 +181,7 @@ fn a_corrupt_entry_of_an_open_log_is_repaired_in_place() {
     let (other, spans) = rig.sealed(100, 9, 2, parent);
     assert_eq!(
         rig.logs.repair(&mut rig.io, &mut rig.x, log, &spans),
-        Err(Refused::Chain)
+        Err(RefusedError::chain())
     );
     let _: bool = must(rig.x.release(other), "release");
     let (copy, same) = rig.sealed(100, 2, 2, parent);
@@ -241,7 +243,7 @@ fn a_hold_for_a_table_block_survives_the_blocks_rewriting() {
     assert_eq!(rig.settle(), resolved);
     let (extent, spans) = rig.entry(100, 2);
     let refused = rig.logs.append(&mut rig.io, &mut rig.x, held_a, &spans);
-    assert_eq!(refused, Err(Refused::Held));
+    assert_eq!(refused, Err(RefusedError::held()));
     assert_eq!(
         rig.logs.append(&mut rig.io, &mut rig.x, held_b, &spans),
         Ok(2)
@@ -319,5 +321,5 @@ fn a_repair_at_the_target_that_would_end_elsewhere_is_refused() {
     let parent = sum_of(&mut rig, held, 4);
     // Op 5 as it was appended: its `sum` is `t`'s.
     let same = repair_with(&mut rig, held, (100, 5), 5, parent);
-    assert_eq!(same, Err(Refused::Chain));
+    assert_eq!(same, Err(RefusedError::chain()));
 }

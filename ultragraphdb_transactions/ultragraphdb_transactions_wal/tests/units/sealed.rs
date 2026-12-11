@@ -15,7 +15,7 @@ use longshore_common::io::Io;
 use longshore_common::io::extents::Extent;
 use longshore_file::Span;
 use longshore_file::check::must;
-use ultragraphdb_transactions_wal::{Event, Format, Log, Plain, PlainBody, Policy, Refused};
+use ultragraphdb_transactions_wal::{Event, Format, Log, Plain, PlainBody, Policy, RefusedError};
 
 /// An entry of 300 bytes filled with `fill`, sealed with `op`, `parent`
 /// and `identity`; then `spoil`ed, a byte of it flipped, if given.
@@ -66,7 +66,7 @@ fn a_sealed_entry_that_does_not_chain_is_refused() {
         let (extent, spans) = sealed_as(&mut rig, (op, parent, identity), spoil);
         let before = rig.submitted();
         let refused = rig.logs.append_sealed(&mut rig.io, &mut rig.x, log, &spans);
-        assert_eq!(refused, Err(Refused::Chain), "{what}");
+        assert_eq!(refused, Err(RefusedError::chain()), "{what}");
         assert_eq!(rig.submitted(), before, "{what}: nothing submitted");
         assert_eq!(rig.x.holds(extent), Some(1), "{what}: no hold kept");
         assert_eq!(rig.logs.last(log), Ok(2), "{what}");
@@ -121,7 +121,11 @@ fn a_new_logs_first_sealed_entry_is_op_1_with_parent_0() {
     for (op, parent) in [(0, 0), (2, 0), (1, 1)] {
         let (extent, spans) = sealed_as(&mut rig, (op, parent, 7), None);
         let refused = rig.logs.append_sealed(&mut rig.io, &mut rig.x, log, &spans);
-        assert_eq!(refused, Err(Refused::Chain), "op {op}, parent {parent}");
+        assert_eq!(
+            refused,
+            Err(RefusedError::chain()),
+            "op {op}, parent {parent}"
+        );
         let _: bool = must(rig.x.release(extent), "release");
     }
     let (extent, spans) = sealed_as(&mut rig, (1, 0, 7), None);

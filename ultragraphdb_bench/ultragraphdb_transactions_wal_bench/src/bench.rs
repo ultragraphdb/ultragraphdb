@@ -19,7 +19,7 @@ use longshore_common::io::{Completions, Io, Limits};
 use longshore_file::Span;
 use longshore_file::check::Spy;
 use std::time::Instant;
-use ultragraphdb_transactions_wal::{Event, Format, Log, Logs, Plain, Refused, WalConfig};
+use ultragraphdb_transactions_wal::{Event, Format, Log, Logs, Plain, RefusedError, WalConfig};
 
 /// Where the generator of the entries' bodies starts.
 const SEED: u64 = 0x9e37_79b9_7f4a_7c15;
@@ -157,13 +157,13 @@ impl<IO: Io> Bench<IO> {
     }
 
     /// An append to log `l` was refused: counted, and a full log trimmed.
-    fn refused(&mut self, l: usize, why: Refused) {
-        if why == Refused::Full {
+    fn refused(&mut self, l: usize, why: RefusedError) {
+        if why == RefusedError::full() {
             self.counts.full += 1;
             self.trim(l);
-        } else if why == Refused::Window {
+        } else if why == RefusedError::window() {
             self.counts.window += 1;
-        } else if why == Refused::Busy {
+        } else if why == RefusedError::busy() {
             self.counts.busy += 1;
         } else {
             die(format_args!("an append was refused: {why:?}"));

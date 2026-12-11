@@ -9,10 +9,12 @@
 //! events not taken.
 
 use super::super::rig::{BLOCK, Rig, opened};
+
 use super::{close, unconfirmed, unconfirmed_of};
 use longshore_common::sim::{DiskFaults, PlacedFault};
 use longshore_file::FileError;
 use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::WalErrorEnum;
 use ultragraphdb_transactions_wal::{Copies, Event, Policy, WalError};
 
 /// R2: one transient read error on a table block copy holds every log of it.
@@ -76,7 +78,9 @@ fn a_failed_sync_while_opening(which: usize) {
     assert!(
         matches!(
             events[..],
-            [Event::Failed(WalError::File(FileError::SyncFailed { .. }))]
+            [Event::Failed(WalError(WalErrorEnum::File(
+                FileError::SyncFailed { .. }
+            )))]
         ),
         "{events:?}"
     );
@@ -326,9 +330,12 @@ fn r13_failed_opens_not_pulled() {
     let again = rig
         .logs
         .open(&mut rig.io, &mut rig.x, "/nothing", Policy::Report);
-    assert_eq!(again, Err(ultragraphdb_transactions_wal::Refused::Busy));
+    assert_eq!(
+        again,
+        Err(ultragraphdb_transactions_wal::RefusedError::busy())
+    );
     let events = rig.drain();
-    let missing = Event::Failed(WalError::File(FileError::NotFound));
+    let missing = Event::Failed(WalError::file(FileError::NotFound));
     assert_eq!(events, [missing]);
     must(
         rig.logs

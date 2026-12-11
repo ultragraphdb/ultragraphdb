@@ -13,7 +13,7 @@ use super::rig::{BLOCK, Rig};
 use super::{flag, int, pick};
 use hegel::TestCase;
 use longshore_file::check::some;
-use ultragraphdb_transactions_wal::raw;
+use ultragraphdb_transactions_wal::{Part, TABLE_EDGES, entry_len, part_at};
 
 /// An edit of a pool.
 #[derive(Clone, Copy, Debug)]
@@ -136,16 +136,16 @@ pub fn layout(rig: &Rig) -> Layout {
     let mut table = [None; 2];
     let mut record = [[None; 2]; 2];
     for b in 0..rig.pool_blocks {
-        let part = raw::part_at(&rig.config, b);
-        if let Some(raw::Part::Table(c @ 0..2, 0)) = part {
+        let part = part_at(&rig.config, b);
+        if let Some(Part::Table(c @ 0..2, 0)) = part {
             table[c as usize] = Some(b);
         }
-        if let Some(raw::Part::Record(c @ 0..2, s @ 0..2)) = part {
+        if let Some(Part::Record(c @ 0..2, s @ 0..2)) = part {
             record[c as usize][s as usize] = Some(b);
         }
     }
-    let e0 = raw::TABLE_EDGES.0;
-    let e1 = e0 + some(raw::entry_len(3), "an entry's length");
+    let e0 = TABLE_EDGES.0;
+    let e1 = e0 + some(entry_len(3), "an entry's length");
     Layout {
         table,
         record,
@@ -180,7 +180,7 @@ fn rewrite(rig: &mut Rig, block: u64, reseal: bool, f: impl FnOnce(&mut [u8])) {
     let mut data = rig.read_raw_block("/pool", block);
     f(&mut data);
     if reseal {
-        raw::reseal(&mut data);
+        ultragraphdb_transactions_wal::reseal(&mut data);
     }
     rig.write_raw_block("/pool", block, &data);
 }

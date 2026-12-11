@@ -106,11 +106,11 @@ fn a_class_and_the_sizes_give_what_they_were_made_with() {
 #[test]
 fn sizes_off_a_block_are_refused() {
     let chunk = WalSizes::new(8 * u64::from(BLOCK) + 1, 8).with_class(class());
-    assert_eq!(refused(chunk), Some(ConfigError::Blocks));
+    assert_eq!(refused(chunk), Some(ConfigError::blocks()));
     let odd = limits().with_block_size(3000);
     assert_eq!(
         WalConfig::plan(odd, sizes()).expect_err("a block of 3000"),
-        ConfigError::Blocks
+        ConfigError::blocks()
     );
 }
 
@@ -126,17 +126,17 @@ fn a_buffer_of_one_block_is_refused_at_the_largest_block() {
     let sizes = WalSizes::new(2 * u64::from(block), 8).with_class(wide);
     assert_eq!(
         WalConfig::plan(large, sizes).expect_err("one block a buffer"),
-        ConfigError::Blocks
+        ConfigError::blocks()
     );
 }
 
 #[test]
 fn an_entry_must_fit_a_buffer_and_a_chunk() {
     let none = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(LogClass::new(1, 0, 1 << 20));
-    assert_eq!(refused(none), Some(ConfigError::EntryMax));
+    assert_eq!(refused(none), Some(ConfigError::entry_max()));
     let wide = LogClass::new(1, EXTENT + 1, 1 << 30);
     let over_buffer = WalSizes::new(64 * u64::from(BLOCK), 8).with_class(wide);
-    assert_eq!(refused(over_buffer), Some(ConfigError::EntryMax));
+    assert_eq!(refused(over_buffer), Some(ConfigError::entry_max()));
     // The largest entry a buffer of sixteen blocks holds, in chunks of as
     // many.
     let most = LogClass::new(1, EXTENT, 2 * u64::from(EXTENT));
@@ -155,10 +155,10 @@ fn an_entry_must_fit_a_buffer_and_a_chunk() {
     assert_eq!(refused(fits), None);
     let byte = LogClass::new(1, 2 * BLOCK + 1, 6 * u64::from(BLOCK));
     let over_by_one = WalSizes::new(2 * u64::from(BLOCK), 8).with_class(byte);
-    assert_eq!(refused(over_by_one), Some(ConfigError::EntryMax));
+    assert_eq!(refused(over_by_one), Some(ConfigError::entry_max()));
     let wider = LogClass::new(1, 3 * BLOCK, 6 * u64::from(BLOCK));
     let over_chunk = WalSizes::new(2 * u64::from(BLOCK), 8).with_class(wider);
-    assert_eq!(refused(over_chunk), Some(ConfigError::EntryMax));
+    assert_eq!(refused(over_chunk), Some(ConfigError::entry_max()));
 }
 
 #[test]
@@ -168,23 +168,23 @@ fn a_window_holds_dead_space_and_an_entry() {
     assert_eq!(refused(ok), None);
     let short = LogClass::new(2, 8192, least - u64::from(BLOCK));
     let below = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(short);
-    assert_eq!(refused(below), Some(ConfigError::Window));
+    assert_eq!(refused(below), Some(ConfigError::window()));
     let off = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(LogClass::new(2, 8192, least + 1));
-    assert_eq!(refused(off), Some(ConfigError::Window));
+    assert_eq!(refused(off), Some(ConfigError::window()));
 }
 
 #[test]
 fn quotas_fit_the_pool() {
     let none = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(0));
-    assert_eq!(refused(none), Some(ConfigError::Quota));
+    assert_eq!(refused(none), Some(ConfigError::quota()));
     let one = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(1));
-    assert_eq!(refused(one), Some(ConfigError::Quota));
+    assert_eq!(refused(one), Some(ConfigError::quota()));
     // Two, the least, for each of the two logs.
     let two = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(2));
     assert_eq!(refused(two), None);
     // Two logs of five chunks each in a pool of eight.
     let over = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(5));
-    assert_eq!(refused(over), Some(ConfigError::Quota));
+    assert_eq!(refused(over), Some(ConfigError::quota()));
     let exact = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class().with_chunks(4));
     assert_eq!(refused(exact), None);
     // Every class's logs together: two of four and one of three are nine.
@@ -194,7 +194,7 @@ fn quotas_fit_the_pool() {
             .with_class(class().with_chunks(4))
             .with_class(other)
     };
-    assert_eq!(refused(classes(8)), Some(ConfigError::Quota));
+    assert_eq!(refused(classes(8)), Some(ConfigError::quota()));
     assert_eq!(refused(classes(11)), None);
 }
 
@@ -207,14 +207,14 @@ fn a_logs_entry_in_the_table_fits_one_block() {
     let most = WalSizes::new(8 * u64::from(BLOCK), 2000).with_class(one.with_chunks(491));
     assert_eq!(refused(most), None);
     let over = WalSizes::new(8 * u64::from(BLOCK), 2000).with_class(one.with_chunks(492));
-    assert_eq!(refused(over), Some(ConfigError::Quota));
+    assert_eq!(refused(over), Some(ConfigError::quota()));
 }
 
 #[test]
 fn classes_are_one_to_four_and_not_empty() {
     assert_eq!(
         refused(WalSizes::new(8 * u64::from(BLOCK), 8)),
-        Some(ConfigError::Classes)
+        Some(ConfigError::classes())
     );
     let small = LogClass::new(1, 4096, 3 * u64::from(BLOCK));
     let mut four = WalSizes::new(8 * u64::from(BLOCK), 16);
@@ -224,22 +224,22 @@ fn classes_are_one_to_four_and_not_empty() {
     assert_eq!(four.classes().len(), 4);
     assert_eq!(refused(four), None, "four, the most");
     let five = four.with_class(small);
-    assert_eq!(refused(five), Some(ConfigError::Classes));
+    assert_eq!(refused(five), Some(ConfigError::classes()));
     // A class of one log and one entry is the least.
     let single = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(small.with_entries(1));
     assert_eq!(refused(single), None);
     let no_logs =
         WalSizes::new(8 * u64::from(BLOCK), 8).with_class(LogClass::new(0, 4096, 1 << 20));
-    assert_eq!(refused(no_logs), Some(ConfigError::Classes));
+    assert_eq!(refused(no_logs), Some(ConfigError::classes()));
     let no_entries = sizes().with_class(class().with_entries(0));
-    assert_eq!(refused(no_entries), Some(ConfigError::Classes));
+    assert_eq!(refused(no_entries), Some(ConfigError::classes()));
 }
 
 #[test]
 fn counts_are_not_zero() {
-    assert_eq!(refused(sizes().with_writes(0)), Some(ConfigError::Counts));
-    assert_eq!(refused(sizes().with_reads(0)), Some(ConfigError::Counts));
-    assert_eq!(refused(sizes().with_spans(0)), Some(ConfigError::Counts));
+    assert_eq!(refused(sizes().with_writes(0)), Some(ConfigError::counts()));
+    assert_eq!(refused(sizes().with_reads(0)), Some(ConfigError::counts()));
+    assert_eq!(refused(sizes().with_spans(0)), Some(ConfigError::counts()));
     // One of each is the least.
     for one in [
         sizes().with_writes(1),

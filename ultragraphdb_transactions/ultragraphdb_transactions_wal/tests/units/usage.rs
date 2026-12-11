@@ -8,7 +8,7 @@
 use super::probe::{TABLE_AT, closed, flip};
 use super::rig::{BLOCK, Rig, opened, sizes};
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::{Event, Policy, Refused};
+use ultragraphdb_transactions_wal::{Event, Policy, RefusedError};
 
 // A slot holds a log from the call that adds it, and while the log is
 // held.
@@ -68,7 +68,7 @@ fn reads_counts_those_in_flight_and_those_waiting_to_be_reported() {
     assert_eq!(rig.logs.usage().reads(), 4);
     assert_eq!(
         rig.logs.read(&mut rig.io, &mut rig.x, log, 1, into),
-        Err(Refused::Busy)
+        Err(RefusedError::busy())
     );
     let _: Vec<Event> = rig.settle();
     let _: bool = must(rig.x.release(extent), "release");

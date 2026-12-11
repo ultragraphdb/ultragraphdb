@@ -14,7 +14,9 @@ use super::rig::{limits, sizes};
 use hegel::TestCase;
 use hegel::generators as gs;
 use longshore_file::check::must;
-use ultragraphdb_transactions_wal::{CLASSES_MOST, WalConfig, raw};
+use ultragraphdb_transactions_wal::{
+    CLASSES_MOST, WalConfig, entry_get, entry_len, entry_put, pool_check, pool_put,
+};
 
 /// The edges, one at a time.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -63,10 +65,10 @@ fn an_entry_just_over_an_edge_is_not_taken(tc: TestCase) {
             f[4] = u128::from(chunk_blocks);
         }
     }
-    let len = raw::entry_len(bounds[0]).unwrap_or(0);
+    let len = entry_len(bounds[0]).unwrap_or(0);
     let mut bytes = vec![0u8; len];
-    assert!(raw::entry_put(&mut bytes, &f, &chain));
-    let read = raw::entry_get(&bytes, bounds);
+    assert!(entry_put(&mut bytes, &f, &chain));
+    let read = entry_get(&bytes, bounds);
     assert_eq!(read, None, "{edge:?}: {f:?} {chain:?} {bounds:?}");
 }
 
@@ -81,7 +83,7 @@ fn a_header_shorter_than_every_class_it_may_hold_is_no_pool() {
     let least = 40 + CLASSES_MOST * 24 + 8;
     for (len, found) in [(least - 1, None), (least, Some(true))] {
         let mut block = vec![0u8; len];
-        raw::pool_put(&mut block, &config, 7);
-        assert_eq!(raw::pool_check(&block, &config, 7), found, "{len} bytes");
+        pool_put(&mut block, &config, 7);
+        assert_eq!(pool_check(&block, &config, 7), found, "{len} bytes");
     }
 }

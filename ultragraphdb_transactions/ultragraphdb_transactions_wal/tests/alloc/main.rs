@@ -26,7 +26,7 @@ mod tests {
     use longshore_common::io::alloc_guard::sealed;
     use longshore_common::sim::DiskFaults;
     use longshore_file::check::{fail, must};
-    use ultragraphdb_transactions_wal::{Event, Log, Policy, Refused, Usage};
+    use ultragraphdb_transactions_wal::{Event, Log, Policy, RefusedError, Usage};
 
     /// What a drive of the set saw, kept without allocating.
     #[derive(Default)]
@@ -236,17 +236,17 @@ mod tests {
     /// What a ready set refuses, each call with nothing submitted.
     fn refusals(rig: &mut Rig, a: Log) {
         let full = rig.logs.add(&mut rig.io, &mut rig.x, 0, 9);
-        assert_eq!(full.err(), Some(Refused::Full));
+        assert_eq!(full.err(), Some(RefusedError::full()));
         let no_class = rig.logs.add(&mut rig.io, &mut rig.x, 4, 9);
-        assert_eq!(no_class.err(), Some(Refused::Range));
+        assert_eq!(no_class.err(), Some(RefusedError::range()));
         let beyond = rig.logs.truncate(&mut rig.io, &mut rig.x, a, 99);
-        assert_eq!(beyond, Err(Refused::Range));
+        assert_eq!(beyond, Err(RefusedError::range()));
         let untrimmed = rig.logs.trim(&mut rig.io, &mut rig.x, a, 99);
-        assert_eq!(untrimmed, Err(Refused::Range));
+        assert_eq!(untrimmed, Err(RefusedError::range()));
         let (extent, spans) = rig.entry(100, 3);
         rig.io.buf(extent.buf())[40..44].copy_from_slice(&7u32.to_le_bytes());
         let headless = rig.logs.append(&mut rig.io, &mut rig.x, a, &spans);
-        assert_eq!(headless, Err(Refused::TooLarge));
+        assert_eq!(headless, Err(RefusedError::too_large()));
         let _: bool = must(rig.x.release(extent), "release");
     }
 
@@ -261,7 +261,7 @@ mod tests {
             assert_eq!(nothing, Ok(()));
             assert!(drive(&mut rig).failed);
             let pathless = rig.logs.open(&mut rig.io, &mut rig.x, "", Policy::Report);
-            assert_eq!(pathless, Err(Refused::BadPath));
+            assert_eq!(pathless, Err(RefusedError::bad_path()));
             must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
             let _: Usage = rig.logs.usage();
             assert!(drive(&mut rig).ready);
@@ -294,13 +294,13 @@ mod tests {
             // close.
             let (extent, spans) = rig.entry(100, 5);
             let refused = rig.logs.append(&mut rig.io, &mut rig.x, a, &spans);
-            assert_eq!(refused, Err(Refused::Poisoned));
+            assert_eq!(refused, Err(RefusedError::poisoned()));
             let _: bool = must(rig.x.release(extent), "release");
             let _: u128 = read(&mut rig, a, 2);
             rig.io.inner_mut().set_disk_faults(DiskFaults::NONE);
             must(rig.logs.close(&mut rig.io, &mut rig.x), "close");
             assert!(drive(&mut rig).closed);
-            assert_eq!(rig.logs.flushed(a), Err(Refused::Stale));
+            assert_eq!(rig.logs.flushed(a), Err(RefusedError::stale()));
             let again = rig
                 .logs
                 .open(&mut rig.io, &mut rig.x, "/pool", Policy::Report);

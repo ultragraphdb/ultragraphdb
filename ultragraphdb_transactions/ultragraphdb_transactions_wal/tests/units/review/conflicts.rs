@@ -11,8 +11,8 @@ use super::super::rig::{BLOCK, Rig, opened};
 use super::close;
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::raw::{Part, part_at};
-use ultragraphdb_transactions_wal::{Event, Log, LogClass, Policy, Refused, WalSizes};
+use ultragraphdb_transactions_wal::{Event, Log, LogClass, Policy, RefusedError, WalSizes};
+use ultragraphdb_transactions_wal::{Part, part_at};
 
 fn two_classes() -> WalSizes {
     let class = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(2);
@@ -102,7 +102,7 @@ fn r3_a_conflict_found_in_the_first_pass_empties_both_chains() {
             }
         }
     }
-    assert_eq!((taken, refused), (8, Some(Refused::Full)));
+    assert_eq!((taken, refused), (8, Some(RefusedError::full())));
 }
 
 /// The pool of R3 with the conflict made and found by one opening, and

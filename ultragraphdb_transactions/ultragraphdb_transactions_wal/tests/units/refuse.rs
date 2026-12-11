@@ -45,7 +45,7 @@ fn in_blocks_of(block: u32) -> (Limits, WalSizes) {
 fn a_block_is_a_power_of_two() {
     // Three times 4,096: whole in everything, and no power of two.
     let (odd, in_odd) = in_blocks_of(3 * 4096);
-    assert_eq!(refused(odd, in_odd), Some(ConfigError::Blocks));
+    assert_eq!(refused(odd, in_odd), Some(ConfigError::blocks()));
     let (even, in_even) = in_blocks_of(4 * 4096);
     assert_eq!(refused(even, in_even), None);
 }
@@ -56,7 +56,11 @@ fn a_block_is_a_power_of_two() {
 fn a_block_is_at_least_4096_bytes() {
     for block in [512, 1024, 2048] {
         let (limits, sizes) = in_blocks_of(block);
-        assert_eq!(refused(limits, sizes), Some(ConfigError::Blocks), "{block}");
+        assert_eq!(
+            refused(limits, sizes),
+            Some(ConfigError::blocks()),
+            "{block}"
+        );
     }
     for block in [4096, 8192, 65536] {
         let (limits, sizes) = in_blocks_of(block);
@@ -73,12 +77,12 @@ fn a_block_aligned_buffer_holds_two_blocks() {
     let class = LogClass::new(2, BLOCK, 2 * u64::from(BLOCK));
     let sizes = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(class);
     let one = limits().with_aligned_buffer_size(BLOCK);
-    assert_eq!(refused(one, sizes), Some(ConfigError::Blocks));
+    assert_eq!(refused(one, sizes), Some(ConfigError::blocks()));
     let two = limits().with_aligned_buffer_size(2 * BLOCK);
     assert_eq!(refused(two, sizes), None);
     // Not whole blocks.
     let off = limits().with_aligned_buffer_size(2 * BLOCK + 512);
-    assert_eq!(refused(off, sizes), Some(ConfigError::Blocks));
+    assert_eq!(refused(off, sizes), Some(ConfigError::blocks()));
 }
 
 #[test]
@@ -87,7 +91,7 @@ fn the_chunks_together_have_blocks_a_u32_counts() {
     // Chunks of 2^20 blocks: 4,096 of them are 2^32 blocks.
     let chunk = u64::from(BLOCK) << 20;
     let over = WalSizes::new(chunk, 4096).with_class(class);
-    assert_eq!(refused(limits(), over), Some(ConfigError::Blocks));
+    assert_eq!(refused(limits(), over), Some(ConfigError::blocks()));
     let most = WalSizes::new(chunk, 4095).with_class(class);
     assert_eq!(refused(limits(), most), None);
     // Exactly 2^32 − 1 blocks, the most C2 takes: 65,535 chunks of 65,537
@@ -96,13 +100,13 @@ fn the_chunks_together_have_blocks_a_u32_counts() {
     assert_eq!(refused(limits(), exact), None);
     // One chunk of 2^32 blocks, and of 2^32 − 1 in a pool of two.
     let huge = WalSizes::new(u64::from(BLOCK) << 32, 8).with_class(class);
-    assert_eq!(refused(limits(), huge), Some(ConfigError::Blocks));
+    assert_eq!(refused(limits(), huge), Some(ConfigError::blocks()));
     let one = WalSizes::new(u64::from(BLOCK) * u64::from(u32::MAX), 2).with_class(LogClass::new(
         1,
         2 * BLOCK,
         6 * u64::from(BLOCK),
     ));
-    assert_eq!(refused(limits(), one), Some(ConfigError::Blocks));
+    assert_eq!(refused(limits(), one), Some(ConfigError::blocks()));
 }
 
 // The window is measured against the largest entry as it lies on disk, in
@@ -111,7 +115,7 @@ fn the_chunks_together_have_blocks_a_u32_counts() {
 fn a_window_is_twice_the_largest_entry_rounded_to_blocks() {
     let short = LogClass::new(2, 4097, 12_288);
     let below = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(short);
-    assert_eq!(refused(limits(), below), Some(ConfigError::Window));
+    assert_eq!(refused(limits(), below), Some(ConfigError::window()));
     let least = LogClass::new(2, 4097, 16_384);
     let fits = WalSizes::new(8 * u64::from(BLOCK), 8).with_class(least);
     assert_eq!(refused(limits(), fits), None);
@@ -119,7 +123,7 @@ fn a_window_is_twice_the_largest_entry_rounded_to_blocks() {
 
 #[test]
 fn counts_of_the_sets_own_that_overflow_are_refused() {
-    let tokens = Some(ConfigError::Tokens);
+    let tokens = Some(ConfigError::tokens());
     // Operations: the writes, the reads and the set's own.
     assert_eq!(refused(limits(), sizes().with_writes(u32::MAX)), tokens);
     assert_eq!(refused(limits(), sizes().with_reads(u32::MAX)), tokens);
@@ -148,7 +152,7 @@ fn buffers_a_u32_cannot_name_are_refused() {
     let reads = u32::MAX - 100;
     assert_eq!(
         refused(limits(), sizes().with_reads(reads)),
-        Some(ConfigError::Tokens)
+        Some(ConfigError::tokens())
     );
     // As many as fit are planned, and a backend takes what is returned.
     let most = u32::MAX / 4;
@@ -166,7 +170,7 @@ fn buffers_a_u32_cannot_name_are_refused() {
 
 #[test]
 fn what_the_file_set_refuses_is_passed_on() {
-    let files = |e| Some(ConfigError::Files(e));
+    let files = |e| Some(ConfigError::files(e));
     // A token range that overflows.
     let base = sizes().with_token_base(u64::MAX - 3);
     assert_eq!(
@@ -198,7 +202,7 @@ fn a_set_is_not_built_from_fewer_buffers_than_it_takes() {
     let mut short = Extents::new(planned.aligned(0), own - 1);
     let before = short.free_count();
     let refused = Logs::<Plain>::new(config, &planned, &mut short).err();
-    assert_eq!(refused, Some(ConfigError::Extents));
+    assert_eq!(refused, Some(ConfigError::extents()));
     assert_eq!(short.free_count(), before, "what it took is given back");
     // With exactly its own it is built, and takes them all.
     let mut exact = Extents::new(planned.aligned(0), own);

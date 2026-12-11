@@ -13,7 +13,7 @@ use super::super::rig::{BLOCK, Rig, opened};
 use super::held_at_two;
 use longshore_common::io::Io;
 use longshore_file::check::{Kind, fail, must, some};
-use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::Part;
 use ultragraphdb_transactions_wal::{Event, Format, LogClass, Plain, PlainBody, Policy, WalSizes};
 
 /// The reads of block `block` since the `from`-th operation.

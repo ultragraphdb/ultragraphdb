@@ -15,7 +15,9 @@ use longshore_common::io::extents::Extents;
 use longshore_common::io::{Completions, Io, Limits};
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
 use longshore_file::check::must;
-use ultragraphdb_transactions_wal::{Event, LogClass, Logs, Plain, WalConfig, WalSizes, raw};
+use ultragraphdb_transactions_wal::{
+    Event, LogClass, Logs, Plain, WalConfig, WalSizes, pool_check, pool_put, reseal,
+};
 
 fn sample_config() -> WalConfig {
     let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK))
@@ -44,15 +46,15 @@ fn edit_at(tc: &TestCase) -> usize {
 fn the_pool_header_is_accepted_only_canonical(tc: TestCase) {
     let cfg = sample_config();
     let mut canonical = vec![0u8; BLOCK as usize];
-    raw::pool_put(&mut canonical, &cfg, 7);
-    assert_eq!(raw::pool_check(&canonical, &cfg, 7), Some(true));
+    pool_put(&mut canonical, &cfg, 7);
+    assert_eq!(pool_check(&canonical, &cfg, 7), Some(true));
     let mut block = canonical.clone();
     for _ in 0..int(&tc, 1, 3) {
         let at = edit_at(&tc);
         block[at] ^= tc.draw(gs::integers::<u8>().min_value(1));
     }
-    raw::reseal(&mut block);
-    if raw::pool_check(&block, &cfg, 7) == Some(true) {
+    reseal(&mut block);
+    if pool_check(&block, &cfg, 7) == Some(true) {
         let differs = block.iter().zip(&canonical).position(|(a, b)| a != b);
         assert_eq!(differs, None, "a header accepted that differs at this byte");
     }

@@ -11,7 +11,7 @@
 use super::rig::{BLOCK, Rig, opened};
 use longshore_file::FileError;
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::{Copies, Event, Policy, Refused, WalError};
+use ultragraphdb_transactions_wal::{Copies, Event, Policy, RefusedError, WalError};
 
 #[test]
 fn a_closed_pool_opens_with_every_log_whole() {
@@ -45,7 +45,7 @@ fn a_closed_pool_opens_with_every_log_whole() {
     let (b2, other) = opened(&events, b.slot());
     assert_eq!((other.prefix(), other.held()), (1, false));
     // The old handles are stale; the logs go on where they ended.
-    assert_eq!(rig.logs.last(a), Err(Refused::Stale));
+    assert_eq!(rig.logs.last(a), Err(RefusedError::stale()));
     assert_eq!(rig.append(a2, 100, 4), 4);
     assert_eq!(rig.append(b2, 100, 4), 2);
     let after = rig.settle();
@@ -151,7 +151,7 @@ fn a_flushed_entry_the_disk_lost_holds_its_log_across_restarts() {
         assert_eq!(report.unjudged(), None);
         let (extent, spans) = rig.entry(100, 9);
         let refused = rig.logs.append(&mut rig.io, &mut rig.x, held, &spans);
-        assert_eq!(refused, Err(Refused::Held));
+        assert_eq!(refused, Err(RefusedError::held()));
         let _: bool = must(rig.x.release(extent), "release");
         // The other log opens, appends and flushes.
         let (other, whole) = opened(&events, b.slot());
@@ -166,7 +166,7 @@ fn a_flushed_entry_the_disk_lost_holds_its_log_across_restarts() {
     let (held, _) = opened(&events, a.slot());
     assert_eq!(
         rig.logs.truncate(&mut rig.io, &mut rig.x, held, 3),
-        Err(Refused::Range)
+        Err(RefusedError::range())
     );
     assert_eq!(rig.logs.truncate(&mut rig.io, &mut rig.x, held, 2), Ok(()));
     assert_eq!(rig.settle(), vec![Event::Truncated { log: held }]);
@@ -298,7 +298,7 @@ fn a_path_with_no_file_is_refused() {
         "open",
     );
     let events = rig.settle();
-    let missing = Event::Failed(WalError::File(FileError::NotFound));
+    let missing = Event::Failed(WalError::file(FileError::NotFound));
     assert_eq!(events, vec![missing]);
     // The set is empty again, and makes a pool.
     must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
@@ -329,7 +329,7 @@ fn a_file_that_is_no_pool_is_refused() {
     rig.logs.lost(&mut rig.x);
     rig.events.clear();
     let events = rig.open(Policy::Report);
-    assert_eq!(events, vec![Event::Failed(WalError::NotAPool)]);
+    assert_eq!(events, vec![Event::Failed(WalError::not_a_pool())]);
     // The set is empty again, and makes a pool elsewhere.
     must(
         rig.logs.create(&mut rig.io, &mut rig.x, "/pool-2"),

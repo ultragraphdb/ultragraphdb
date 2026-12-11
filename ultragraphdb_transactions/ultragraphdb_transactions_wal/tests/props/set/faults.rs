@@ -212,7 +212,7 @@ fn open_faults_resume_short_writes_and_preserve_file_errors(tc: TestCase) {
     }
     if !short_write && after.placed_fail() > before.placed_fail() {
         assert!(
-            !events.contains(&Event::Failed(WalError::Short)),
+            !events.contains(&Event::Failed(WalError::short())),
             "a failed write reported as a short one: {events:?}"
         );
     }

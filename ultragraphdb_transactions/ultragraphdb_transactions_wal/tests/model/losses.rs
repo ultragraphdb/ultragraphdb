@@ -12,7 +12,7 @@ use super::run::Run;
 use super::world::Campaign;
 use longshore_common::sim::DiskFaults;
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::Part;
 
 impl Run {
     /// Whether a write of a block of the table was given to the disk

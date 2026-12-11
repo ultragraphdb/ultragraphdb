@@ -14,8 +14,8 @@ use longshore_common::io::{BufId, Io, Op};
 use longshore_common::sim::DiskFaults;
 use longshore_crc::crc64_nvme;
 use longshore_file::check::{Kind, fail, must};
-use ultragraphdb_transactions_wal::raw::{Part, part_at};
-use ultragraphdb_transactions_wal::{Event, Format, Log, LogClass, Plain, Refused, WalSizes};
+use ultragraphdb_transactions_wal::{Event, Format, Log, LogClass, Plain, RefusedError, WalSizes};
+use ultragraphdb_transactions_wal::{Part, part_at};
 
 /// The first block of the chunks, and the block after their last: the
 /// header, the table's one block and two records lie on either side
@@ -126,7 +126,7 @@ pub fn repair_with(
     (size, fill): (u32, u8),
     op: u64,
     parent: u128,
-) -> Result<(), Refused> {
+) -> Result<(), RefusedError> {
     let (extent, spans) = rig.sealed(size, fill, op, parent);
     let taken = rig.logs.repair(&mut rig.io, &mut rig.x, log, &spans);
     let _: bool = must(rig.x.release(extent), "release");
@@ -134,7 +134,7 @@ pub fn repair_with(
 }
 
 /// Append an entry of 100 bytes to `log`; what the set said to it.
-pub fn try_append(rig: &mut Rig, log: Log, fill: u8) -> Result<u64, Refused> {
+pub fn try_append(rig: &mut Rig, log: Log, fill: u8) -> Result<u64, RefusedError> {
     let (extent, spans) = rig.entry(100, fill);
     let taken = rig.logs.append(&mut rig.io, &mut rig.x, log, &spans);
     let _: bool = must(rig.x.release(extent), "release");

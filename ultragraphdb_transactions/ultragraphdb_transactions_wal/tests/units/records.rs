@@ -14,9 +14,11 @@
 //! loss finds the same, and the opening has written the torn copy again.
 
 use super::rig::{BLOCK, Rig, opened, sizes};
+
 use longshore_common::io::{Completions, Io};
 use longshore_common::sim::DiskFaults;
 use longshore_file::check::{Kind, fail, must};
+use ultragraphdb_transactions_wal::WalErrorEnum;
 use ultragraphdb_transactions_wal::{Copies, Event, Log, Policy, WalError};
 
 /// The record that was durable, and the one being set.
@@ -194,7 +196,7 @@ fn poisoned_while_setting(seed: u64) -> Rig {
     let events = rig.settle();
     let poisoned = events
         .iter()
-        .any(|e| matches!(e, Event::Poisoned(WalError::File(_))));
+        .any(|e| matches!(e, Event::Poisoned(WalError(WalErrorEnum::File(_)))));
     assert!(poisoned, "{events:?}");
     assert!(events.contains(&Event::Dropped { log }), "{events:?}");
     assert!(!events.contains(&Event::RecordSet { log }), "{events:?}");

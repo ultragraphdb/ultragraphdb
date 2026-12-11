@@ -24,7 +24,10 @@
 
 use std::path::Path;
 use std::{env, fs, io};
-use ultragraphdb_transactions_wal::raw::{self, EntryBounds, EntryFields};
+use ultragraphdb_transactions_wal::{
+    EntryBounds, EntryFields, TABLE_EDGES, entry_get, entry_put, pool_check, pool_put, record_get,
+    record_put, table_get, table_seal, table_start,
+};
 
 #[path = "../fuzz_targets/wal_blocks_plan.rs"]
 mod plan;
@@ -52,8 +55,8 @@ fn refused(what: &str) -> io::Error {
 
 fn header() -> io::Result<Seed> {
     let mut block = vec![0u8; BLOCK];
-    raw::pool_put(&mut block, &plan::config(), plan::TAG);
-    if raw::pool_check(&block, &plan::config(), plan::TAG) != Some(true) {
+    pool_put(&mut block, &plan::config(), plan::TAG);
+    if pool_check(&block, &plan::config(), plan::TAG) != Some(true) {
         return Err(refused("the header"));
     }
     Ok(Seed {
@@ -67,8 +70,8 @@ fn record() -> io::Result<Seed> {
     let area = b"the user's area of a record";
     let mut block = vec![0u8; BLOCK];
     let place = (2, 1);
-    if !raw::record_put(&mut block, 3, place, 11, area)
-        || raw::record_get(&block, place) != Some((3, 11, &area[..]))
+    if !record_put(&mut block, 3, place, 11, area)
+        || record_get(&block, place) != Some((3, 11, &area[..]))
     {
         return Err(refused("the record"));
     }
@@ -96,8 +99,7 @@ fn put_entry(
     let bytes = block
         .get_mut(at..)
         .ok_or_else(|| refused("an entry's place"))?;
-    if !raw::entry_put(bytes, fields, chain)
-        || raw::entry_get(bytes, BOUNDS) != Some(Some((*fields, links)))
+    if !entry_put(bytes, fields, chain) || entry_get(bytes, BOUNDS) != Some(Some((*fields, links)))
     {
         return Err(refused("an entry"));
     }
@@ -118,17 +120,17 @@ fn entry(name: &'static str, fields: &EntryFields, chain: &[(u32, u32)]) -> io::
 /// at the place the picks give the target's entry.
 fn table() -> io::Result<Seed> {
     let place = [1, 0, 1, 2];
-    let at = raw::TABLE_EDGES.0;
+    let at = TABLE_EDGES.0;
     let from = u8::try_from(at).map_err(|_| refused("the table's head"))?;
     let mut block = vec![0u8; BLOCK];
-    if !raw::table_start(&mut block, 5, place) {
+    if !table_start(&mut block, 5, place) {
         return Err(refused("the table block"));
     }
     let (fields, chain) = chained();
     put_entry(&mut block, at, &fields, &chain)?;
-    raw::table_seal(&mut block);
-    if raw::table_get(&block, place) != Some(5)
-        || raw::entry_get(&block[at..], BOUNDS) != Some(Some((fields, 2)))
+    table_seal(&mut block);
+    if table_get(&block, place) != Some(5)
+        || entry_get(&block[at..], BOUNDS) != Some(Some((fields, 2)))
     {
         return Err(refused("the table block"));
     }

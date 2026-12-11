@@ -9,7 +9,7 @@
 use super::rig::{BLOCK, Rig, of_log};
 use longshore_common::io::Io;
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::{Event, Refused};
+use ultragraphdb_transactions_wal::{Event, RefusedError};
 
 #[test]
 fn entries_are_appended_in_a_chain_and_flushed_by_one_barrier() {
@@ -71,7 +71,7 @@ fn an_append_is_refused_beyond_the_window_and_taken_after_a_flush() {
     let (extent, spans) = rig.entry(2 * BLOCK, 4);
     let before = rig.submitted();
     let refused = rig.logs.append(&mut rig.io, &mut rig.x, log, &spans);
-    assert_eq!(refused, Err(Refused::Window));
+    assert_eq!(refused, Err(RefusedError::window()));
     assert_eq!(rig.submitted(), before, "nothing submitted");
     assert_eq!(rig.x.holds(extent), Some(1), "no hold kept");
     assert_eq!(rig.logs.last(log), Ok(3));
@@ -104,7 +104,7 @@ fn the_window_counts_the_dead_space_a_chunks_end_leaves() {
     let (extent, spans) = rig.entry(2 * BLOCK, 10);
     let before = rig.submitted();
     let refused = rig.logs.append(&mut rig.io, &mut rig.x, log, &spans);
-    assert_eq!(refused, Err(Refused::Window));
+    assert_eq!(refused, Err(RefusedError::window()));
     assert_eq!(rig.submitted(), before);
     let _: bool = must(rig.x.release(extent), "release");
     // One block more is six, exactly the window.
@@ -124,7 +124,7 @@ fn a_log_at_its_quota_is_full_until_it_trims() {
     let (extent, spans) = rig.entry(2 * BLOCK, 9);
     let before = rig.submitted();
     let full = rig.logs.append(&mut rig.io, &mut rig.x, log, &spans);
-    assert_eq!(full, Err(Refused::Full));
+    assert_eq!(full, Err(RefusedError::full()));
     assert_eq!(rig.submitted(), before, "nothing submitted");
     // Its four chunks are the log's, the other four free (C4).
     assert_eq!(rig.logs.usage().chunks_free(), 4);
@@ -137,7 +137,7 @@ fn a_log_at_its_quota_is_full_until_it_trims() {
     let still = rig.logs.append(&mut rig.io, &mut rig.x, log, &spans);
     assert_eq!(
         still,
-        Err(Refused::Full),
+        Err(RefusedError::full()),
         "a dropped chunk is the log's until its barrier"
     );
     assert_eq!(rig.settle(), vec![Event::Trimmed { log }]);
@@ -159,10 +159,10 @@ fn a_sealed_entry_is_taken_only_in_the_chain() {
     let refused = rig
         .logs
         .append_sealed(&mut rig.io, &mut rig.x, other, &spans);
-    assert_eq!(refused, Err(Refused::Chain));
+    assert_eq!(refused, Err(RefusedError::chain()));
     // The same op twice: not the next.
     let again = rig.logs.append_sealed(&mut rig.io, &mut rig.x, log, &spans);
-    assert_eq!(again, Err(Refused::Chain));
+    assert_eq!(again, Err(RefusedError::chain()));
     let _: bool = must(rig.x.release(extent), "release");
     assert_eq!(rig.settle(), vec![]);
 }
@@ -173,16 +173,16 @@ fn spans_that_are_no_entry_are_refused() {
     // Larger than the class's largest entry.
     let (wide, three) = rig.entry(3 * BLOCK, 1);
     let large = rig.logs.append(&mut rig.io, &mut rig.x, log, &three);
-    assert_eq!(large, Err(Refused::TooLarge));
+    assert_eq!(large, Err(RefusedError::too_large()));
     let _: bool = must(rig.x.release(wide), "release");
     // A size that fills one block, in spans of two.
     let (extent, spans) = rig.entry(2 * BLOCK, 1);
     rig.io.buf(extent.buf())[40..44].copy_from_slice(&100u32.to_le_bytes());
     let refused = rig.logs.append(&mut rig.io, &mut rig.x, log, &spans);
-    assert_eq!(refused, Err(Refused::Unaligned));
+    assert_eq!(refused, Err(RefusedError::unaligned()));
     let _: bool = must(rig.x.release(extent), "release");
     assert_eq!(
         rig.logs.append(&mut rig.io, &mut rig.x, log, &[]),
-        Err(Refused::Unaligned)
+        Err(RefusedError::unaligned())
     );
 }

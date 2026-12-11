@@ -9,12 +9,16 @@
 //! leave the same state.
 
 use super::drive::{Act, FLIPPED, FULL, Pre, REFUSED, Target, WAITED};
+
+use ultragraphdb_transactions_wal::RefusedErrorEnum;
+
 use super::model::{Doing, Version};
 use super::run::Run;
 use super::world::{BLOCK, SLOTS, TABLE_BLOCKS, entry_bytes, header_at, record_at, table_at};
 use longshore_common::io::Io;
 use longshore_file::check::{fail, must, some};
-use ultragraphdb_transactions_wal::{Log, Refused, WalError};
+use ultragraphdb_transactions_wal::WalErrorEnum;
+use ultragraphdb_transactions_wal::{Log, RefusedError, WalError};
 
 /// The most operations a step chooses among.
 pub const MOST: usize = 32;
@@ -198,7 +202,7 @@ impl Run {
             }
             // Its write has not completed, or the reads planned are in
             // flight.
-            Err(Refused::Busy) => {}
+            Err(RefusedError(RefusedErrorEnum::Busy)) => {}
             Err(why) => fail(format_args!(
                 "{}: a read of op {op} of slot {s} refused: {why:?}",
                 self.what
@@ -238,8 +242,8 @@ impl Run {
         let changed = slot.changing || slot.handle != Some(log) || slot.now().entry(op).is_none();
         let good = match result {
             Ok(_) => whole,
-            Err(WalError::Gone) => changed,
-            Err(WalError::Corrupt { .. }) => damaged,
+            Err(WalError(WalErrorEnum::Gone)) => changed,
+            Err(WalError(WalErrorEnum::Corrupt { .. })) => damaged,
             Err(_) => false,
         };
         assert!(

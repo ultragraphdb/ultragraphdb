@@ -15,7 +15,7 @@ use super::rig::opened;
 use super::run::Run;
 use longshore_common::io::Io;
 use longshore_file::check::{fail, must};
-use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::Part;
 use ultragraphdb_transactions_wal::{Copies, Event, Log, Policy, Report};
 
 impl Run {

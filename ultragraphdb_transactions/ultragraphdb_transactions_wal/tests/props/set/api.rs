@@ -16,7 +16,7 @@ use hegel::generators as gs;
 use longshore_common::io::{BufId, Io};
 use longshore_file::Span;
 use longshore_file::check::{must, some};
-use ultragraphdb_transactions_wal::{Event, Format, Log, LogClass, Plain, Policy, Refused};
+use ultragraphdb_transactions_wal::{Event, Format, Log, LogClass, Plain, Policy, RefusedError};
 
 /// A made pool with one log of identity 9, of entries up to four blocks.
 fn with_log() -> (Rig, Log) {
@@ -92,7 +92,7 @@ fn given_back(rig: &mut Rig, log: Log) {
         len,
     }];
     let res = rig.logs.append(&mut rig.io, &mut rig.x, log, &spans);
-    assert_eq!(res, Err(Refused::Extent));
+    assert_eq!(res, Err(RefusedError::extent()));
 }
 
 /// Each bad span is refused; and after it, the log takes an entry at

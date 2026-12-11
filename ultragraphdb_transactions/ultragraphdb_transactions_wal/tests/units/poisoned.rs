@@ -11,11 +11,13 @@
 //! what was durable.
 
 use super::probe::{fill, repair_with, sum_of};
+
 use super::rig::{BLOCK, Rig, opened};
 use longshore_common::sim::DiskFaults;
 use longshore_file::FileError;
 use longshore_file::check::must;
-use ultragraphdb_transactions_wal::{Event, Log, Policy, Refused, WalError};
+use ultragraphdb_transactions_wal::WalErrorEnum;
+use ultragraphdb_transactions_wal::{Event, Log, Policy, RefusedError, WalError};
 
 /// A set of two logs, the first with op 1 flushed, poisoned by the failed
 /// sync of the barrier for its op 2; every event taken.
@@ -32,7 +34,7 @@ fn poisoned() -> (Rig, Log, Log) {
             events[..],
             [
                 Event::Landed { op: 2, .. },
-                Event::Poisoned(WalError::File(FileError::SyncFailed { .. })),
+                Event::Poisoned(WalError(WalErrorEnum::File(FileError::SyncFailed { .. }))),
                 Event::Dropped { log: dropped },
             ] if dropped == log
         ),
@@ -43,7 +45,7 @@ fn poisoned() -> (Rig, Log, Log) {
 }
 
 /// A call to the set, by name.
-type Call = fn(&mut Rig, Log) -> Result<(), Refused>;
+type Call = fn(&mut Rig, Log) -> Result<(), RefusedError>;
 
 #[test]
 fn a_poisoned_set_refuses_every_call_but_close_and_read() {
@@ -68,13 +70,17 @@ fn a_poisoned_set_refuses_every_call_but_close_and_read() {
     for (what, call) in calls {
         for each in [log, other] {
             let before = rig.submitted();
-            assert_eq!(call(&mut rig, each), Err(Refused::Poisoned), "{what}");
+            assert_eq!(
+                call(&mut rig, each),
+                Err(RefusedError::poisoned()),
+                "{what}"
+            );
             assert_eq!(rig.submitted(), before, "{what}: nothing submitted");
         }
     }
     let repair = repair_with(&mut rig, log, (100, 2), 2, parent);
-    assert_eq!(repair, Err(Refused::Poisoned), "repair");
-    let busy = Err(Refused::NotOpen);
+    assert_eq!(repair, Err(RefusedError::poisoned()), "repair");
+    let busy = Err(RefusedError::not_open());
     assert_eq!(rig.logs.create(&mut rig.io, &mut rig.x, "/other"), busy);
     let open = rig
         .logs
@@ -129,15 +135,15 @@ fn a_poisoned_set_whose_process_ends_is_empty_and_opens_again() {
     rig.io.lost();
     rig.logs.lost(&mut rig.x);
     assert_eq!(rig.settle(), []);
-    let not_open = Err(Refused::NotOpen);
+    let not_open = Err(RefusedError::not_open());
     assert_eq!(rig.logs.close(&mut rig.io, &mut rig.x), not_open);
-    assert_eq!(rig.logs.flushed(log), Err(Refused::Stale));
+    assert_eq!(rig.logs.flushed(log), Err(RefusedError::stale()));
     found_whole(&mut rig, log, other);
 }
 
 impl Rig {
     /// Append an entry of 100 bytes to `log`, giving back its extent.
-    fn append_ok(&mut self, log: Log) -> Result<(), Refused> {
+    fn append_ok(&mut self, log: Log) -> Result<(), RefusedError> {
         let (extent, spans) = self.entry(100, 3);
         let taken = self.logs.append(&mut self.io, &mut self.x, log, &spans);
         let _: bool = must(self.x.release(extent), "release");
@@ -145,7 +151,7 @@ impl Rig {
     }
 
     /// Append an entry sealed as op 3 of the log of identity 7.
-    fn sealed_ok(&mut self, log: Log) -> Result<(), Refused> {
+    fn sealed_ok(&mut self, log: Log) -> Result<(), RefusedError> {
         let (extent, spans) = self.sealed(100, 3, 3, 0);
         let taken = self
             .logs

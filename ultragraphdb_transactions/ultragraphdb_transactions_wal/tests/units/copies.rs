@@ -14,7 +14,7 @@
 use super::probe::{ENTRY_AT, close, closed, flip, forge, newest_table, place_of, written};
 use super::rig::{BLOCK, Rig, opened};
 use longshore_file::check::{Kind, must};
-use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::Part;
 use ultragraphdb_transactions_wal::{Copies, Event, Log, LogClass, Policy, WalError, WalSizes};
 
 /// Damage copy `copy` of `part` on the medium: one bit of its body.
@@ -81,7 +81,7 @@ fn a_pool_that_lost_both_copies_of_its_header_is_no_pool() {
     damage(&mut rig, Part::Header(0));
     damage(&mut rig, Part::Header(1));
     let events = rig.open(Policy::Report);
-    assert_eq!(events, vec![Event::Failed(WalError::NotAPool)]);
+    assert_eq!(events, vec![Event::Failed(WalError::not_a_pool())]);
 }
 
 #[test]

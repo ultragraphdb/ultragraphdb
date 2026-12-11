@@ -8,12 +8,14 @@
 //! contract says a log does not take now, and the set took, fails the run.
 
 use super::model::{Doing, Kept, Sealed, Version};
+
 use super::run::Run;
 use longshore_common::io::Io;
 use longshore_common::io::extents::Extent;
 use longshore_file::Span;
 use longshore_file::check::fail;
-use ultragraphdb_transactions_wal::{Format, Log, Plain, PlainBody, Refused};
+use ultragraphdb_transactions_wal::RefusedErrorEnum;
+use ultragraphdb_transactions_wal::{Format, Log, Plain, PlainBody, RefusedError};
 
 /// Bytes of the header of the entries a run appends.
 pub const HEADER: usize = 64;
@@ -138,7 +140,9 @@ impl Run {
                 appended.made += 1;
                 true
             }
-            Err(Refused::Stale) => fail(format_args!("{}: a live handle is stale", self.what)),
+            Err(RefusedError(RefusedErrorEnum::Stale)) => {
+                fail(format_args!("{}: a live handle is stale", self.what))
+            }
             Err(_) => false,
         }
     }

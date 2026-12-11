@@ -16,7 +16,7 @@ use super::rig::{BLOCK, Rig, limits, opened, sizes};
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::{Kind, must};
 use ultragraphdb_transactions_wal::{
-    Copies, Event, Extents, LogClass, Logs, Policy, Refused, WalConfig, WalSizes,
+    Copies, Event, Extents, LogClass, Logs, Policy, RefusedError, WalConfig, WalSizes,
 };
 
 // C7: opening writes a table block over the copy of it that did not verify.
@@ -106,7 +106,7 @@ fn a_log_alone_with_ops_missing_stays_held() {
             (report.missing(), report.corrupt()),
             (Some((3, 5)), Some(3))
         );
-        assert_eq!(try_append(&mut rig, held, 9), Err(Refused::Held));
+        assert_eq!(try_append(&mut rig, held, 9), Err(RefusedError::held()));
         close(&mut rig);
     }
     let events = rig.open(Policy::Alone);
@@ -147,7 +147,7 @@ fn two_logs_found_with_one_identity_are_both_held() {
         let (held, report) = opened(&events, slot);
         assert!(report.held() && report.conflict(), "{slot}: {report:?}");
         assert_eq!((report.prefix(), report.table()), (prefix, Copies::Two));
-        assert_eq!(try_append(&mut rig, held, 9), Err(Refused::Held));
+        assert_eq!(try_append(&mut rig, held, 9), Err(RefusedError::held()));
     }
 }
 
@@ -210,10 +210,10 @@ fn a_held_log_is_reset_only_from_its_target_and_not_trimmed() {
     assert!(report.held(), "{report:?}");
     assert_eq!((report.prefix(), report.target()), (2, 5), "{report:?}");
     let trim = rig.logs.trim(&mut rig.io, &mut rig.x, held, 1);
-    assert_eq!(trim, Err(Refused::Held));
+    assert_eq!(trim, Err(RefusedError::held()));
     for after in [2, 4] {
         let reset = rig.logs.reset(&mut rig.io, &mut rig.x, held, after, 0);
-        assert_eq!(reset, Err(Refused::Range), "after {after}");
+        assert_eq!(reset, Err(RefusedError::range()), "after {after}");
     }
     let reset = rig.logs.reset(&mut rig.io, &mut rig.x, held, 5, 0);
     assert_eq!(reset, Ok(()));

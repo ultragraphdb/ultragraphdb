@@ -77,21 +77,23 @@ fn parse_args() -> (Option<std::path::PathBuf>, bool) {
 fn main() {
     use longshore_common::io::posix::PosixIo;
     use longshore_common::io::uring::UringIo;
-    use ultragraphdb_transactions_wal::check;
+    use ultragraphdb_transactions_wal::check_all;
 
     let (dir, posix) = parse_args();
     let base = dir.unwrap_or_else(|| std::env::current_dir().or_die("cwd"));
     let ring = WorkDir::create(&base, "ring");
-    check::run_all(
+    check_all(
         &mut |l| UringIo::new(l).or_die("UringIo::new"),
         &ring.root(),
-    );
+    )
+    .or_die("the contract on io_uring");
     if posix {
         let portable = WorkDir::create(&base, "posix");
-        check::run_all(
+        check_all(
             &mut |l| PosixIo::new(l).or_die("PosixIo::new"),
             &portable.root(),
-        );
+        )
+        .or_die("the contract on epoll");
     }
     let on = if posix {
         "io_uring and epoll"
