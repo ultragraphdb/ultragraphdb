@@ -57,7 +57,10 @@ fn test_a_version_past_one_frame_is_read_whole_across_frames() -> TestResult {
         // Two and a half of compute's largest frames: three frames, the last part full.
         let bytes = pattern(MAX_FRAME_SIZE * 5 / 2);
         group.hold_version(TENANT, 3, 9, bytes.clone());
-        let frames = core.catalog(TENANT, 3).await.map_err(refused)?;
+        let frames = core
+            .catalog(TENANT, 3)
+            .await
+            .map_err(|error| refused(&error))?;
         assert_eq!(read_back(&frames)?, (TENANT, 3, 9, bytes));
         assert_eq!(group.catalog_asked(), 1);
         Ok(())
@@ -71,9 +74,15 @@ fn test_a_version_of_one_frame_and_an_empty_one_are_read() -> TestResult {
         let (group, core) = group_and_core(quiet_times()).await?;
         group.hold_version(TENANT, 1, 2, Vec::new());
         group.hold_version(TENANT, 2, 5, pattern(1_000));
-        let empty = core.catalog(TENANT, 1).await.map_err(refused)?;
+        let empty = core
+            .catalog(TENANT, 1)
+            .await
+            .map_err(|error| refused(&error))?;
         assert_eq!(read_back(&empty)?, (TENANT, 1, 2, Vec::new()));
-        let small = core.catalog(TENANT, 2).await.map_err(refused)?;
+        let small = core
+            .catalog(TENANT, 2)
+            .await
+            .map_err(|error| refused(&error))?;
         assert_eq!(read_back(&small)?, (TENANT, 2, 5, pattern(1_000)));
         Ok(())
     })
@@ -86,7 +95,10 @@ fn test_version_0_reads_the_current_version() -> TestResult {
         let (group, core) = group_and_core(quiet_times()).await?;
         group.hold_version(TENANT, 1, 2, pattern(10));
         group.hold_version(TENANT, 2, 7, pattern(20));
-        let current = core.catalog(TENANT, 0).await.map_err(refused)?;
+        let current = core
+            .catalog(TENANT, 0)
+            .await
+            .map_err(|error| refused(&error))?;
         assert_eq!(read_back(&current)?, (TENANT, 2, 7, pattern(20)));
         Ok(())
     })
@@ -142,7 +154,10 @@ fn test_a_version_in_the_most_frames_is_read_and_one_more_refused() -> TestResul
         group.hold_version(TENANT, 1, 2, pattern(FRAMES_MAX));
         group.hold_version(TENANT, 2, 3, pattern(FRAMES_MAX + 1));
         group.answer_in(FRAMES_MAX);
-        let most = core.catalog(TENANT, 1).await.map_err(refused)?;
+        let most = core
+            .catalog(TENANT, 1)
+            .await
+            .map_err(|error| refused(&error))?;
         assert_eq!(read_back(&most)?, (TENANT, 1, 2, pattern(FRAMES_MAX)));
         group.answer_in(FRAMES_MAX + 1);
         let past = core.catalog(TENANT, 2).await.err().context("a refusal")?;
@@ -166,13 +181,16 @@ fn test_a_frame_breaking_the_first_ones_header_is_refused_with_code_17() -> Test
         assert_eq!(torn.code(), ErrorCode::Unavailable);
         assert!(torn.message().contains("catalog"), "{}", torn.message());
         group.answer_torn(false);
-        let whole = core.catalog(TENANT, 1).await.map_err(refused)?;
+        let whole = core
+            .catalog(TENANT, 1)
+            .await
+            .map_err(|error| refused(&error))?;
         assert_eq!(read_back(&whole)?, (TENANT, 1, 2, pattern(3)));
         Ok(())
     })
 }
 
 /// A refusal as a test's error.
-fn refused(error: ErrorReply) -> ultragraphdb_tool_bdd::TestError {
+fn refused(error: &ErrorReply) -> ultragraphdb_tool_bdd::TestError {
     ultragraphdb_tool_bdd::TestError::new(format!("refused: {error:?}"))
 }

@@ -24,6 +24,7 @@ use ultragraphdb_tool_bdd::{TestError, TestResult};
 
 /// The version bound of epoch 9, which every frame answers at.
 pub const VERSION: u64 = (9 << 22) | ((1 << 22) - 1);
+/// The epoch every frame answers at, the one `VERSION` bounds.
 pub const EPOCH: u64 = 9;
 
 /// A key's first bytes naming its keyspace and tenant (`PROTOCOL.md` §13.13).
@@ -50,7 +51,10 @@ pub enum Script {
     StrayAhead,
     /// Sends an Error frame on stream 1, which a test has let end, its body failing its checksum when `corrupted`, then
     /// answers.
-    StrayLate { corrupted: bool },
+    StrayLate {
+        /// Whether the Error frame's body fails its checksum.
+        corrupted: bool,
+    },
     /// Sends an Error frame on the stream just below the Scan's, its body failing its checksum, then answers.
     StrayBelow,
     /// Answers each frame this many milliseconds after the one before, the first as late: a partition slow but not hung.
@@ -60,8 +64,11 @@ pub enum Script {
 /// One Scan the partition was asked, a pin's left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeenScan {
+    /// How many ranges the Scan named.
     pub ranges: usize,
+    /// The most entries the Scan asked for.
     pub limit: u32,
+    /// The first key of its first range, empty when it named none.
     pub first: Vec<u8>,
 }
 

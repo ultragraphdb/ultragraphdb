@@ -131,7 +131,10 @@ fn test_a_held_begin_agrees_with_its_model(tc: TestCase) {
             }
             1 => {
                 closed += 1;
-                let _applied = view.close(closed, 0, &[]);
+                assert!(
+                    view.close(closed, 0, &[]),
+                    "a close above the latest is applied"
+                );
             }
             _ => {
                 now +=
@@ -140,23 +143,26 @@ fn test_a_held_begin_agrees_with_its_model(tc: TestCase) {
         }
         let released = view.released(now);
         let mut expected: Vec<(u64, HoldOutcome)> = Vec::new();
-        held.retain(|ticket, (epoch, deadline)| {
+        held.retain(|held_ticket, (epoch, deadline)| {
             if *epoch <= closed + 1 {
-                expected.push((*ticket, HoldOutcome::Answered));
+                expected.push((*held_ticket, HoldOutcome::Answered));
                 false
             } else if now >= *deadline {
-                expected.push((*ticket, HoldOutcome::TimedOut));
+                expected.push((*held_ticket, HoldOutcome::TimedOut));
                 false
             } else {
                 true
             }
         });
         let mut got = released;
-        got.sort_by_key(|(ticket, _)| *ticket);
-        expected.sort_by_key(|(ticket, _)| *ticket);
+        got.sort_by_key(|(released_ticket, _)| *released_ticket);
+        expected.sort_by_key(|(expected_ticket, _)| *expected_ticket);
         assert_eq!(got, expected);
-        for (ticket, outcome) in expected {
-            assert!(decided.insert(ticket, outcome).is_none(), "decided twice");
+        for (decided_ticket, outcome) in expected {
+            assert!(
+                decided.insert(decided_ticket, outcome).is_none(),
+                "decided twice"
+            );
         }
     }
 }

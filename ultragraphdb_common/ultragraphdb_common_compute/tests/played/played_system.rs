@@ -297,7 +297,7 @@ impl SystemConnection {
         };
         let header = Header::new(view.header().cluster(), Command::Catalog).with_stream(stream);
         let built = match self.played.split.get() {
-            Some(count) => split(&version, header, count, self.played.torn.get()),
+            Some(count) => split(&version, &header, count, self.played.torn.get()),
             None => version.frames(header, self.max_frame),
         };
         let mut frames = match built {
@@ -316,7 +316,7 @@ impl SystemConnection {
 /// `LAST`; `torn`, the frames past the first naming the next version.
 fn split(
     version: &Catalog,
-    header: Header,
+    header: &Header,
     count: usize,
     torn: bool,
 ) -> Result<Vec<Vec<u8>>, ultragraphdb_error_protocol::ProtocolError> {

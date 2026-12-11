@@ -644,6 +644,33 @@ fn prepared(predicate: &str) -> Prepare {
     )
 }
 
+/// A partition double holding each Scan, joined to `owner`'s group as partition 1 under a role secret in the file `name`
+/// names, and a client endpoint over the group reaching it: the double and the endpoint's address.
+async fn endpoint_holding_scans(
+    owner: &SystemThread,
+    name: &str,
+) -> TestResult<(RoleDouble, Address)> {
+    let file = directory(&format!("{name}-secret"));
+    std::fs::write(&file, "a role secret")?;
+    let cluster = RoleCluster::new(
+        CLUSTER,
+        RoleSecret::read(&file.display().to_string())?,
+        Duration::from_secs(1),
+    );
+    let partition = RoleDouble::start(&cluster, Endpoint::Partition, holding_scans).await?;
+    let links = RoleLinks::new(cluster, "compute".to_string());
+    links.set_map(owner.handle().map().await.context("a placement map")?);
+    // The system group lists it in Members, which the core reads (design D9).
+    owner
+        .handle()
+        .join(Join::storage(partition.address(), vec![1]))
+        .await
+        .map_err(|refusal| TestError::new(format!("{refusal:?}")))?;
+    links.joined(&Join::storage(partition.address(), vec![1]));
+    let address = endpoint_over(owner.handle().clone(), links).await?;
+    Ok((partition, address))
+}
+
 /// A connection holds the protocol's default count of statements: the first of that many still executes, and one more prepared
 /// evicts it (`PROTOCOL.md` §11.9).
 #[test]
@@ -660,24 +687,7 @@ fn test_a_connection_holds_the_default_count_of_statements() -> TestResult {
         )];
         let owner =
             start_system(ServiceConfig::default(), CLUSTER, data, start, principals).await?;
-        let file = directory("statements-secret");
-        std::fs::write(&file, "a role secret")?;
-        let cluster = RoleCluster::new(
-            CLUSTER,
-            RoleSecret::read(&file.display().to_string())?,
-            Duration::from_secs(1),
-        );
-        let partition = RoleDouble::start(&cluster, Endpoint::Partition, holding_scans).await?;
-        let links = RoleLinks::new(cluster, "compute".to_string());
-        links.set_map(owner.handle().map().await.context("a placement map")?);
-        // The system group lists it in Members, which the core reads (design D9).
-        owner
-            .handle()
-            .join(Join::storage(partition.address(), vec![1]))
-            .await
-            .map_err(|refusal| TestError::new(format!("{refusal:?}")))?;
-        links.joined(&Join::storage(partition.address(), vec![1]));
-        let address = endpoint_over(owner.handle().clone(), links).await?;
+        let (partition, address) = endpoint_holding_scans(&owner, "statements").await?;
         let mut alice = RoleClient::dial(&address, CLUSTER, "alice", "pw").await?;
         let mut statements = Vec::with_capacity(StatementCache::DEFAULT_CAPACITY);
         for at in 0..StatementCache::DEFAULT_CAPACITY {

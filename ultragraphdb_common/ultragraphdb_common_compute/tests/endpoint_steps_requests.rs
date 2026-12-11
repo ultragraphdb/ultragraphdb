@@ -701,8 +701,8 @@ fn an_executed_statement_reads_through_compute(w: &mut Steps) -> TestResult {
         let asked = scans.iter().any(|scan| {
             view_frame(scan.bytes())
                 .ok()
-                .and_then(|view| {
-                    ScanView::from_frame(&view).ok().map(|read| {
+                .and_then(|scan_view| {
+                    ScanView::from_frame(&scan_view).ok().map(|read| {
                         read.ranges()
                             .any(|range| range.first() == wanted.as_slice())
                     })

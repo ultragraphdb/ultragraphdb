@@ -135,8 +135,8 @@ async fn whole_frame(from: &mut impl AsyncRead) -> Option<Vec<u8>> {
     let size = usize::try_from(HeaderView::new(&frame).ok()?.size()).ok()?;
     let rest = size.checked_sub(HEADER_SIZE)?;
     if rest > 0 {
-        let BufResult(read, body) = from.read_exact(Vec::with_capacity(rest)).await;
-        read.ok()?;
+        let BufResult(body_read, body) = from.read_exact(Vec::with_capacity(rest)).await;
+        body_read.ok()?;
         frame.extend_from_slice(&body);
     }
     Some(frame)

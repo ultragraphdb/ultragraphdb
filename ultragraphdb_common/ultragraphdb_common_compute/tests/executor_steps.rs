@@ -355,7 +355,7 @@ fn a_key_alone(w: &mut Steps) -> TestResult {
             "the batch of the row is not the last"
         );
         executor.ready(STREAM);
-        let (_stream, last) = next_of(&mut executor).await?;
+        let (_, last) = next_of(&mut executor).await?;
         let view = FrameView::validate(&last, CLUSTER, MAX_FRAME_SIZE)?;
         let result = ResultView::from_frame(&view)?;
         assert_ne!(view.header().flags() & FLAG_LAST, 0);

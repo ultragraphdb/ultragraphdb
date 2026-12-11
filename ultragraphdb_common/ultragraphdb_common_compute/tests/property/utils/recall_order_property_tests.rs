@@ -65,7 +65,10 @@ fn test_a_recalls_answer_follows_its_order(tc: TestCase) {
     let decision = recall_decision(&answers);
     let first_out_of_order = answers.iter().find_map(|answer| match answer {
         RecallAnswer::OutOfOrder(last) => Some(*last),
-        _ => None,
+        RecallAnswer::Stored
+        | RecallAnswer::Busy
+        | RecallAnswer::Unavailable
+        | RecallAnswer::NotCommitted => None,
     });
     if answers.contains(&RecallAnswer::Stored) {
         assert_eq!(decision, RecallDecision::Stored);
@@ -84,7 +87,10 @@ fn test_a_recalls_answer_follows_its_order(tc: TestCase) {
         let answer = second_check_answer(outcome, request);
         let expected = match outcome {
             CheckOutcome::Passed => 18,
-            other => code_of(other).unwrap_or(0),
+            other @ (CheckOutcome::Unanswered
+            | CheckOutcome::NotHeld
+            | CheckOutcome::InFlight
+            | CheckOutcome::OtherPrincipal) => code_of(other).unwrap_or(0),
         };
         assert_eq!(answer.code().number(), expected);
     }

@@ -379,7 +379,7 @@ fn test_a_scan_past_credit_ends_a_commit_on_the_same_link() -> TestResult {
             match what {
                 Told::Closed => closed.push(stream),
                 Told::Frame(Command::Entries) if stream == reading => {}
-                other => {
+                other @ (Told::Frame(_) | Told::Refused(_)) => {
                     return Err(TestError::new(format!("stream {stream} told {other:?}")));
                 }
             }
