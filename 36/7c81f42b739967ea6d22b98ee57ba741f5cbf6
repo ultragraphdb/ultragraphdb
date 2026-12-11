@@ -1,0 +1,19 @@
+ultragraphdb_transport/ultragraphdb_transport_tls/src/types/tls_session/mod.rs
+  s_1dc7ef6a432d89::t_3a7a415e9565d4 174-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "367c81f42b739967ea6d22b98ee57ba741f5cbf6",
+  "prompts": {},
+  "sessions": {
+    "s_1dc7ef6a432d89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2b8544b-bd0a-46b4-ba12-80dec5106405",
+        "model": "unknown"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
