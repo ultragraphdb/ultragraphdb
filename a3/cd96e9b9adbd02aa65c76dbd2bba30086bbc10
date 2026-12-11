@@ -1,0 +1,27 @@
+ultragraphdb_common/ultragraphdb_common_compute/src/types/route_sink.rs
+  s_1dc7ef6a432d89::t_e58cee293b206d 15-16
+ultragraphdb_common/ultragraphdb_common_compute/tests/types/role_link/role_link_tests.rs
+  s_1dc7ef6a432d89::t_08e3f564880386 270-279,286-293
+  s_1dc7ef6a432d89::t_3b22a4c5e3061d 280-285
+  s_1dc7ef6a432d89::t_e58cee293b206d 267-269
+  s_1dc7ef6a432d89::t_f6f68c4939e078 16-17
+ultragraphdb_common/ultragraphdb_common_compute/src/types/role_link/role_link_tasks.rs
+  s_1dc7ef6a432d89::t_e58cee293b206d 218-219,251
+  s_1dc7ef6a432d89::t_02afd43c463a94 226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a3cd96e9b9adbd02aa65c76dbd2bba30086bbc10",
+  "prompts": {},
+  "sessions": {
+    "s_1dc7ef6a432d89": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e2b8544b-bd0a-46b4-ba12-80dec5106405",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Marvin Hansen <marvin.hansen@gmail.com>"
+    }
+  }
+}
