@@ -9,12 +9,12 @@
 //! bytes that do not verify. What is taken is kept as it was read, to be
 //! written again before anything is reported.
 
-use crate::disk::{check_pool, PoolCheck};
+use crate::disk::{PoolCheck, check_pool};
 use crate::logs::{SetState, Tag};
 use crate::phase::{Job, Open, Opening};
 use crate::{Format, Logs, Policy, Refused, WalError};
-use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
+use longshore_common::io::extents::Extents;
 use longshore_file::{File, FileError};
 
 impl<F: Format> Logs<F> {

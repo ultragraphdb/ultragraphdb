@@ -6,15 +6,15 @@
 //! What an opening reads, writes and syncs, and in which order.
 
 use super::super::probe::{
-    block_of, chunk_reads, close, closed, fill, flip, forge, newest_table, place_of, written,
-    CHUNKS, ENTRY_AT,
+    CHUNKS, ENTRY_AT, block_of, chunk_reads, close, closed, fill, flip, forge, newest_table,
+    place_of, written,
 };
-use super::super::rig::{opened, Rig, BLOCK};
+use super::super::rig::{BLOCK, Rig, opened};
 use super::held_at_two;
 use longshore_common::io::Io;
-use longshore_file::check::{fail, must, some, Kind};
-use longshore_wal::raw::Part;
-use longshore_wal::{Event, Format, LogClass, Plain, PlainBody, Policy, WalSizes};
+use longshore_file::check::{Kind, fail, must, some};
+use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::{Event, Format, LogClass, Plain, PlainBody, Policy, WalSizes};
 
 /// The reads of block `block` since the `from`-th operation.
 fn reads_of(rig: &Rig, from: u64, block: u64) -> usize {
@@ -112,8 +112,10 @@ fn an_opening_settles_after_its_walks_have_ended() {
             .open(&mut rig.io, &mut rig.x, "/pool", Policy::Report),
         "open",
     );
-    let (events, _) = settle_checking_syncs(&mut rig);
+    let (events, syncs) = settle_checking_syncs(&mut rig);
     assert_eq!(events.last(), Some(&Event::Ready), "{events:?}");
+    // The check of each sync against the writes in flight ran at least once.
+    assert!(syncs >= 1, "the opening synced {syncs} times");
     let (_, report) = opened(&events, log.slot());
     assert_eq!((report.prefix(), report.held()), (8, false), "{report:?}");
     // No read of the chunks after the opening's first write.

@@ -7,12 +7,12 @@
 //! taken, repairs above `F`, a repair under a failed sync, and the mark
 //! `repairing` found by an opening.
 
-use super::super::rig::{opened, Rig, BLOCK};
+use super::super::rig::{BLOCK, Rig, opened};
 use super::close;
 use longshore_common::io::Io;
 use longshore_common::sim::DiskFaults;
-use longshore_file::check::{must, Kind};
-use longshore_wal::{Event, Log, Policy};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{Event, Log, Policy};
 
 fn damaged(lost: u64) -> (Rig, Log) {
     let (mut rig, log) = Rig::with_log();
@@ -30,7 +30,7 @@ fn damaged(lost: u64) -> (Rig, Log) {
 }
 
 fn sum_of(rig: &mut Rig, log: Log, op: u64) -> u128 {
-    use longshore_wal::{Format, Plain};
+    use ultragraphdb_transactions_wal::{Format, Plain};
     let extent = rig.x.take().unwrap();
     must(
         rig.logs
@@ -97,7 +97,11 @@ fn r6b_a_close_after_an_open_logs_repair() {
     let n = rig.io.submitted();
     let events = close(&mut rig);
     let kinds: Vec<_> = rig.io.since(n).map(|s| s.describe().0).collect();
-    eprintln!("R6b events after close: {events:?}; ops: {kinds:?}; holds on the entry's extent: {:?}, free extents {}", rig.x.holds(copy), rig.x.free_count());
+    eprintln!(
+        "R6b events after close: {events:?}; ops: {kinds:?}; holds on the entry's extent: {:?}, free extents {}",
+        rig.x.holds(copy),
+        rig.x.free_count()
+    );
     let next = rig.open(Policy::Report);
     eprintln!("R6b next open: {next:?}; holds: {:?}", rig.x.holds(copy));
     // Exactly once (W7): the repair of an open log reports its op.
@@ -123,7 +127,7 @@ fn repair_same(
     held: Log,
     op: u64,
     parent: u128,
-) -> Result<(), longshore_wal::Refused> {
+) -> Result<(), ultragraphdb_transactions_wal::Refused> {
     let (extent, same) = rig.sealed(100, u8::try_from(op).unwrap(), op, parent);
     let r = rig.logs.repair(&mut rig.io, &mut rig.x, held, &same);
     let _ = rig.x.release(extent);
@@ -131,7 +135,7 @@ fn repair_same(
 }
 
 fn sum_in_buf(rig: &mut Rig, op: u64, parent: u128) -> u128 {
-    use longshore_wal::{Format, Plain};
+    use ultragraphdb_transactions_wal::{Format, Plain};
     let (extent, _) = rig.sealed(100, u8::try_from(op).unwrap(), op, parent);
     let sum = Plain::sum(&rig.io.buf(extent.buf())[..64]);
     let _ = rig.x.release(extent);
@@ -152,8 +156,8 @@ fn ta_repairs_above_flushed() {
     let events = rig.open(Policy::Report);
     let (held, report) = opened(&events, log.slot());
     eprintln!("TA report {report:?} unjudged {:?}", report.unjudged());
+    let first_flushed = report.flushed();
     let s1 = sum_in_buf(&mut rig, 1, 0);
-    let s2 = sum_in_buf(&mut rig, 2, s1);
     let n = rig.io.submitted();
     assert_eq!(repair_same(&mut rig, held, 1, 0), Ok(()));
     let ev = rig.settle();
@@ -172,6 +176,11 @@ fn ta_repairs_above_flushed() {
     let events = rig.open(Policy::Report);
     let (held, report) = opened(&events, log.slot());
     eprintln!("TA after a power loss: {report:?}");
+    assert_eq!(
+        (report.prefix(), report.held()),
+        (first_flushed, true),
+        "{report:?}"
+    );
     assert_eq!(repair_same(&mut rig, held, 1, 0), Ok(()));
     let ev = rig.settle();
     eprintln!("TA repair 1 again: {ev:?}");
@@ -188,7 +197,6 @@ fn ta_repairs_above_flushed() {
         rig.logs.last(held),
         rig.logs.flushed(held)
     );
-    let _ = s2;
     assert_eq!(rig.append(held, 100, 4), 4);
     let ev = rig.settle();
     eprintln!("TA append: {ev:?}");

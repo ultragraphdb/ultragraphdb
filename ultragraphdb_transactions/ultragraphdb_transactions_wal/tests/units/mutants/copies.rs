@@ -9,11 +9,11 @@
 //! the place it writes says which it took.
 
 use super::super::probe::{place_of, written};
-use super::super::rig::{sizes, Rig};
+use super::super::rig::{Rig, sizes};
 use longshore_common::sim::PlacedFault;
-use longshore_file::check::{must, Kind};
-use longshore_wal::raw::Part;
-use longshore_wal::{Event, Policy};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::{Event, Policy};
 
 /// A pool just made, with no log and no barrier since: every block
 /// beside the chunks has two copies of one number. Opened after a power

@@ -4,16 +4,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! How the check programs stop on a failure: a message on standard error and
-//! exit status 1, not a panic. Each program includes this file as `mod die`.
+//! exit status 1, not a panic. `wal_uring` includes this file as `mod die`;
+//! the benchmark, `ultragraphdb_transactions_wal_bench`, has a copy of its own.
 
 use std::fmt::{Debug, Display};
 use std::panic::Location;
 
-/// Print `<program>: <msg>` to standard error and exit with status 1.
+/// Print `<program>: <msg>` to standard error and exit with status 1, the program named by
+/// the `PROGRAM` its root declares.
 pub(crate) fn die(msg: impl Display) -> ! {
     // A failure inside a sealed region may still need to allocate to say why.
-    longshore::io::alloc_guard::allow_alloc(|| {
-        eprintln!("{}: {msg}", env!("CARGO_BIN_NAME"));
+    longshore_common::io::alloc_guard::allow_alloc(|| {
+        eprintln!("{}: {msg}", crate::PROGRAM);
     });
     std::process::exit(1)
 }

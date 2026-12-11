@@ -11,19 +11,42 @@
 
 use super::drive::How;
 use super::model::{Kept, Slot};
-use super::rig::{log_of, Rig, BLOCK};
-use super::world::Campaign;
-use longshore_common::io::extents::Extent;
+use super::rig::{BLOCK, Rig, log_of};
+use super::world::{Campaign, Layout};
 use longshore_common::io::Completions;
+use longshore_common::io::extents::Extent;
 use longshore_common::sim::choose::{Chooser, Fault, Kind};
 use longshore_file::check::{fail, must};
-use longshore_wal::{Event, Log, LogClass, WalSizes};
+use ultragraphdb_transactions_wal::raw::part_at;
+use ultragraphdb_transactions_wal::{Event, Log, LogClass, WalSizes};
 
 /// Two logs of two chunks each in a pool of four: a log is often at its
 /// quota, and a chunk it trims away is the next it takes.
 fn tight() -> WalSizes {
     let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(2);
     WalSizes::new(8 * u64::from(BLOCK), 4).with_class(class)
+}
+
+/// The layout of [`tight`]'s pool: one class of two slots, one table
+/// block; four chunks of eight blocks.
+pub const TIGHT: Layout = Layout {
+    tables: 1,
+    slots: 2,
+    chunk_blocks: 8,
+    chunks: 4,
+};
+
+#[test]
+fn the_campaigns_pools_layout_is_the_sets() {
+    let rig = Rig::on_disk(tight(), 1, BLOCK);
+    assert_eq!(rig.config.pool_bytes(), TIGHT.blocks() * u64::from(BLOCK));
+    for block in 0..=TIGHT.blocks() {
+        assert_eq!(
+            TIGHT.part(block),
+            part_at(&rig.config, block),
+            "block {block}"
+        );
+    }
 }
 
 /// A small generator: the same seed, the same run.
@@ -85,6 +108,8 @@ pub struct Run {
     pub what: String,
     /// The slots of each class of the pool: its first, and how many.
     pub classes: Vec<(usize, usize)>,
+    /// Where the pool's parts lie, as the model has it (C4).
+    pub layout: Layout,
     /// No power loss, process exit or failed sync since the pool was last
     /// opened: no log may then be held for a tail (W10).
     pub clean: bool,
@@ -126,6 +151,7 @@ impl Run {
             poisoned: false,
             what: format!("WAL_MODEL={campaign:?}:{seed}"),
             classes: vec![(0, 2)],
+            layout: TIGHT,
             clean: true,
             flipped: false,
             torn: false,

@@ -13,10 +13,12 @@
 //! crate's `sim` feature, which these tests are built with, and takes
 //! them everywhere else.
 
-use super::rig::{limits, sizes, BLOCK};
+use super::rig::{BLOCK, limits, sizes};
 use longshore_common::sim::{Faults, SimIo};
 use longshore_file::check::must;
-use longshore_wal::{ConfigError, Extents, Limits, LogClass, Logs, Plain, WalConfig, WalSizes};
+use ultragraphdb_transactions_wal::{
+    ConfigError, Extents, Limits, LogClass, Logs, Plain, WalConfig, WalSizes,
+};
 
 /// Why the plan refuses `sizes` on `limits`; `None` when it takes them.
 fn refused(limits: Limits, sizes: WalSizes) -> Option<ConfigError> {

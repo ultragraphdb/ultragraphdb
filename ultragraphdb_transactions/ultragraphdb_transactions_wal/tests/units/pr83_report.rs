@@ -7,9 +7,9 @@
 //! is whole again (review of pull request 83, `report.rs`).
 
 use super::probe::{close, fill};
-use super::rig::{opened, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened};
 use longshore_file::check::must;
-use longshore_wal::{Copies, Policy};
+use ultragraphdb_transactions_wal::{Copies, Policy};
 
 /// Held for its table block, the reason kept across an opening that reads
 /// the block, written again since, from two copies.

@@ -8,11 +8,11 @@
 //! lost one refused; a corrupt entry of an open log repaired in place; a
 //! hold for a table block surviving the block's rewriting.
 
-use super::probe::{forge, newest_table, repair_with, unconfirmed, ENTRY_AT};
-use super::rig::{opened, Rig, BLOCK};
+use super::probe::{ENTRY_AT, forge, newest_table, repair_with, unconfirmed};
+use super::rig::{BLOCK, Rig, opened};
 use longshore_common::io::Io;
 use longshore_file::check::{fail, must};
-use longshore_wal::{Copies, Event, Format, Log, Plain, Policy, Refused, WalError};
+use ultragraphdb_transactions_wal::{Copies, Event, Format, Log, Plain, Policy, Refused, WalError};
 
 /// The `sum` of op `op` of `log`, read from the pool.
 fn sum_of(rig: &mut Rig, log: Log, op: u64) -> u128 {
@@ -260,7 +260,7 @@ fn a_hold_for_a_table_block_survives_the_blocks_rewriting() {
 /// A set with one log of one flushed entry, closed, and a bit flipped in
 /// copy `copy` of its table block: the log is found held through the
 /// other copy.
-fn held_through_one_copy(copy: u64) -> (Rig, Log, longshore_wal::Report) {
+fn held_through_one_copy(copy: u64) -> (Rig, Log, ultragraphdb_transactions_wal::Report) {
     let (mut rig, log) = Rig::with_log();
     let _: u64 = rig.append(log, 100, 1);
     let _: Vec<Event> = rig.settle();

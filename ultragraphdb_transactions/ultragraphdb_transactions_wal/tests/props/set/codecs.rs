@@ -9,13 +9,13 @@
 
 use super::rig::BLOCK;
 use super::{cases, int, int32, pick};
-use hegel::generators as gs;
 use hegel::TestCase;
+use hegel::generators as gs;
 use longshore_common::io::extents::Extents;
 use longshore_common::io::{Completions, Io, Limits};
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
 use longshore_file::check::must;
-use longshore_wal::{raw, Event, LogClass, Logs, Plain, WalConfig, WalSizes};
+use ultragraphdb_transactions_wal::{Event, LogClass, Logs, Plain, WalConfig, WalSizes, raw};
 
 fn sample_config() -> WalConfig {
     let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK))
@@ -40,7 +40,7 @@ fn edit_at(tc: &TestCase) -> usize {
 
 /// One to three bytes of a pool's header changed and the block resealed:
 /// the check accepts it only if it is the header the set writes.
-#[hegel::test(cases(600), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(600))]
 fn the_pool_header_is_accepted_only_canonical(tc: TestCase) {
     let cfg = sample_config();
     let mut canonical = vec![0u8; BLOCK as usize];
@@ -172,7 +172,7 @@ fn create_planned(limits: Limits, config: &WalConfig) {
 
 /// Sizes drawn, their buffers of 2 GiB one time in five: a plan made of
 /// them keeps its offsets signed and makes a pool.
-#[hegel::test(cases(150), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(150))]
 fn planned_configs_create_cleanly(tc: TestCase) {
     let inp = plan_input(&tc);
     let huge = tc.draw(gs::weighted_booleans(0.2));

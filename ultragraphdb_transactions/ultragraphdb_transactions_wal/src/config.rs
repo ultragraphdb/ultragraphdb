@@ -7,7 +7,7 @@
 //! refuses (contract C2).
 
 use crate::geometry::Geometry;
-use crate::{WalSizes, CLASSES_MOST};
+use crate::{CLASSES_MOST, WalSizes};
 use longshore_common::io::Limits;
 use longshore_file::{FileConfig, FileSizes};
 

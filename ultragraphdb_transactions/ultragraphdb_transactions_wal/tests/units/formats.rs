@@ -8,12 +8,12 @@
 //! checksums of 128 bits, through appends, a close and an opening; and
 //! what `Logs::new` refuses of a format, each with `ConfigError::Format`.
 
-use super::rig::{limits, opened, sizes, Rig, BLOCK};
-use longshore_common::io::extents::Extent;
+use super::rig::{BLOCK, Rig, limits, opened, sizes};
 use longshore_common::io::Io;
-use longshore_file::check::{fail, must};
+use longshore_common::io::extents::Extent;
 use longshore_file::Span;
-use longshore_wal::{
+use longshore_file::check::{fail, must};
+use ultragraphdb_transactions_wal::{
     ConfigError, Event, Extents, Format, Log, LogClass, Logs, Plain, PlainBody, Policy, WalConfig,
     WalSizes,
 };

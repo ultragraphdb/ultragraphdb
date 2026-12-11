@@ -9,8 +9,8 @@
 //! was added, so trimming moves no entry of the index; an entry of the
 //! table counts them from the chain's first.
 
-use crate::entry::{End, Link, Place};
 use crate::LogClass;
+use crate::entry::{End, Link, Place};
 
 mod chain;
 

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Groups planned at build
-`longshore_vsr` SHALL provide `Replicas`, the replicas of every group a
+`ultragraphdb_cluster_vsr` SHALL provide `Replicas`, the replicas of every group a
 core hosts, planned from `Limits` at build by `VsrConfig::plan` (groups,
 their endpoints, `f`, `W`, pipeline depth, entry size and timers) and
 driven like `Files` and `Net` from the core's one thread. A group SHALL be

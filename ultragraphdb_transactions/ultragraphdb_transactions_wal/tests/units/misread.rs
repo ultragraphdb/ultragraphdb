@@ -10,17 +10,17 @@
 //! so neither is taken for another.
 
 use super::probe::{close, closed, fill};
-use super::rig::{opened, sizes, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened, sizes};
 use longshore_common::io::Io;
 use longshore_common::sim::PlacedFault;
-use longshore_file::check::{must, Kind};
-use longshore_wal::raw::{part_at, Part};
-use longshore_wal::{Event, Policy, WalError};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::raw::{Part, part_at};
+use ultragraphdb_transactions_wal::{Event, Policy, WalError};
 
 /// A pool on a disk whose sector is the pool's block, so that a read
 /// taken from elsewhere often brings exactly another entry; its log
 /// holds ops 1 to 6, each in a block of its own.
-fn six_entries(seed: u64) -> (Rig, longshore_wal::Log) {
+fn six_entries(seed: u64) -> (Rig, ultragraphdb_transactions_wal::Log) {
     let mut rig = Rig::on_disk(sizes(), seed, BLOCK);
     must(rig.logs.create(&mut rig.io, &mut rig.x, "/pool"), "create");
     assert_eq!(rig.settle(), vec![Event::Ready]);
@@ -95,7 +95,7 @@ fn one_read_taken_from_elsewhere_costs_an_opening_nothing() {
     close(&mut rig);
     let reads = kinds.iter().filter(|&&k| k == Kind::Read).count();
     assert!(reads >= 8, "{kinds:?}");
-    for (at, _) in kinds.iter().enumerate().filter(|(_, &k)| k == Kind::Read) {
+    for (at, _) in kinds.iter().enumerate().filter(|(_, k)| **k == Kind::Read) {
         let next = rig.submitted();
         let misread = rig.io.inner_mut().disk_fault_counters().misdirected_read();
         rig.io

@@ -7,11 +7,11 @@
 //! a prefix above the entry's `flushed`, where the log's `flushed` and
 //! its window must follow the prefix.
 
-use super::super::probe::{newest_table, TABLE_AT};
-use super::super::rig::{opened, Rig, BLOCK};
+use super::super::probe::{TABLE_AT, newest_table};
+use super::super::rig::{BLOCK, Rig, opened};
 use super::{close, unconfirmed};
 use longshore_file::check::must;
-use longshore_wal::{Event, Policy};
+use ultragraphdb_transactions_wal::{Event, Policy};
 
 /// The copy of the table block that a barrier did not write last: with it
 /// damaged, an opening reads the newest from the other, and holds its
@@ -120,6 +120,6 @@ fn r14_a_resolved_hold_refuses_appends_with_window() {
             "R14 append: {taken:?} events {ev:?} flushed {:?}",
             rig.logs.flushed(held)
         );
-        assert_eq!(taken, Ok(op), "the log takes no append");
+        assert_eq!(taken, Ok(op), "append {op} was not taken");
     }
 }

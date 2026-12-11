@@ -7,10 +7,10 @@
 //! and as its own, none lost by not being pulled, none of an op its log
 //! no longer holds; and the edges the first review of this code found.
 
-use super::probe::{written, CHUNKS};
-use super::rig::{log_of, opened, sizes, Rig, BLOCK, CHUNK_BLOCKS};
-use longshore_file::check::{must, Kind};
-use longshore_wal::{Event, Policy, Refused, WalError};
+use super::probe::{CHUNKS, written};
+use super::rig::{BLOCK, CHUNK_BLOCKS, Rig, log_of, opened, sizes};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{Event, Policy, Refused, WalError};
 
 #[test]
 fn nothing_is_reported_of_an_op_a_truncation_took_away() {

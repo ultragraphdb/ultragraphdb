@@ -1,4 +1,4 @@
-# longshore_wal: one sync for all logs, a sync a log, durable writes, and opening
+# ultragraphdb_transactions_wal: one sync for all logs, a sync a log, durable writes, and opening
 
 Measured on 2026-12-07 with `wal_bench` as fixed after the review of
 `add-wal`'s group 5 (commits `3a6c7449`, `f7a2de33`): every entry's

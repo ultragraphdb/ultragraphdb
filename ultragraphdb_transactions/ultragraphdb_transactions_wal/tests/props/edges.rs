@@ -11,10 +11,10 @@
 
 use super::blocks::extent;
 use super::rig::{limits, sizes};
-use hegel::generators as gs;
 use hegel::TestCase;
+use hegel::generators as gs;
 use longshore_file::check::must;
-use longshore_wal::{raw, WalConfig, CLASSES_MOST};
+use ultragraphdb_transactions_wal::{CLASSES_MOST, WalConfig, raw};
 
 /// The edges, one at a time.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,7 +35,7 @@ const EDGES: [Edge; 3] = [
     Edge::BeginningAtTheChunksEnd,
 ];
 
-#[hegel::test(derandomize = true, database = None::<String>, test_cases = 300)]
+#[hegel::test(test_cases = 300)]
 fn an_entry_just_over_an_edge_is_not_taken(tc: TestCase) {
     let (mut f, mut chain, bounds) = extent(&tc);
     let edge = tc.draw(gs::sampled_from(EDGES.to_vec()));

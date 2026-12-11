@@ -11,8 +11,8 @@ use super::rig::BLOCK;
 use super::run::Run;
 use super::world::Campaign;
 use longshore_common::sim::{DiskFaults, PlacedFault};
-use longshore_file::check::{fail, must, some, Kind};
-use longshore_wal::Log;
+use longshore_file::check::{Kind, fail, must, some};
+use ultragraphdb_transactions_wal::Log;
 
 impl Run {
     /// One operation, drawn; a refusal changes nothing in the model.
@@ -198,31 +198,12 @@ pub enum Ended {
     Unjudged { step: u32 },
 }
 
-/// The campaign `campaign` over its seeds, or the one seed `WAL_MODEL`
-/// names for it. A campaign of any number of seeds fails if more than
-/// [`SPARE`] of its runs beyond those that ended judged did not;
+/// The campaign `campaign` over its seeds. It fails if more of its runs
+/// ended unjudged than its share ([`unjudged_percent_most`]);
 /// `WAL_MODEL_TRACE` prints the counts.
 pub fn campaign(campaign: Campaign) {
     let name = format!("{campaign:?}");
-    let replay = std::env::var("WAL_MODEL").ok();
-    if let Some(replay) = replay.as_deref() {
-        let (which, seed) = some(replay.split_once(':'), "WAL_MODEL=<Campaign>:<seed>");
-        let names = Campaign::ALL.map(|c| format!("{c:?}"));
-        if !names.iter().any(|n| n == which) {
-            fail(format_args!(
-                "WAL_MODEL names no campaign: {which:?}; there are {}",
-                names.join(", ")
-            ));
-        }
-        if which == name {
-            let seed = must(seed.parse::<u64>(), "a seed");
-            let ended = Run::new(campaign, seed).run(400);
-            println!("{replay}: {ended:?}");
-        }
-        return;
-    }
-    let seeds = std::env::var("WAL_MODEL_SEEDS").ok();
-    let seeds = seeds.and_then(|n| n.parse::<u64>().ok()).unwrap_or(40);
+    let seeds = seeds();
     let mut judged = 0u64;
     let mut steps = Vec::new();
     for seed in 1..=seeds {
@@ -241,80 +222,182 @@ pub fn campaign(campaign: Campaign) {
     }
     let unjudged = steps.len() as u64;
     assert!(
-        enough_judged(judged, unjudged),
-        "{name}: {judged} of {seeds} runs ended judged, {unjudged} unjudged; more than {SPARE} beyond the judged"
+        enough_judged(campaign, judged, unjudged),
+        "{name}: {judged} of {seeds} runs ended judged, {unjudged} unjudged; more than its {}% may",
+        unjudged_percent_most(campaign)
     );
 }
 
-/// Unjudged runs a campaign may have beyond its judged ones: a few, for
-/// the first seeds, where `Silent` and `Errors` may end unjudged one
-/// after another (seeds 1 and 2 of `Errors` do).
+/// A campaign's seeds: 1 to 40, or 1 to the `n` of `WAL_MODEL_SEEDS`,
+/// which must be a number above 0: a campaign of no seeds checks nothing.
+fn seeds() -> u64 {
+    match std::env::var("WAL_MODEL_SEEDS") {
+        Err(_) => 40,
+        Ok(n) => match n.parse::<u64>() {
+            Ok(seeds) if seeds > 0 => seeds,
+            _ => fail(format_args!(
+                "WAL_MODEL_SEEDS={n:?}: a number of seeds above 0"
+            )),
+        },
+    }
+}
+
+/// One seed of one campaign, named by `WAL_MODEL=<Campaign>:<seed>` as a
+/// failing run prints it, 400 steps: the replay of a failure, by hand. No
+/// other test reads the variable.
+#[test]
+#[ignore = "a replay of one seed, by hand: WAL_MODEL=<Campaign>:<seed>"]
+fn replay_one_seed() {
+    let replay = some(
+        std::env::var("WAL_MODEL").ok(),
+        "WAL_MODEL=<Campaign>:<seed>",
+    );
+    let (which, seed) = some(replay.split_once(':'), "WAL_MODEL=<Campaign>:<seed>");
+    let Some(campaign) = Campaign::ALL
+        .into_iter()
+        .find(|c| format!("{c:?}") == which)
+    else {
+        let names = Campaign::ALL.map(|c| format!("{c:?}"));
+        fail(format_args!(
+            "WAL_MODEL names no campaign: {which:?}; there are {}",
+            names.join(", ")
+        ))
+    };
+    let seed = must(seed.parse::<u64>(), "a seed");
+    let ended = Run::new(campaign, seed).run(400);
+    println!("{replay}: {ended:?}");
+}
+
+/// Unjudged runs a campaign that may have them may have beyond its share:
+/// a few, for the first seeds, where `Silent` and `Errors` may end
+/// unjudged one after another (seeds 1 and 2 of `Errors` do).
 const SPARE: u64 = 4;
 
-/// Whether enough of a campaign's runs ended judged: no more unjudged
-/// than judged, but for [`SPARE`]. At the default 40 seeds that is at
-/// least 18 judged; `Silent` has 25, `Errors` 30, every other campaign
-/// all 40; at 400, 264 and 300.
-fn enough_judged(judged: u64, unjudged: u64) -> bool {
-    unjudged <= judged + SPARE
+/// The share of a campaign's runs, in percent, that may end unjudged:
+/// none, but for `Silent` and `Errors`, whose faults can leave a run with
+/// nothing to judge it by. Measured at 40, 400 and 3,000 seeds: `Silent`
+/// 37.5 %, 34 % and 33 %; `Errors` 25 % at each.
+const fn unjudged_percent_most(campaign: Campaign) -> u64 {
+    match campaign {
+        Campaign::Silent => 40,
+        Campaign::Errors => 30,
+        Campaign::Clean
+        | Campaign::Power
+        | Campaign::Syncs
+        | Campaign::Bits
+        | Campaign::Exits
+        | Campaign::Opening
+        | Campaign::Sectors => 0,
+    }
+}
+
+/// Whether enough of a campaign's runs ended judged: every one, but for
+/// the share of `Silent` and `Errors` and, for those, [`SPARE`] more.
+fn enough_judged(campaign: Campaign, judged: u64, unjudged: u64) -> bool {
+    let most = unjudged_percent_most(campaign);
+    if most == 0 {
+        return unjudged == 0;
+    }
+    unjudged * 100 <= (judged + unjudged) * most + SPARE * 100
 }
 
 #[test]
 fn the_judged_runs_are_counted_at_every_number_of_seeds() {
-    // The default 40: none judged, or too few, fails.
-    assert!(!enough_judged(0, 40));
-    assert!(!enough_judged(17, 23));
-    assert!(enough_judged(18, 22));
-    // A few seeds, every one unjudged: a start, no failure.
-    assert!(enough_judged(0, 1));
-    assert!(enough_judged(0, SPARE));
-    assert!(!enough_judged(0, SPARE + 1));
-    // Many seeds: as good as half.
-    assert!(!enough_judged(195, 205));
-    assert!(enough_judged(200, 200));
+    // A campaign whose faults leave every run judgeable: not one unjudged.
+    assert!(enough_judged(Campaign::Power, 40, 0));
+    assert!(!enough_judged(Campaign::Power, 39, 1));
+    // `Silent` at the default 40: 16 of 40, and the spare 4.
+    assert!(enough_judged(Campaign::Silent, 25, 15));
+    assert!(enough_judged(Campaign::Silent, 20, 20));
+    assert!(!enough_judged(Campaign::Silent, 19, 21));
+    // `Errors` at 40: 12, and the spare 4.
+    assert!(enough_judged(Campaign::Errors, 24, 16));
+    assert!(!enough_judged(Campaign::Errors, 23, 17));
+    // A few seeds, every one unjudged: a start, no failure; more, one.
+    assert!(enough_judged(Campaign::Errors, 0, 2));
+    assert!(!enough_judged(Campaign::Errors, 0, 6));
+    // Many seeds: the share alone.
+    assert!(enough_judged(Campaign::Silent, 1800, 1200));
+    assert!(!enough_judged(Campaign::Silent, 1750, 1250));
 }
 
 #[test]
+#[cfg_attr(
+    longshore_mutant,
+    ignore = "holds the log to its contract, which a deliberate bug breaks"
+)]
 fn clean() {
     campaign(Campaign::Clean);
 }
 
 #[test]
+#[cfg_attr(
+    longshore_mutant,
+    ignore = "holds the log to its contract, which a deliberate bug breaks"
+)]
 fn power_losses() {
     campaign(Campaign::Power);
 }
 
 #[test]
+#[cfg_attr(
+    longshore_mutant,
+    ignore = "holds the log to its contract, which a deliberate bug breaks"
+)]
 fn failed_syncs() {
     campaign(Campaign::Syncs);
 }
 
 #[test]
+#[cfg_attr(
+    longshore_mutant,
+    ignore = "holds the log to its contract, which a deliberate bug breaks"
+)]
 fn flipped_bits() {
     campaign(Campaign::Bits);
 }
 
 #[test]
+#[cfg_attr(
+    longshore_mutant,
+    ignore = "holds the log to its contract, which a deliberate bug breaks"
+)]
 fn silent_faults() {
     campaign(Campaign::Silent);
 }
 
 #[test]
+#[cfg_attr(
+    longshore_mutant,
+    ignore = "holds the log to its contract, which a deliberate bug breaks"
+)]
 fn reported_errors() {
     campaign(Campaign::Errors);
 }
 
 #[test]
+#[cfg_attr(
+    longshore_mutant,
+    ignore = "holds the log to its contract, which a deliberate bug breaks"
+)]
 fn process_exits() {
     campaign(Campaign::Exits);
 }
 
 #[test]
+#[cfg_attr(
+    longshore_mutant,
+    ignore = "holds the log to its contract, which a deliberate bug breaks"
+)]
 fn crashes_while_opening() {
     campaign(Campaign::Opening);
 }
 
 #[test]
+#[cfg_attr(
+    longshore_mutant,
+    ignore = "holds the log to its contract, which a deliberate bug breaks"
+)]
 fn blocks_torn_within_themselves() {
     campaign(Campaign::Sectors);
 }

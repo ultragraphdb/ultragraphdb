@@ -9,21 +9,21 @@
 //! held.
 
 use super::rig::Rig;
-use longshore_wal::{Event, Log};
+use ultragraphdb_transactions_wal::{Event, Log};
 
 /// The ops of every `Landed` and `Flushed` of `log` in `events`, in order.
 fn told(events: &[Event], log: Log) -> (Vec<u64>, Vec<u64>) {
     let (mut landed, mut flushed) = (Vec::new(), Vec::new());
     for e in events {
-        if let Event::Landed { log: l, op } = *e {
-            if l == log {
-                landed.push(op);
-            }
+        if let Event::Landed { log: l, op } = *e
+            && l == log
+        {
+            landed.push(op);
         }
-        if let Event::Flushed { log: l, op } = *e {
-            if l == log {
-                flushed.push(op);
-            }
+        if let Event::Flushed { log: l, op } = *e
+            && l == log
+        {
+            flushed.push(op);
         }
     }
     (landed, flushed)

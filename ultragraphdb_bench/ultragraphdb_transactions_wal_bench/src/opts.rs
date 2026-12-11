@@ -3,11 +3,11 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! What a run of `wal_bench` is asked to be, and the plan of its sets.
+//! What a run of `ultragraphdb_transactions_wal_bench` is asked to be, and the plan of its sets.
 
-use crate::die::{die, OrDie};
-use longshore::io::Limits;
-use longshore_wal::{LogClass, WalConfig, WalSizes};
+use crate::die::{OrDie, die};
+use longshore_common::io::Limits;
+use ultragraphdb_transactions_wal::{LogClass, WalConfig, WalSizes};
 
 pub(crate) const BLOCK: u32 = 4096;
 
@@ -145,11 +145,7 @@ impl Opts {
     }
 
     pub(crate) fn sets(&self) -> u32 {
-        if self.per_log {
-            self.logs
-        } else {
-            1
-        }
+        if self.per_log { self.logs } else { 1 }
     }
 
     /// Logs a set.

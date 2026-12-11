@@ -7,10 +7,10 @@
 //! planned with the pool and the buffers its tables say.
 
 use super::common::between;
-use hegel::generators as gs;
 use hegel::TestCase;
-use longshore_wal::raw;
-use longshore_wal::{ConfigError, Limits, LogClass, WalConfig, WalSizes};
+use hegel::generators as gs;
+use ultragraphdb_transactions_wal::raw;
+use ultragraphdb_transactions_wal::{ConfigError, Limits, LogClass, WalConfig, WalSizes};
 
 /// The reasons C2 gives for refusing these sizes; empty when it plans
 /// them.
@@ -97,7 +97,7 @@ const WRONGS: [Wrong; 15] = [
 /// thing put wrong, or nothing: so each of C2's limits is met from both
 /// sides, alone. The blocks are ones a backend takes, of 4,096 bytes and
 /// of 8,192, and what is planned is what a backend is built from.
-#[hegel::test(derandomize = true, database = None::<String>, test_cases = 400)]
+#[hegel::test(test_cases = 400)]
 fn the_plan_refuses_or_plans_what_c2_says(tc: TestCase) {
     let wrong = tc.draw(gs::sampled_from(WRONGS.to_vec()));
     let block = tc.draw(gs::sampled_from(vec![4096u32, 8192]));

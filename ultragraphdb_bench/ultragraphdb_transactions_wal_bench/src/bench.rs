@@ -6,15 +6,20 @@
 //! The sets of a run and their logs: how they are built, one turn of
 //! them, an append, and the trims.
 
-use crate::die::{die, OrDie};
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a benchmark reads the wall clock: it measures the log, not a simulation"
+)]
+
+use crate::die::{OrDie, die};
 use crate::opts::{Opts, Trim};
 use crate::sample::{Latencies, Pending};
-use longshore::file::check::Spy;
-use longshore::file::Span;
-use longshore::io::extents::{Extent, Extents};
-use longshore::io::{Completions, Io, Limits};
-use longshore_wal::{Event, Format, Log, Logs, Plain, Refused, WalConfig};
+use longshore_common::io::extents::{Extent, Extents};
+use longshore_common::io::{Completions, Io, Limits};
+use longshore_file::Span;
+use longshore_file::check::Spy;
 use std::time::Instant;
+use ultragraphdb_transactions_wal::{Event, Format, Log, Logs, Plain, Refused, WalConfig};
 
 /// Where the generator of the entries' bodies starts.
 const SEED: u64 = 0x9e37_79b9_7f4a_7c15;

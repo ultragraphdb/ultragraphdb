@@ -7,6 +7,11 @@
 //! was appended, and the latencies counted. Both are made before the
 //! measured loop and take a sample without allocating, however many.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a benchmark reads the wall clock: it measures the log, not a simulation"
+)]
+
 use crate::die::die;
 use std::time::Instant;
 

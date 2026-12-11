@@ -11,13 +11,13 @@
 //! marked for it, so that an opening after a failed sync writes it again.
 
 use crate::append::span_range;
-use crate::entry::{Place, HOLD_SHORT, REPAIRING};
+use crate::entry::{HOLD_SHORT, Place, REPAIRING};
 use crate::logs::Tag;
 use crate::phase::{Job, Leg, Walk};
 use crate::state::{Change, Note, Repair, Slot, Stage};
 use crate::{Format, Log, Logs, Refused, WalError};
-use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
+use longshore_common::io::extents::Extents;
 use longshore_file::{File, FileError, Span};
 
 /// The most spans of an entry that repairs an open log.
@@ -189,10 +189,10 @@ impl<F: Format> Logs<F> {
             return;
         };
         for n in 0..self.jobs.len() {
-            if let Job::Walk(walk) = self.jobs[n] {
-                if !walk.sent {
-                    self.walk_next(io, x, pool, n, walk);
-                }
+            if let Job::Walk(walk) = self.jobs[n]
+                && !walk.sent
+            {
+                self.walk_next(io, x, pool, n, walk);
             }
         }
         if self.repairs == 0 {

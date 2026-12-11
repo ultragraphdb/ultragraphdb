@@ -30,12 +30,16 @@ mod rig;
 mod set;
 
 #[cfg(test)]
+#[expect(
+    clippy::panic,
+    reason = "a test's helper: what it cannot go on from fails the test (UltraGraphDB's lint set has no test exemption)"
+)]
 mod walk;
 
 #[cfg(test)]
 mod common {
-    use hegel::generators as gs;
     use hegel::TestCase;
+    use hegel::generators as gs;
 
     /// A number from `low` to `high`.
     pub fn between(tc: &TestCase, low: u32, high: u32) -> u32 {

@@ -138,13 +138,13 @@ impl Chunks {
             return;
         }
         for chunk in &mut *self.all {
-            if let Chunk::Dropped { slot, barrier: b } = *chunk {
-                if b == barrier {
-                    *chunk = Chunk::Free;
-                    self.free += 1;
-                    self.dropped -= 1;
-                    freed(slot);
-                }
+            if let Chunk::Dropped { slot, barrier: b } = *chunk
+                && b == barrier
+            {
+                *chunk = Chunk::Free;
+                self.free += 1;
+                self.dropped -= 1;
+                freed(slot);
             }
         }
     }

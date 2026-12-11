@@ -1,4 +1,4 @@
-# Change: A replication crate, longshore_vsr
+# Change: A replication crate, ultragraphdb_cluster_vsr
 
 ## Why
 A program that keeps state on several machines needs its copies to agree
@@ -6,13 +6,13 @@ on one order of writes and to survive the loss of some of them. UltraGraphDB
 needs it for its partitions, metadata group and sequencer (stage 8), and
 nothing in longshore offers it. Building it inside the database would tie
 a general mechanism to one user and test it only through the database.
-`openspec/design/VSR Distribution Protocol.md` designs it as a crate of
+`openspec/designs/VSR Distribution Protocol.md` designs it as a crate of
 longshore, generic over what its entries mean, and
-`openspec/design/vsr-checking.md` designs how it is checked. This change
+`openspec/designs/vsr-checking.md` designs how it is checked. This change
 builds the base protocol of that design.
 
 ## What Changes
-- New crate `longshore_vsr`, `publish = false` and not re-exported by the
+- New crate `ultragraphdb_cluster_vsr`, `publish = false` and not re-exported by the
   `longshore` facade until gate G1 passes (`verify-vsr`, a later change):
   - **Groups** of `2f + 1` replicas, or of one, many groups to a core,
     driven from the core's one thread over `Io`, planned at build
@@ -38,10 +38,10 @@ builds the base protocol of that design.
     a replica acts under a mode, and recovery chosen by that marker. `W`
     defaults to 0 and stays there until `verify-vsr` passes G1.
   - **The application's seam:** an entry format extending
-    `longshore_wal`'s `Format` with the protocol's fields; a state machine
+    `ultragraphdb_transactions_wal`'s `Format` with the protocol's fields; a state machine
     the replica hands committed entries to in order; checkpoints the
     application reports and transfers in chunks; no I/O in any of them.
-  - **The journal** is a `longshore_wal` log per replica, one set of logs
+  - **The journal** is a `ultragraphdb_transactions_wal` log per replica, one set of logs
     a core, so one sync covers every group of the core. A restart's report
     from the log decides recovery: a replica with a corrupt entry recovers
     and repairs it before it votes.
@@ -87,7 +87,7 @@ builds the base protocol of that design.
   a fallback if it is not done first.
 - UltraGraphDB, outside this repository: its Round frame needs the group,
   commit and epoch fields the note lists.
-- Affected code: new `crates/longshore_vsr`; the workspace `Cargo.toml`;
-  `scripts/test-explore.sh`, `scripts/test-linux.sh`,
+- Affected code: new `crates/ultragraphdb_cluster_vsr`; the workspace `Cargo.toml`;
+  `scripts/explore.sh`, `scripts/test-linux.sh`,
   `scripts/test-mutants.sh`; `crates/longshore-bench`; `docs/vsr.md`;
   `openspec/project.md` (the crate list).

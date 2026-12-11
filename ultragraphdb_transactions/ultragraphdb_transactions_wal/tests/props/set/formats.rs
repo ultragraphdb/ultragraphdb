@@ -8,13 +8,13 @@
 //! power loss, after a reset to an op of the user's choosing too.
 
 use super::entries::opened_logs;
-use super::rig::{release, Rig, BLOCK, EXTENT};
+use super::rig::{BLOCK, EXTENT, Rig, release};
 use super::{cases, flag, int};
 use hegel::TestCase;
 use longshore_common::io::{Io, Limits};
-use longshore_file::check::{must, some};
 use longshore_file::Span;
-use longshore_wal::{Event, Format, LogClass, Policy, Refused, WalSizes};
+use longshore_file::check::{must, some};
+use ultragraphdb_transactions_wal::{Event, Format, LogClass, Policy, Refused, WalSizes};
 
 /// A body's sum, of 128 bits.
 #[derive(Clone, Copy, Default)]
@@ -146,7 +146,8 @@ impl Format for Odd65Format {
 struct Run {
     count: u8,
     crash: bool,
-    extra: u32,
+    /// Bytes of each entry, its header included.
+    size: u32,
     reset_at: Option<(u64, u128)>,
 }
 
@@ -154,10 +155,11 @@ struct Run {
 /// entries with ops in order; closed or crashed and opened, it reports
 /// them all, and each reads back as it was appended.
 fn round_trip<F: Format>(run: &Run) {
-    let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK))
-        .with_chunks(3)
+    // Entries of up to a chunk, six blocks: four take at most four chunks.
+    let class = LogClass::new(2, 6 * BLOCK, 12 * u64::from(BLOCK))
+        .with_chunks(4)
         .with_entries(16);
-    let sizes = WalSizes::new(6 * u64::from(BLOCK), 6).with_class(class);
+    let sizes = WalSizes::new(6 * u64::from(BLOCK), 8).with_class(class);
     let base = Limits::BASE
         .with_small_buffer_size(1024)
         .with_aligned_buffers(8)
@@ -182,7 +184,7 @@ fn round_trip<F: Format>(run: &Run) {
         }
         None => 0,
     };
-    let sz = u32::try_from(F::HEADER).unwrap_or(BLOCK) + run.extra * 100;
+    let sz = run.size;
     let len = sz.div_ceil(BLOCK) * BLOCK;
     for i in 1..=run.count {
         let ext = some(rig.x.take(), "an extent");
@@ -223,7 +225,13 @@ fn round_trip<F: Format>(run: &Run) {
 
 /// Op `op` of `log` reads back as an entry of `size` bytes with that op,
 /// of log 1, its body filled with `fill`.
-fn read_back<F: Format>(rig: &mut Rig<F>, log: longshore_wal::Log, op: u64, size: u32, fill: u8) {
+fn read_back<F: Format>(
+    rig: &mut Rig<F>,
+    log: ultragraphdb_transactions_wal::Log,
+    op: u64,
+    size: u32,
+    fill: u8,
+) {
     let ext = some(rig.x.take(), "an extent");
     must(
         rig.logs
@@ -251,13 +259,22 @@ fn read_back<F: Format>(rig: &mut Rig<F>, log: longshore_wal::Log, op: u64, size
 /// Either format, one to four entries of up to six blocks, closed or
 /// crashed; the 65-bit format after a reset whose parent needs its 65th
 /// bit.
-#[hegel::test(cases(100), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(100))]
 fn custom_formats_round_trip_across_reopen(tc: TestCase) {
     let full_block = flag(&tc);
+    let header = if full_block {
+        FullBlockFormat::HEADER
+    } else {
+        Odd65Format::HEADER
+    };
+    // As many entries of each length in blocks, and any length within.
+    let blocks = int(&tc, 1, 6);
+    let least = ((blocks - 1) * u64::from(BLOCK) + 1).max(header as u64);
+    let size = int(&tc, least, blocks * u64::from(BLOCK));
     let run = Run {
         count: u8::try_from(int(&tc, 1, 4)).unwrap_or(1),
         crash: flag(&tc),
-        extra: u32::try_from(int(&tc, 0, 5)).unwrap_or(0),
+        size: u32::try_from(size).unwrap_or(BLOCK),
         reset_at: (!full_block).then_some((int(&tc, 0, 9), (1u128 << 64) | 0x1234)),
     };
     if full_block {

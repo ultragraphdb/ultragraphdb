@@ -15,8 +15,8 @@
 use crate::disk::put_pool;
 use crate::logs::{SetState, Tag};
 use crate::phase::Make;
-use crate::record::{put_record, Record};
-use crate::table::{seal_block, start_block, Head};
+use crate::record::{Record, put_record};
+use crate::table::{Head, seal_block, start_block};
 use crate::{Event, Format, Logs, Refused, WalError};
 use longshore_common::io::extents::Extents;
 use longshore_common::io::{Io, OpenFlags};

@@ -36,12 +36,12 @@
 use super::super::drive::{
     EXIT, FLIPPED, FULL, HELD, NAMES, POISONED, POWER, REFUSED, REPAIRED, WAITED,
 };
-use super::super::explore::{check, explore, Scenario, Stepped};
+use super::super::explore::{Scenario, Stepped, check, explore};
+use super::Wal;
 use super::scenarios::{
     bits, changes, crashes, failed_syncs, held, holds, in_flight, quota, reopened, repair_open,
     stale_table, three_logs, torn,
 };
-use super::Wal;
 use longshore_common::sim::choose::Chooser;
 use longshore_common::sim::digest::Digester;
 
@@ -65,8 +65,8 @@ const KEPT: [(&str, u32, u32); 13] = [
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn appends_and_truncations_in_flight_in_any_order_keep_the_contract() {
     static CASES: [usize; 2] = [WAITED, REFUSED];
@@ -77,8 +77,8 @@ fn appends_and_truncations_in_flight_in_any_order_keep_the_contract() {
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn a_power_loss_or_an_exit_at_any_step_keeps_what_was_flushed() {
     static CASES: [usize; 3] = [POWER, EXIT, HELD];
@@ -89,8 +89,8 @@ fn a_power_loss_or_an_exit_at_any_step_keeps_what_was_flushed() {
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn a_hold_is_found_again_until_its_user_ends_it() {
     static CASES: [usize; 3] = [POWER, HELD, REPAIRED];
@@ -110,8 +110,8 @@ fn a_hold_is_found_again_until_its_user_ends_it() {
 /// also passing.
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn a_hold_made_before_a_crash_is_found_again_until_its_user_ends_it() {
     static CASES: [usize; 5] = [POWER, EXIT, POISONED, HELD, REPAIRED];
@@ -128,8 +128,8 @@ fn a_hold_made_before_a_crash_is_found_again_until_its_user_ends_it() {
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn a_failed_sync_poisons_the_set_and_nothing_it_left_is_reported_unless_durable() {
     static CASES: [usize; 1] = [POISONED];
@@ -140,8 +140,8 @@ fn a_failed_sync_poisons_the_set_and_nothing_it_left_is_reported_unless_durable(
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn a_torn_write_poisons_the_set_and_a_write_torn_by_a_power_loss_is_not_taken() {
     static CASES: [usize; 2] = [POWER, POISONED];
@@ -152,8 +152,8 @@ fn a_torn_write_poisons_the_set_and_a_write_torn_by_a_power_loss_is_not_taken() 
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn a_log_removed_added_reset_and_given_a_record_keeps_the_contract_across_a_crash() {
     static CASES: [usize; 2] = [POWER, EXIT];
@@ -164,8 +164,8 @@ fn a_log_removed_added_reset_and_given_a_record_keeps_the_contract_across_a_cras
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn a_dropped_chunk_is_taken_only_once_its_barrier_has_completed() {
     static CASES: [usize; 2] = [POWER, FULL];
@@ -176,8 +176,8 @@ fn a_dropped_chunk_is_taken_only_once_its_barrier_has_completed() {
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn a_flipped_bit_anywhere_holds_a_log_or_leaves_it_whole() {
     static CASES: [usize; 2] = [FLIPPED, HELD];
@@ -188,8 +188,8 @@ fn a_flipped_bit_anywhere_holds_a_log_or_leaves_it_whole() {
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn a_log_found_through_an_older_table_block_leaves_another_logs_chunk_alone() {
     static CASES: [usize; 2] = [FLIPPED, HELD];
@@ -200,8 +200,8 @@ fn a_log_found_through_an_older_table_block_leaves_another_logs_chunk_alone() {
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn a_repair_of_an_open_log_is_durable_when_it_is_reported() {
     static CASES: [usize; 2] = [POISONED, REPAIRED];
@@ -212,8 +212,8 @@ fn a_repair_of_an_open_log_is_durable_when_it_is_reported() {
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn three_logs_in_two_table_blocks_each_keep_their_own_across_a_power_loss() {
     static CASES: [usize; 1] = [POWER];
@@ -224,8 +224,8 @@ fn three_logs_in_two_table_blocks_each_keep_their_own_across_a_power_loss() {
 
 #[test]
 #[cfg_attr(
-    debug_assertions,
-    ignore = "an exploration: run in release by scripts/test-explore.sh"
+    any(not(longshore_explore), longshore_mutant),
+    ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
 )]
 fn logs_found_by_an_opening_append_trim_read_and_reopen() {
     let report = explore(&kept("reopened"));
@@ -234,7 +234,7 @@ fn logs_found_by_an_opening_append_trim_read_and_reopen() {
 
 /// The scenario named `which`, of `ops` operations within `orders`
 /// departures from the first order of completions.
-fn sized(which: &str, ops: u32, orders: u32) -> Wal {
+pub(super) fn sized(which: &str, ops: u32, orders: u32) -> Wal {
     match which {
         "flight" => in_flight(ops, orders),
         "crashes" => crashes(ops, orders),
@@ -263,7 +263,7 @@ fn kept(which: &str) -> Wal {
 }
 
 /// One scenario within bounds given, to choose the bounds kept:
-/// `WAL_MEASURE="crashes 4 1" cargo test -p longshore_wal --release
+/// `WAL_MEASURE="crashes 4 1" cargo test -p ultragraphdb_transactions_wal --release
 /// --test wal_model measure -- --ignored --nocapture`, the scenario, its
 /// operations and its departures from the first order.
 #[test]
@@ -282,7 +282,7 @@ fn measure() {
 
 /// One list of answers an exploration printed, replayed as an ordinary
 /// run that prints every step, to its end:
-/// `WAL_EXPLORE=flight:0,2,1 cargo test -p longshore_wal --release
+/// `WAL_EXPLORE=flight:0,2,1 cargo test -p ultragraphdb_transactions_wal --release
 /// --test wal_model replay -- --ignored --nocapture`, with the
 /// exploration one of those `sized` knows, within the bounds kept for it. A deliberate bug's list is
 /// replayed in a build with its `--cfg longshore_mutant`.
@@ -304,8 +304,9 @@ fn replay() {
     println!("broken: {}; why: {:?}", w.broke(), super::last_failure());
 }
 
-/// A run's digest is the same for the same list of answers, whatever ran
-/// before it on the thread, and another for another list.
+/// A run's digest is the same for the same list of answers, though
+/// another list ran before it on the thread, and another for another
+/// list.
 #[test]
 fn one_list_gives_one_digest_and_another_list_another() {
     let scenario = in_flight(2, 0);

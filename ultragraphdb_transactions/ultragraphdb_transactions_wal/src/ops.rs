@@ -11,8 +11,8 @@
 use crate::entry::Link;
 use crate::state::{Change, Repair, Slot, Stage};
 use crate::{Format, Log, Logs, Refused};
-use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
+use longshore_common::io::extents::Extents;
 
 impl<F: Format> Logs<F> {
     /// Add a log to a free slot of class `class`, with the identity its

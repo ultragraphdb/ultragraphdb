@@ -10,7 +10,7 @@
 mod tests {
     use longshore_common::io::Limits;
     use longshore_common::sim::{DiskConfig, Faults, SimIo};
-    use longshore_wal::check;
+    use ultragraphdb_transactions_wal::check;
 
     fn sim(l: Limits) -> SimIo {
         let mut s = SimIo::new(l, 5, Faults::NONE);
@@ -38,8 +38,10 @@ mod tests {
     fn the_contract_holds_on_the_portable_backend() {
         use longshore_common::io::posix::PosixIo;
         use longshore_file::check::must;
-        let dir =
-            std::env::temp_dir().join(format!("longshore_wal_contract_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "ultragraphdb_transactions_wal_contract_{}",
+            std::process::id()
+        ));
         must(std::fs::create_dir_all(&dir), "the work directory");
         let root = format!("{}/", dir.display());
         check::run_all(&mut |l| must(PosixIo::new(l), "the backend"), &root);

@@ -9,14 +9,14 @@
 //! pool. When the sync completes each log's `flushed` becomes the target
 //! its entry was written with, and every change of an entry takes effect.
 
-use crate::entry::{put_entry, put_link, put_mark, put_target, End, Link};
+use crate::entry::{End, Link, put_entry, put_link, put_mark, put_target};
 use crate::logs::{SetState, Tag};
 use crate::phase::Phase;
 use crate::state::{Change, LogState, Repair, Ride, Slot, Stage};
-use crate::table::{seal_block, start_block, Head};
+use crate::table::{Head, seal_block, start_block};
 use crate::{Format, Logs, WalError};
-use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
+use longshore_common::io::extents::Extents;
 use longshore_file::{File, FileError};
 
 /// Stage a held log's entry as barrier `number` writes it: as it was

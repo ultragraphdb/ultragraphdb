@@ -6,12 +6,12 @@
 //! Changes of a log's entry in the table (contract C10), records (C8),
 //! reads (C9), closing (C12) and poisoning (C11).
 
-use super::rig::{of_log, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, of_log};
 use longshore_common::io::Io;
 use longshore_common::sim::DiskFaults;
-use longshore_file::check::{fail, must};
 use longshore_file::FileError;
-use longshore_wal::{Event, Extents, Log, Refused, WalError};
+use longshore_file::check::{fail, must};
+use ultragraphdb_transactions_wal::{Event, Extents, Log, Refused, WalError};
 
 /// Read op `op` of `log` and give what the read reports, and the bytes.
 fn read(rig: &mut Rig, log: Log, op: u64) -> (Result<u32, WalError>, Vec<u8>) {

@@ -1,0 +1,43 @@
+#
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026. Marvin Hansen. All Rights Reserved.
+#
+# The cargo-fuzz package of ultragraphdb_transactions_wal, run by scripts/fuzz.sh; a member of the fuzz workspace in
+# fuzz/. Its targets came from carverauto/longshore (fuzz/fuzz_targets/wal_*.rs) with the crate.
+
+[package]
+name = "ultragraphdb_transactions_wal_fuzz"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[package.metadata]
+cargo-fuzz = true
+
+[lints]
+workspace = true
+
+[dependencies]
+libfuzzer-sys = { workspace = true }
+# The simulator, on which `wal_open` edits a pool's blocks through the file set.
+longshore_common = { workspace = true, features = ["sim"] }
+longshore_file = { workspace = true, features = ["sim"] }
+# The log's parsers of what it reads from its pool, through the crate's hidden `raw` surface.
+ultragraphdb_transactions_wal = { workspace = true, features = ["sim"] }
+
+# Any bytes as the blocks of a pool: each parser of the opening decodes or refuses them, never a panic.
+[[bin]]
+name = "wal_blocks"
+path = "fuzz_targets/wal_blocks.rs"
+test = false
+doc = false
+bench = false
+
+# A pool's blocks edited by fuzzer-chosen bytes on the simulated disk, then opened: a report, never a panic.
+[[bin]]
+name = "wal_open"
+path = "fuzz_targets/wal_open.rs"
+test = false
+doc = false
+bench = false

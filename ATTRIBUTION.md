@@ -123,6 +123,13 @@ resolve in [Projects](#projects), [Publications](#publications) and [Standards](
 | `gdbmeter` | Metamorphic testing by ternary logic partitioning                                                                         | Borrowed | RM    |
 | `gamera`   | Metamorphic testing by graph-aware data mutations                                                                         | Borrowed | RM    |
 
+### Code taken in
+
+| Slug        | Concept                                                                                                                                                                                         | Kind | Notes |
+|-------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------|-------|
+| `longshore` | The write-ahead log `ultragraphdb_transactions_wal`, moved with its history from longshore's `crates/longshore_wal` (carverauto/longshore#96); its files keep their copyright notices       | Code | —     |
+| `longshore` | The VSR plan (`openspec/changes/add-vsr`) and its design notes (`openspec/designs/VSR Distribution Protocol.md`, `vsr-checking.md`, `vsr-verification.md`), moved from longshore's `openspec/` | Code | —     |
+
 ## Projects
 
 Licences as each project states them on 2026-11-02, read from the project's licence file or licence page.
@@ -146,6 +153,7 @@ Licences as each project states them on 2026-11-02, read from the project's lice
 | `icu4x`          | ICU4X                                  | https://icu4x.unicode.org                        | Unicode-3.0                                                                                                                                               |
 | `iggy`           | Apache Iggy                            | https://iggy.apache.org                          | Apache-2.0                                                                                                                                                |
 | `kafka`          | Apache Kafka                           | https://kafka.apache.org                         | Apache-2.0                                                                                                                                                |
+| `longshore`      | longshore                              | https://github.com/carverauto/longshore          | Apache-2.0                                                                                                                                                |
 | `mgql`           | MGQL                                   | https://github.com/EngineeringSoftware/mgql      | MIT                                                                                                                                                       |
 | `mongodb`        | MongoDB                                | https://www.mongodb.com                          | Community Server: Server Side Public License v1 (SSPL-1.0)                                                                                                |
 | `neo4j`          | Neo4j                                  | https://neo4j.com                                | Community Edition: GPL-3.0. Enterprise Edition: Neo4j commercial licence                                                                                  |

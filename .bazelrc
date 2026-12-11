@@ -44,5 +44,11 @@ build --@rules_rust//rust/settings:extra_rustc_flag=-Coverflow-checks=on
 # empty .clippy.toml.
 build --@rules_rust//rust/settings:clippy.toml=//:clippy.toml
 
+# The explorations of the write-ahead log and its deliberate bugs (`scripts/explore.sh`): in release, every crate
+# built with `--cfg longshore_explore`, which compiles longshore_common's diagnostics out; an exploration takes minutes.
+test:explore -c opt
+test:explore --@rules_rust//rust/settings:extra_rustc_flag=--cfg=longshore_explore
+test:explore --test_timeout=3600
+
 # Allow developers to extend configuration locally (ignored in version control).
 try-import %workspace%/.bazelrc.local

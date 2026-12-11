@@ -41,7 +41,7 @@
 //!   another `born` (C8, C10). A reset keeps the record; a removal takes
 //!   it with the log.
 
-use longshore_wal::{Copies, Event, Log};
+use ultragraphdb_transactions_wal::{Copies, Event, Log};
 
 /// An entry as it was appended: its size and the byte its body is filled
 /// with.
@@ -55,6 +55,8 @@ pub struct Sealed {
     pub kept: Kept,
     pub parent: u128,
     pub identity: u64,
+    /// Its sum: the parent of the entry sealed after it.
+    pub sum: u128,
 }
 
 /// One history a log may have.

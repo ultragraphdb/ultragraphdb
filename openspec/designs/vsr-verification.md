@@ -1,8 +1,8 @@
-# Verifying longshore_vsr: correct, and fast
+# Verifying ultragraphdb_cluster_vsr: correct, and fast
 
 Dec 9, 2026 · @Marvin Hansen · a plan, revised after its first review the same day: nothing here is built
 
-How `longshore_vsr` is shown to be correct and shown to be fast, and in what order its tests are written. It builds on
+How `ultragraphdb_cluster_vsr` is shown to be correct and shown to be fast, and in what order its tests are written. It builds on
 three documents and repeats none of them: `VSR Distribution Protocol.md` (the protocol), `add-vsr`'s `design.md` (the
 contract: V1 to V17, the theorems T1 to T11, the liveness properties L1 to L6, the driver's contract 1 to 7) and
 `vsr-checking.md` (the levels of checking: stateright for the protocol, longshore's explorer for the driver, the
@@ -78,7 +78,7 @@ their data, was weighed and not taken: it would make the machine a large value t
 
 The replica's dispatch is one `statechart!` declaration (`ultrastate_graph`, ultrastate's `docs/ultrastate_graph.md`). Status and mode
 are read from its leaf and kept nowhere else. The declaration below is proposed as the contract's chart for task 0.1;
-its drawing, `crates/longshore_vsr/model/replica.txt`, is what the review reads once it compiles.
+its drawing, `crates/ultragraphdb_cluster_vsr/model/replica.txt`, is what the review reads once it compiles.
 `vsr-checking.md`'s outline is the abridged first version of it.
 
 ### Signals
@@ -321,8 +321,8 @@ How it reads:
 ### The protocol's rules on the graph, checked when the crate compiles
 
 `ultrastate_graph` checks the notation's rules. The protocol's own rules are checked the same way: `const`
-assertions over `replica::GRAPH.rows()` in `crates/longshore_vsr/src/replica/rules.rs`, each stopping the build with a
-message naming the state and the rule, and each with a fixture under `crates/longshore_vsr/tests/fixtures/bin/` that
+assertions over `replica::GRAPH.rows()` in `crates/ultragraphdb_cluster_vsr/src/replica/rules.rs`, each stopping the build with a
+message naming the state and the rule, and each with a fixture under `crates/ultragraphdb_cluster_vsr/tests/fixtures/bin/` that
 breaks it and must be refused, held by a test as `ultrastate_graph`'s own fixtures are.
 
 | Rule | What it says | What it keeps |
@@ -341,7 +341,7 @@ an action that does more than its name.
 
 ### The drawing, and a change to the chart
 
-`cargo test` holds the declaration to `crates/longshore_vsr/model/replica.txt` (`check_drawing`), and
+`cargo test` holds the declaration to `crates/ultragraphdb_cluster_vsr/model/replica.txt` (`check_drawing`), and
 `ULTRASTATE_REDRAW=1` writes it again. A pull request that changes the chart changes the drawing in the same commit,
 and the review reads the drawing's diff beside the declaration's (ultrastate's `docs/ultrastate_graph.md`, *Reviewing a change*). The
 QModel export opens in the reference implementation for a focused view.
@@ -371,7 +371,7 @@ its guard read from that buffer. No change to `ultrastate_graph` is needed for i
 | Plan refusals: a configuration of even size, a duplicate endpoint, a peer-missed timeout not below the view-change timeout, a heartbeat not below the peer-missed timeout, an outbox smaller than the largest step's journal requests and events | `VsrSizes`, `VsrConfig::plan` |
 | Hegel: every message encodes and checks again to itself; any flipped bit is refused; a header's fields are read where the format declares them, for the default format and a 256-byte format of the application's | `vsr::Format`, `Checked` |
 | Fuzz targets for every message's parser, run once in CI before the parser is written | The parsers |
-| The bus conformance suite (`longshore_vsr::check`) against a bus that loses, duplicates, reorders and delays: a message whole or not at all, a held message intact until released, a refused send reported, reachability reported, nothing allocated | `LocalBus` |
+| The bus conformance suite (`ultragraphdb_cluster_vsr::check`) against a bus that loses, duplicates, reorders and delays: a message whole or not at all, a held message intact until released, a refused send reported, reachability reported, nothing allocated | `LocalBus` |
 
 ### Group 2: the protocol core (tasks 2.0 to 2.8)
 
@@ -423,11 +423,11 @@ is at the end of a group, not of a task.
 | Compile | The notation's rules, R1 to R7, the types | `src/replica/rules.rs`; fixtures in `tests/fixtures/bin/` | Every build; the fixtures in every test run |
 | Units | `step` on scripted groups, one test a scenario | `tests/units/` (`vsr_units`) | Every pull request |
 | Properties | Hegel: codecs, `Rows`, positions, the plan, `step` against a reference log | `tests/props/` (`vsr_props`) | Every pull request |
-| Models | stateright over the real replicas, the models of `vsr-checking.md` | `tests/model/` (`vsr_model`), parts of `scripts/test-explore.sh` | Every pull request, in parts, on macOS and in the Linux container |
+| Models | stateright over the real replicas, the models of `vsr-checking.md` | `tests/model/` (`vsr_model`), parts of `scripts/explore.sh` | Every pull request, in parts, on macOS and in the Linux container |
 | Coverage | The models' union over the chart | `tests/cover/` (`vsr_cover`, a process of its own) | Every pull request |
 | Stress | Groups of real replicas from a seed (`vsr-checking.md`, *The stress simulator*) | `tests/sim/` (`vsr_sim`) | A few hundred seeds on every pull request; thousands each night |
-| Driver | longshore's explorer on `SimIo` | `tests/explore/` | `scripts/test-explore.sh` |
-| Bus | `longshore_vsr::check` | `src/check.rs`, `tests/contract/` | Every pull request on `SimIo` and `PosixIo`; `vsr_uring` on Linux |
+| Driver | longshore's explorer on `SimIo` | `tests/explore/` | `scripts/explore.sh` |
+| Bus | `ultragraphdb_cluster_vsr::check` | `src/check.rs`, `tests/contract/` | Every pull request on `SimIo` and `PosixIo`; `vsr_uring` on Linux |
 | Allocation | The guard through every scenario | `tests/alloc/` (`vsr_alloc`) | Every pull request |
 | Fuzzing | Every message's parser; the edge's classification | `fuzz/fuzz_targets/vsr_*` | A minute on a pull request, ten each night |
 | Mutation | `cargo-mutants` over the crate | `scripts/test-mutants.sh` | Changed lines on a pull request; the full run at the end of a group |
@@ -499,7 +499,7 @@ against 215 ns for one shared table, in the same run. So, as a change to `ultras
    past that number, the shards summed by `read` and cleared by `reset`. No allocation; the counts stay exact.
 2. **No counting in explored builds**, which `openspec/project.md` already says of coverage tables
    (`--cfg longshore_explore`) and `ultrastate_graph` does not yet do: it is to read its own `--cfg ultrastate_explore`, which
-   longshore's explorations then set beside theirs. `longshore_wal`'s explorations count today. Coverage is read from
+   longshore's explorations then set beside theirs. `ultragraphdb_transactions_wal`'s explorations count today. Coverage is read from
    coverage runs, which are ordinary builds; explorations and the large stress runs check correctness and count
    nothing.
 
@@ -530,7 +530,7 @@ it finishes sooner on every pull request. The times below are budgets on CI, mea
 | Every pull request | Build with the chart's rules, the fixtures, units, properties, the drawing, the allocation guard, the bus suite on `SimIo` and `PosixIo` | 2 minutes |
 | Every pull request | The coverage run (models at the bounds that reach their named rows) | 3 minutes |
 | Every pull request | The stress simulator, a few hundred seeds | 3 minutes |
-| Every pull request | The models and the driver's exploration, as parts of `scripts/test-explore.sh` beside the other crates' | 10 minutes a part, side by side |
+| Every pull request | The models and the driver's exploration, as parts of `scripts/explore.sh` beside the other crates' | 10 minutes a part, side by side |
 | Every pull request | The deliberate bugs, sharded with the other crates' | Within the existing shares |
 | Each night, and `main` | The stress simulator at thousands of seeds; fuzzing ten minutes a target | No budget a pull request waits on |
 | End of a task group | The full `cargo-mutants` run over the crate | Sharded over machines |
@@ -701,8 +701,8 @@ Examined and left as they are:
 
 - B. Liskov and J. Cowling, *Viewstamped Replication Revisited*, MIT-CSAIL-TR-2012-021, 2012 (`ctx/vr-revisited.pdf`):
   read in full on Dec 9, 2026.
-- `openspec/design/VSR Distribution Protocol.md`, `openspec/design/vsr-checking.md`, `openspec/changes/add-vsr/`
+- `openspec/designs/VSR Distribution Protocol.md`, `openspec/designs/vsr-checking.md`, `openspec/changes/add-vsr/`
   (`design.md`, `proposal.md`, `tasks.md`, `specs/`).
 - ultrastate's `docs/ultrastate_graph.md` and `crates/ultrastate_graph/` (the declaration, its rules, coverage, the drawing);
-  `crates/longshore_wal/src/life.rs` and its coverage run, the one machine declared with it so far.
-- ultrastate's `bench/results/ultrastate_graph_dispatch.md` (dispatch), `bench/results/wal-compared.md` (syncs on the target drives).
+  `crates/ultragraphdb_transactions_wal/src/life.rs` and its coverage run, the one machine declared with it so far.
+- ultrastate's `bench/results/ultrastate_graph_dispatch.md` (dispatch), `ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-compared.md` (syncs on the target drives).

@@ -6,12 +6,12 @@
 //! The rig of the contract suite: one or two sets on a backend, driven by
 //! the caller's loop.
 
-use super::{limits, sizes, BLOCK};
+use super::{BLOCK, limits, sizes};
 use crate::{Event, Format, Log, Logs, Plain, PlainBody, Refused, WalConfig};
 use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::{Completions, Io, Limits};
-use longshore_file::check::{fail, must, some, Spy};
 use longshore_file::Span;
+use longshore_file::check::{Spy, fail, must, some};
 
 const TURNS: u32 = 200_000;
 

@@ -9,11 +9,11 @@
 //! target past what the class holds, an empty log whose sums disagree.
 //! Most are resealed, so that only the set's own checks can refuse them.
 
-use super::rig::{Rig, BLOCK};
+use super::rig::{BLOCK, Rig};
 use super::{flag, int, pick};
 use hegel::TestCase;
 use longshore_file::check::some;
-use longshore_wal::raw;
+use ultragraphdb_transactions_wal::raw;
 
 /// An edit of a pool.
 #[derive(Clone, Copy, Debug)]

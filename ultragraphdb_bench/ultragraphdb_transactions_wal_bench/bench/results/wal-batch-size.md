@@ -1,4 +1,4 @@
-# longshore_wal: how much a sync should cover
+# ultragraphdb_transactions_wal: how much a sync should cover
 
 Measured on 2026-12-07 on `donbot`, a DGX Spark (20 cores, Ubuntu 24.04,
 kernel 7.0.0-1019-nvidia), its Samsung MZALC4T0HBL1 4 TB NVMe under ext4,

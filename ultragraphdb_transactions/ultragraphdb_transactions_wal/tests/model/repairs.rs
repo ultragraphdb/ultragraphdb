@@ -11,10 +11,10 @@
 //! again; the entries beyond it are intact, so the repair reaches the
 //! target and the hold ends (contract C7, as `units/repair.rs` has it).
 
-use super::rig::{opened, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened};
 use longshore_common::io::Io;
 use longshore_file::check::{fail, must};
-use longshore_wal::{Event, Format, Log, Plain, Policy};
+use ultragraphdb_transactions_wal::{Event, Format, Log, Plain, Policy};
 
 /// Entries of the log, ops 1 to `ENTRIES`.
 const ENTRIES: u64 = 5;

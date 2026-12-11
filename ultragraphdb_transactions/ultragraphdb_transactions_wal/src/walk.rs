@@ -15,8 +15,8 @@ use crate::logs::Tag;
 use crate::phase::{Job, Leg, Open, Walk};
 use crate::state::{Note, Slot};
 use crate::{Format, Logs, WalError};
-use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
+use longshore_common::io::extents::Extents;
 use longshore_file::{File, FileError};
 
 /// Whether the walk goes on beyond its log's target: never, but for a
@@ -33,10 +33,10 @@ impl<F: Format> Logs<F> {
     /// are scan buffers, and go on with those that waited for room.
     pub(crate) fn walks_step<IO: Io>(&mut self, io: &mut IO, x: &mut Extents, pool: File) {
         for n in 0..self.jobs.len() {
-            if let Job::Walk(walk) = self.jobs[n] {
-                if !walk.sent {
-                    self.walk_next(io, x, pool, n, walk);
-                }
+            if let Job::Walk(walk) = self.jobs[n]
+                && !walk.sent
+            {
+                self.walk_next(io, x, pool, n, walk);
             }
         }
         let logs = u32::try_from(self.logs.len()).unwrap_or(0);

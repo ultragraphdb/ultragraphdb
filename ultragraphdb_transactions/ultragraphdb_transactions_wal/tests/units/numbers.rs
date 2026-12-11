@@ -9,11 +9,11 @@
 //! verify, as no set wrote it, and its other copy is read; and a number
 //! one below it makes nothing overflow.
 
-use super::probe::{self, forge, TABLE_AT};
-use super::rig::{opened, Rig, BLOCK};
+use super::probe::{self, TABLE_AT, forge};
+use super::rig::{BLOCK, Rig, opened};
 use longshore_common::io::{Io, Op};
 use longshore_file::check::{fail, must};
-use longshore_wal::{Copies, Event, Log, Policy};
+use ultragraphdb_transactions_wal::{Copies, Event, Log, Policy};
 
 /// The first block of slot 0's record, in copy 0 and in copy 1: after the
 /// header and the table's one block, on either side of the chunks.

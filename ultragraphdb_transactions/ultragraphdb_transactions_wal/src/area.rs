@@ -8,13 +8,13 @@
 //! was read, and complete only once a barrier has covered it. It takes no part in where the log begins or
 //! ends.
 
-use crate::geometry::{record_area, RECORD_HEAD};
+use crate::geometry::{RECORD_HEAD, record_area};
 use crate::logs::Tag;
-use crate::record::{put_record, Record};
+use crate::record::{Record, put_record};
 use crate::state::{Change, Slot};
 use crate::{Format, Log, Logs, Refused, WalError};
-use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
+use longshore_common::io::extents::Extents;
 use longshore_file::{File, FileError};
 
 impl<F: Format> Logs<F> {

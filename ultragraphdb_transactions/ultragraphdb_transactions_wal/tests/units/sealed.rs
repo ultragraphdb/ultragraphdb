@@ -10,12 +10,12 @@
 //! flushed, read back and found again.
 
 use super::probe::sum_of;
-use super::rig::{opened, Rig};
-use longshore_common::io::extents::Extent;
+use super::rig::{Rig, opened};
 use longshore_common::io::Io;
-use longshore_file::check::must;
+use longshore_common::io::extents::Extent;
 use longshore_file::Span;
-use longshore_wal::{Event, Format, Log, Plain, PlainBody, Policy, Refused};
+use longshore_file::check::must;
+use ultragraphdb_transactions_wal::{Event, Format, Log, Plain, PlainBody, Policy, Refused};
 
 /// An entry of 300 bytes filled with `fill`, sealed with `op`, `parent`
 /// and `identity`; then `spoil`ed, a byte of it flipped, if given.

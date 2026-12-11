@@ -11,8 +11,8 @@ use crate::logs::Tag;
 use crate::phase::Reading;
 use crate::state::Slot;
 use crate::{Event, Format, Log, Logs, Refused, WalError};
-use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::Io;
+use longshore_common::io::extents::{Extent, Extents};
 use longshore_file::FileError;
 
 impl<F: Format> Logs<F> {

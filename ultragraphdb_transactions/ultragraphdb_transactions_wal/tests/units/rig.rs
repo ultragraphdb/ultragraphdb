@@ -9,10 +9,10 @@
 use longshore_common::io::extents::Extent;
 use longshore_common::io::{Completion, Completions, Io};
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
-use longshore_file::check::Kind;
-use longshore_file::check::{fail, must, Spy};
 use longshore_file::Span;
-use longshore_wal::{
+use longshore_file::check::Kind;
+use longshore_file::check::{Spy, fail, must};
+use ultragraphdb_transactions_wal::{
     Event, Extents, Format, Limits, Log, LogClass, Logs, Plain, PlainBody, Policy, Report,
     WalConfig, WalSizes,
 };

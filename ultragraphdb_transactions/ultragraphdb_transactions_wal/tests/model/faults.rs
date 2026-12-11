@@ -9,12 +9,12 @@
 //! effect; the process ended with its writes kept; and the power lost
 //! again while the pool is being opened.
 
-use super::rig::{opened, BLOCK};
+use super::rig::{BLOCK, opened};
 use super::run::Run;
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::{fail, must};
-use longshore_wal::raw::{part_at, Part};
-use longshore_wal::{Event, Policy, WalError};
+use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::{Event, Policy, WalError};
 
 impl Run {
     /// An entry appended whose write the disk loses, tears or puts
@@ -82,7 +82,7 @@ impl Run {
         let hit = |copy: u32| {
             self.landed.iter().any(|&(at, len)| {
                 (at / block..(at + len).div_ceil(block))
-                    .any(|b| part_at(&self.rig.config, b) == Some(Part::Header(copy)))
+                    .any(|b| self.layout.part(b) == Some(Part::Header(copy)))
             })
         };
         hit(0) && hit(1)

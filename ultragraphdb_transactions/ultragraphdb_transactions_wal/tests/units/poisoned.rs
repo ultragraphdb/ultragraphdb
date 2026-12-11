@@ -11,11 +11,11 @@
 //! what was durable.
 
 use super::probe::{fill, repair_with, sum_of};
-use super::rig::{opened, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened};
 use longshore_common::sim::DiskFaults;
-use longshore_file::check::must;
 use longshore_file::FileError;
-use longshore_wal::{Event, Log, Policy, Refused, WalError};
+use longshore_file::check::must;
+use ultragraphdb_transactions_wal::{Event, Log, Policy, Refused, WalError};
 
 /// A set of two logs, the first with op 1 flushed, poisoned by the failed
 /// sync of the barrier for its op 2; every event taken.

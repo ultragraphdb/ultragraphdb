@@ -4,9 +4,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Names the crate's deliberate bugs to the compiler: each is built by
-//! `--cfg longshore_mutant="..."` (`scripts/test-explore.sh --mutants`),
-//! and an exploration of the log model must find it. Nothing else is
-//! built here.
+//! `--cfg longshore_mutant="..."` beside the bare `--cfg longshore_mutant`
+//! (`scripts/explore.sh --mutants`, through Bazel, whose `BUILD.bazel`
+//! follows this list), and an exploration of the log model must find it.
+//! Nothing else is built here.
 
 /// The deliberate bugs of the write-ahead log, as the requirement *Log
 /// explored* of `model-checking` lists them.
@@ -36,9 +37,14 @@ const MUTANTS: [&str; 21] = [
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
+    // longshore_common's explored build (`--cfg longshore_explore`, which compiles out its diagnostics), read by
+    // the log model's driver too.
+    println!("cargo::rustc-check-cfg=cfg(longshore_explore)");
+    // `none()`: the bare name, given to a bug's build beside the bug's own, by which the tests that hold the log
+    // to its contract are ignored there.
     let names: Vec<String> = MUTANTS.iter().map(|m| format!("\"{m}\"")).collect();
     println!(
-        "cargo::rustc-check-cfg=cfg(longshore_mutant, values({}))",
+        "cargo::rustc-check-cfg=cfg(longshore_mutant, values(none(), {}))",
         names.join(", ")
     );
 }

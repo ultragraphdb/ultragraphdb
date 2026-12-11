@@ -8,11 +8,11 @@
 //! be whole, and an older copy must not win at a later opening over what
 //! the set wrote since.
 
-use super::super::rig::{opened, Rig, BLOCK};
+use super::super::rig::{BLOCK, Rig, opened};
 use super::close;
 use longshore_common::sim::PlacedFault;
-use longshore_file::check::{fail, must, Kind};
-use longshore_wal::{Copies, Event, Log, Policy};
+use longshore_file::check::{Kind, fail, must};
+use ultragraphdb_transactions_wal::{Copies, Event, Log, Policy};
 
 /// A pool made by `setup`, closed, then opened with every read of the
 /// blocks `blocks` failing; what that opening reported. Each failed read

@@ -7,9 +7,9 @@
 //! its entry in the table as it now stands.
 
 use super::{Change, LogState, Note, Slot, Stage};
+use crate::Log;
 use crate::entry::{End, Entry, Link, Place};
 use crate::geometry::Geometry;
-use crate::Log;
 
 impl LogState {
     /// The handle of the log in slot `slot`.

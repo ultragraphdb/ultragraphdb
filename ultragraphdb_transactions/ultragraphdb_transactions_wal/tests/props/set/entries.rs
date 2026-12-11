@@ -6,12 +6,12 @@
 //! Entries of the default format made, appended and read back on the
 //! rig, and the logs an opening reported.
 
-use super::rig::{release, Rig};
-use longshore_common::io::extents::Extent;
+use super::rig::{Rig, release};
 use longshore_common::io::Io;
-use longshore_file::check::{must, some};
+use longshore_common::io::extents::Extent;
 use longshore_file::Span;
-use longshore_wal::{Event, Format, Log, Plain, PlainBody, Report, WalError};
+use longshore_file::check::{must, some};
+use ultragraphdb_transactions_wal::{Event, Format, Log, Plain, PlainBody, Report, WalError};
 
 impl Rig<Plain> {
     /// An entry of `size` bytes in an extent of its own, its body bytes

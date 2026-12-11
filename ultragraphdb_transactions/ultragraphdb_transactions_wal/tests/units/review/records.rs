@@ -7,11 +7,11 @@
 //! `born`, a read of a record copy that fails once, and a record lost in
 //! both copies.
 
-use super::super::rig::{opened, Rig, BLOCK};
+use super::super::rig::{BLOCK, Rig, opened};
 use super::close;
 use longshore_common::sim::PlacedFault;
-use longshore_file::check::{must, Kind};
-use longshore_wal::{Copies, Event, Policy};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{Copies, Event, Policy};
 
 /// R1: a log added to a slot found unreadable has an empty record, then
 /// and at the next opening. The defect the reviewer suspected, barrier

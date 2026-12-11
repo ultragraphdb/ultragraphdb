@@ -9,10 +9,10 @@
 //! own place.
 
 use super::common::{any32, any64, between, flip};
-use hegel::generators as gs;
 use hegel::TestCase;
-use longshore_wal::raw;
-use longshore_wal::{Limits, LogClass, WalConfig, WalSizes};
+use hegel::generators as gs;
+use ultragraphdb_transactions_wal::raw;
+use ultragraphdb_transactions_wal::{Limits, LogClass, WalConfig, WalSizes};
 
 const BLOCKS: [u32; 3] = [512, 4096, 8192];
 
@@ -20,7 +20,7 @@ fn block_size(tc: &TestCase) -> usize {
     tc.draw(gs::sampled_from(BLOCKS.to_vec())) as usize
 }
 
-#[hegel::test(derandomize = true, database = None::<String>)]
+#[hegel::test]
 fn a_record_reads_back_with_its_area_and_a_flipped_bit_is_seen(tc: TestCase) {
     let size = block_size(&tc);
     let room = raw::record_area(u32::try_from(size).unwrap_or(0));
@@ -42,7 +42,7 @@ fn a_record_reads_back_with_its_area_and_a_flipped_bit_is_seen(tc: TestCase) {
     assert_eq!(seen, None, "a flipped bit in byte {at}");
 }
 
-#[hegel::test(derandomize = true, database = None::<String>)]
+#[hegel::test]
 fn a_record_takes_no_area_larger_than_its_block_leaves(tc: TestCase) {
     let size = block_size(&tc);
     let room = raw::record_area(u32::try_from(size).unwrap_or(0)) as usize;
@@ -52,7 +52,7 @@ fn a_record_takes_no_area_larger_than_its_block_leaves(tc: TestCase) {
     assert!(raw::record_put(&mut block, 1, (0, 0), 1, &area[..room]));
 }
 
-#[hegel::test(derandomize = true, database = None::<String>)]
+#[hegel::test]
 fn a_table_block_reads_back_at_its_place_and_a_flipped_bit_is_seen(tc: TestCase) {
     let size = block_size(&tc);
     let barrier = any64(&tc);
@@ -170,7 +170,7 @@ fn mark(tc: &TestCase, f: &mut raw::EntryFields) {
     f[14] = prefix;
 }
 
-#[hegel::test(derandomize = true, database = None::<String>, test_cases = 300)]
+#[hegel::test(test_cases = 300)]
 fn a_logs_entry_reads_back_with_its_chain(tc: TestCase) {
     let (fields, chain, bounds) = extent(&tc);
     let len = raw::entry_len(bounds[0]).unwrap_or(0);
@@ -218,7 +218,7 @@ const OUTS: [Out; 11] = [
     Out::APrefixWithoutAHold,
 ];
 
-#[hegel::test(derandomize = true, database = None::<String>, test_cases = 300)]
+#[hegel::test(test_cases = 300)]
 fn an_entry_out_of_its_bounds_is_not_taken(tc: TestCase) {
     let (mut f, mut chain, mut bounds) = extent(&tc);
     let out = tc.draw(gs::sampled_from(OUTS.to_vec()));
@@ -305,7 +305,7 @@ fn an_entry_with_an_op_no_append_makes_is_no_entry() {
     }
 }
 
-#[hegel::test(derandomize = true, database = None::<String>)]
+#[hegel::test]
 fn an_empty_slots_entry_holds_no_log(tc: TestCase) {
     let quota = between(&tc, 0, 12);
     let bytes = vec![0u8; raw::entry_len(quota).unwrap_or(0)];
@@ -317,8 +317,11 @@ fn an_empty_slots_entry_holds_no_log(tc: TestCase) {
     );
 }
 
+/// A plan of a pool of one class, of blocks of a size the plan takes
+/// (C2: a power of two of at least 4,096 bytes); `None` when the plan
+/// refuses the rest.
 fn config(tc: &TestCase) -> Option<(WalConfig, u32)> {
-    let block = tc.draw(gs::sampled_from(vec![512u32, 4096]));
+    let block = tc.draw(gs::sampled_from(vec![4096u32, 8192]));
     let entry = block * between(tc, 1, 3);
     let class = LogClass::new(between(tc, 1, 5), entry, u64::from(2 * entry + block))
         .with_chunks(between(tc, 2, 4))
@@ -333,7 +336,7 @@ fn config(tc: &TestCase) -> Option<(WalConfig, u32)> {
     WalConfig::plan(limits, sizes).ok().map(|(_, c)| (c, block))
 }
 
-#[hegel::test(derandomize = true, database = None::<String>)]
+#[hegel::test]
 fn a_pool_header_is_its_plans_and_its_formats_alone(tc: TestCase) {
     let (Some((ours, block)), Some((other, other_block))) = (config(&tc), config(&tc)) else {
         return;
@@ -360,7 +363,7 @@ fn a_pool_header_is_its_plans_and_its_formats_alone(tc: TestCase) {
 /// A byte no field of a header holds, set and sealed again, makes a block
 /// `pool_put` does not write: a header is written one way. One class's
 /// fields end at byte 64; the checksum takes the last 8.
-#[hegel::test(derandomize = true, database = None::<String>)]
+#[hegel::test]
 fn a_pool_header_holds_zeros_where_no_field_is(tc: TestCase) {
     let Some((ours, block)) = config(&tc) else {
         return;
@@ -387,28 +390,71 @@ fn a_record_of_no_area_in_the_least_block_reads_back() {
     assert!(!raw::record_put(&mut [0u8; 47], 3, (1, 1), 5, &[]));
 }
 
-#[hegel::test(derandomize = true, database = None::<String>)]
-fn arbitrary_bytes_are_parsed_without_a_panic(tc: TestCase) {
-    let bytes = tc.draw(gs::binary().min_size(0).max_size(9000));
-    if let Some((_, _, area)) = raw::record_get(&bytes, (any32(&tc), between(&tc, 0, 1))) {
-        assert!(area.len() <= bytes.len());
+/// Bytes a parser reads: drawn whole one time in four; else `made`, what
+/// its writer wrote, with up to four bytes drawn over it, half of them in
+/// its first 160, where the fields are, and, if `reseal`, its checksum
+/// made right again three times in four, as the fuzzer `wal_open` makes
+/// it after its edits. So a parser's checks of its fields are met, and
+/// not its checksum's alone.
+fn garbled(tc: &TestCase, mut made: Vec<u8>, reseal: bool) -> Vec<u8> {
+    if between(tc, 0, 3) == 0 {
+        return tc.draw(gs::binary().min_size(0).max_size(9000));
     }
-    let place = [
+    let last = u32::try_from(made.len().saturating_sub(1)).unwrap_or(0);
+    for _ in 0..between(tc, 0, 4) {
+        let within = if tc.draw(gs::booleans()) {
+            last.min(159)
+        } else {
+            last
+        };
+        let at = between(tc, 0, within) as usize;
+        made[at] = tc.draw(gs::integers::<u8>());
+    }
+    if reseal && between(tc, 0, 3) != 0 {
+        raw::reseal(&mut made);
+    }
+    made
+}
+
+/// Each parser, on bytes it did not write (`garbled`), ends without a
+/// panic, and what it takes keeps its bounds.
+#[hegel::test]
+fn arbitrary_bytes_are_parsed_without_a_panic(tc: TestCase) {
+    let place = (any32(&tc), between(&tc, 0, 1));
+    let mut record = vec![0u8; block_size(&tc)];
+    let (seq, born) = (any64(&tc), any64(&tc));
+    let user = tc.draw(gs::binary().max_size(64));
+    assert!(raw::record_put(&mut record, seq, place, born, &user));
+    let record = garbled(&tc, record, true);
+    if let Some((_, _, area)) = raw::record_get(&record, place) {
+        assert!(area.len() <= record.len());
+    }
+    let at = [
         any32(&tc),
         between(&tc, 0, 1),
         between(&tc, 0, 3),
         any32(&tc),
     ];
-    let _: Option<u64> = raw::table_get(&bytes, place);
-    let bounds = [between(&tc, 0, 600), any32(&tc), any32(&tc)];
-    if let Some(Some((_, links))) = raw::entry_get(&bytes, bounds) {
+    let mut table = vec![0u8; block_size(&tc)];
+    assert!(raw::table_start(&mut table, any64(&tc), at));
+    raw::table_seal(&mut table);
+    let table = garbled(&tc, table, true);
+    let _: Option<u64> = raw::table_get(&table, at);
+    let (fields, chain, bounds) = extent(&tc);
+    let mut entry = vec![0u8; raw::entry_len(bounds[0]).unwrap_or(0)];
+    assert!(raw::entry_put(&mut entry, &fields, &chain));
+    let entry = garbled(&tc, entry, false);
+    if let Some(Some((_, links))) = raw::entry_get(&entry, bounds) {
         assert!(links <= bounds[0]);
         for i in 0..links {
-            let (chunk, used) = raw::entry_link(&bytes, i);
+            let (chunk, used) = raw::entry_link(&entry, i);
             assert!(chunk < bounds[1] && used <= bounds[2]);
         }
     }
-    if let Some((ours, _)) = config(&tc) {
-        let _: Option<bool> = raw::pool_check(&bytes, &ours, 7);
+    if let Some((ours, block)) = config(&tc) {
+        let mut header = vec![0u8; block as usize];
+        raw::pool_put(&mut header, &ours, 7);
+        let header = garbled(&tc, header, true);
+        let _: Option<bool> = raw::pool_check(&header, &ours, 7);
     }
 }

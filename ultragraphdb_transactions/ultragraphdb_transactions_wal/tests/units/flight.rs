@@ -13,10 +13,10 @@
 //! change waits for the last one's event to be taken.
 
 use super::probe::fill;
-use super::rig::{of_log, opened, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, of_log, opened};
 use longshore_common::io::{Completion, Io};
-use longshore_file::check::{fail, must, some, Kind, Submitted};
-use longshore_wal::{Event, Log, Policy, Refused, WalError};
+use longshore_file::check::{Kind, Submitted, fail, must, some};
+use ultragraphdb_transactions_wal::{Event, Log, Policy, Refused, WalError};
 
 /// The operation completion `c` answers: the last one submitted with its
 /// token.
@@ -113,19 +113,10 @@ fn a_reset_waits_for_the_logs_writes_in_flight() {
     assert_eq!(events, [Event::Landed { log, op: 1 }, Event::Reset { log }]);
 }
 
-// C10: so does a removal; its change is reported once, and last.
-#[test]
-fn a_removal_waits_for_the_logs_writes_in_flight() {
-    let (events, log) =
-        waits_for_the_write(|rig, log| rig.logs.remove(&mut rig.io, &mut rig.x, log));
-    let removed = events.iter().filter(|e| **e == Event::Removed { log });
-    assert_eq!(removed.count(), 1, "{events:?}");
-    assert_eq!(events.last(), Some(&Event::Removed { log }), "{events:?}");
-}
-
-// C5, C10: a removal waits for every write of the log in flight, "each
-// reporting as its own": op 1's write landed, and `Landed` names op 1, as
-// the holder of its span needs (C5). Ops start at 1: no event names op 0.
+// C5, C10: so does a removal: it waits for every write of the log in
+// flight, "each reporting as its own", and its change is reported once,
+// and last: op 1's write landed, and `Landed` names op 1, as the holder
+// of its span needs (C5). Ops start at 1: no event names op 0.
 #[test]
 fn a_removal_reports_the_write_it_waited_for_as_landed() {
     let (events, log) =

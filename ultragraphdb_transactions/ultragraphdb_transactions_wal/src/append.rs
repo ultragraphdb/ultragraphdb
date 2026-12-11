@@ -10,7 +10,7 @@
 
 use crate::entry::{End, Link, Place};
 use crate::logs::Tag;
-use crate::state::{Change, Note, Slot, NONE};
+use crate::state::{Change, NONE, Note, Slot};
 use crate::{Format, Log, Logs, Refused, WalError};
 use longshore_common::io::extents::Extents;
 use longshore_common::io::{BufId, Io};
@@ -224,10 +224,10 @@ impl<F: Format> Logs<F> {
             let (buf, at, len) = span_range(span);
             let from = F::HEADER.saturating_sub(seen).min(len);
             let to = end.saturating_sub(seen).min(len);
-            if from < to {
-                if let Some(bytes) = io.buf(buf).get(at + from..at + to) {
-                    F::body_add(&mut body, bytes);
-                }
+            if from < to
+                && let Some(bytes) = io.buf(buf).get(at + from..at + to)
+            {
+                F::body_add(&mut body, bytes);
             }
             seen += len;
         }

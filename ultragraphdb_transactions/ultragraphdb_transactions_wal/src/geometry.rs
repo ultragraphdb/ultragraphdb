@@ -9,7 +9,7 @@
 //! anything lie on either side of the chunks, so no one write that lands
 //! in the wrong place covers both. Places are in blocks.
 
-use crate::sizes::{WalSizes, CLASSES_MOST};
+use crate::sizes::{CLASSES_MOST, WalSizes};
 
 /// Blocks of one copy of the pool's header.
 pub(crate) const HEADER_BLOCKS: u32 = 1;

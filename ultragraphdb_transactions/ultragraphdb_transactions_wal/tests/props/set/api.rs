@@ -9,14 +9,14 @@
 //! chain of chunks whose ring is no power of two wraps cleanly.
 
 use super::entries::opened_logs;
-use super::rig::{release, Rig, Shape, BLOCK};
+use super::rig::{BLOCK, Rig, Shape, release};
 use super::{cases, flag, int, int32, pick};
-use hegel::generators as gs;
 use hegel::TestCase;
+use hegel::generators as gs;
 use longshore_common::io::{BufId, Io};
-use longshore_file::check::{must, some};
 use longshore_file::Span;
-use longshore_wal::{Event, Format, Log, LogClass, Plain, Policy, Refused};
+use longshore_file::check::{must, some};
+use ultragraphdb_transactions_wal::{Event, Format, Log, LogClass, Plain, Policy, Refused};
 
 /// A made pool with one log of identity 9, of entries up to four blocks.
 fn with_log() -> (Rig, Log) {
@@ -97,7 +97,7 @@ fn given_back(rig: &mut Rig, log: Log) {
 
 /// Each bad span is refused; and after it, the log takes an entry at
 /// the op it would have taken anyway.
-#[hegel::test(cases(80), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(80))]
 fn bad_spans_never_panic_or_mutate_header(tc: TestCase) {
     let (mut rig, log) = with_log();
     let mut next = 1;
@@ -140,7 +140,7 @@ fn bad_spans_never_panic_or_mutate_header(tc: TestCase) {
 /// each, appends and trims behind itself past many wraps of the ring;
 /// every entry reads back as appended, and after a close the log opens
 /// as it was.
-#[hegel::test(cases(60), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(60))]
 fn non_power_of_two_chunk_ring_cycles_cleanly(tc: TestCase) {
     let quota = int32(&tc, 3, 7);
     let class = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK))

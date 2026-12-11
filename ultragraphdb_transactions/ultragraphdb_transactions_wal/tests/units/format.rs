@@ -6,7 +6,7 @@
 //! The default format (contract C3): a sealed entry checks, and a flipped
 //! bit anywhere in it does not.
 
-use longshore_wal::{Format, Plain, PlainBody};
+use ultragraphdb_transactions_wal::{Format, Plain, PlainBody};
 
 fn sealed(body: &[u8], op: u64, parent: u128, log: u64) -> Vec<u8> {
     let size = u32::try_from(Plain::HEADER + body.len()).unwrap_or(u32::MAX);
@@ -53,15 +53,17 @@ fn a_flipped_bit_anywhere_fails() {
     }
 }
 
+/// Two entries alike but for their bodies have different sums: the
+/// header's sum takes in the body's, so the next entry's parent names the
+/// body it follows, not only the header.
 #[test]
-fn the_sum_is_the_next_entrys_parent() {
-    let first = sealed(b"one", 1, 0, 5);
-    let sum = Plain::sum(&first[..Plain::HEADER]);
-    let second = sealed(b"two", 2, sum, 5);
-    assert_eq!(Plain::parent(&second[..Plain::HEADER]), sum);
-    // Another body gives another sum: the chain names what it follows.
-    let other = sealed(b"uno", 1, 0, 5);
-    assert_ne!(Plain::sum(&other[..Plain::HEADER]), sum);
+fn the_sum_covers_the_body() {
+    let one = sealed(b"one", 1, 0, 5);
+    let uno = sealed(b"uno", 1, 0, 5);
+    assert_ne!(
+        Plain::sum(&one[..Plain::HEADER]),
+        Plain::sum(&uno[..Plain::HEADER])
+    );
 }
 
 #[test]

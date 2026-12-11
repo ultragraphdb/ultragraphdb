@@ -9,13 +9,13 @@
 //! a record and an entry, closes; and opened again, it keeps every entry
 //! that flushed and the record that was set.
 
-use super::edits::{apply, draw_edit, layout, PoolEdit};
+use super::edits::{PoolEdit, apply, draw_edit, layout};
 use super::entries::opened_logs;
-use super::rig::{Rig, Shape, BLOCK};
+use super::rig::{BLOCK, Rig, Shape};
 use super::{cases, flag, ignore, int};
 use hegel::TestCase;
 use longshore_file::check::must;
-use longshore_wal::{Event, LogClass, Policy};
+use ultragraphdb_transactions_wal::{Event, LogClass, Policy};
 
 /// What a log must keep across the second opening: its slot, the op it
 /// must reach, and its record if one was set.
@@ -79,7 +79,7 @@ fn populated(ops: [u8; 2]) -> Rig {
 }
 
 /// Every op `log` was reported with reads back as that op of one log.
-fn reads_back(rig: &mut Rig, log: longshore_wal::Log, first: u64, prefix: u64) {
+fn reads_back(rig: &mut Rig, log: ultragraphdb_transactions_wal::Log, first: u64, prefix: u64) {
     let mut identity = None;
     for op in first..=prefix {
         let back = match rig.read(log, op) {
@@ -153,7 +153,7 @@ fn second_open(rig: &mut Rig, kept: &[Kept]) {
 
 /// One to four edits of a pool of two logs, the fields of its tables and
 /// records most often, at their edges.
-#[hegel::test(cases(200), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(200))]
 fn corrupt_resealed_pools_open_and_persist_cleanly(tc: TestCase) {
     let case = draw_case(&tc);
     let mut rig = populated(case.ops);

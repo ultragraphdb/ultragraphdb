@@ -21,8 +21,8 @@ use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::{Completions, Io, Limits, OpenFlags};
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
 use longshore_file::{Event as FileEvent, FileConfig, FileSizes, Files};
-use longshore_wal::{raw, Event, Format, Log, LogClass, Logs, Plain, PlainBody, Policy, Report};
-use longshore_wal::{WalConfig, WalSizes};
+use ultragraphdb_transactions_wal::{raw, Event, Format, Log, LogClass, Logs, Plain, PlainBody, Policy, Report};
+use ultragraphdb_transactions_wal::{WalConfig, WalSizes};
 
 const BLOCK: u32 = 4096;
 const TURNS: u32 = 100_000;

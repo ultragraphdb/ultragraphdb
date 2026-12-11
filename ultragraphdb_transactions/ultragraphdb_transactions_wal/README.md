@@ -1,15 +1,17 @@
-# longshore_wal
+# ultragraphdb_transactions_wal
 
 A write-ahead log for Rust programs that keep their own state: databases,
 replicated state machines, queues. It writes entries straight from the
 memory they are in, makes many logs durable with one sync, and tells you
 exactly what it found when it opens again after a crash.
 
-> **Status:** built, explored and measured on a real drive; not yet
-> published on crates.io and not yet part of the `longshore` crate. It
-> was built by the OpenSpec change
-> [`add-wal`](../../openspec/changes/archive/2026-12-07-add-wal/), whose
-> `design.md` is its contract.
+> **Status:** built, explored and measured on a real drive. It was built
+> in [longshore](https://github.com/carverauto/longshore) as
+> `longshore_wal` by the OpenSpec change [`add-wal`](docs/add-wal/), whose
+> `design.md` is its contract, and moved here with its history
+> (carverauto/longshore#96). It runs on longshore's generic crates
+> (`longshore_common`, `longshore_file`, `longshore_crc`), and its
+> explorations on longshore's explorer (`longshore_explore`).
 
 ## Features
 
@@ -66,7 +68,7 @@ On a DGX Spark's NVMe drive, whose sync costs about a millisecond:
 
 The drive itself takes 13.1 GB/s. How much one sync should cover, and the
 full set of measurements, are in
-[`bench/results/wal-batch-size.md`](../../bench/results/wal-batch-size.md).
+[`ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-batch-size.md`](../../ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-batch-size.md).
 
 ## How it is tested
 

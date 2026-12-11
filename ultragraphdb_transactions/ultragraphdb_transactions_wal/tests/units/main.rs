@@ -9,6 +9,11 @@ mod area;
 mod change;
 mod chunks;
 mod copies;
+#[expect(
+    clippy::panic,
+    clippy::expect_used,
+    reason = "a test's helper: what it cannot go on from fails the test (UltraGraphDB's lint set has no test exemption)"
+)]
 mod create;
 mod earned;
 mod empty;
@@ -18,7 +23,6 @@ mod format;
 mod formats;
 mod golden;
 mod holds;
-mod life;
 mod limits;
 mod log;
 mod marks;
@@ -26,6 +30,10 @@ mod misread;
 mod mutants;
 mod numbers;
 mod order;
+#[expect(
+    clippy::expect_used,
+    reason = "a test's helper: what it cannot go on from fails the test (UltraGraphDB's lint set has no test exemption)"
+)]
 mod plan;
 mod poisoned;
 mod pr83_report;
@@ -40,13 +48,14 @@ mod repair;
     clippy::let_underscore_must_use,
     clippy::shadow_unrelated,
     clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
     reason = "a review's reproductions of what it found, kept as the reviewer wrote them"
 )]
 mod review;
 mod rig;
 mod room;
 mod sealed;
-mod spied;
 mod surface;
 mod usage;
 mod walk;

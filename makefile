@@ -18,6 +18,7 @@ help:
 	@echo '    make update   	Update rust, pulls from git remote.'
 	@echo '    make test   	Tests across all crates.'
 	@echo '    make property-random	Runs every property test with fresh random seeds, uncached (PROPERTY_RUNS=20).'
+	@echo '    make explore   	Explores the write-ahead log and finds each of its deliberate bugs.'
 	@echo ''
 	@echo ' Local Kubernetes (Apple container, macOS on Apple silicon):'
 	@echo '    make cluster-local   	Creates the cluster, loads the images and deploys deploy/helm/ultragraphdb (CPUS=12 MEMORY=16g PARTITIONS=1).'
@@ -52,6 +53,10 @@ format:
 .PHONY: test
 test:
 	@source scripts/test.sh
+
+.PHONY: explore
+explore:
+	@scripts/explore.sh --mutants
 
 .PHONY: property-random
 property-random:

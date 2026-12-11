@@ -14,7 +14,8 @@
 //! Each property runs a few dozen to a few hundred cases by default, so
 //! that a plain `cargo test` stays short. `HEGEL_TEST_CASES=<n>` runs `n`
 //! cases of each instead, and `HEGEL_SEED=<s>` draws them from seed `s`
-//! in place of the one derived from the test's name.
+//! in place of a random one, or of the one derived from the test's name
+//! under `HEGEL_DERANDOMIZE=true`.
 
 mod api;
 mod chaos;

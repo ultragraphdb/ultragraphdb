@@ -8,13 +8,13 @@
 //! it writes again of what it took.
 
 use super::probe::{
-    block_of, chunk_reads, close, closed, fill, flip, forge, newest_table, repair_with, rewritten,
-    unconfirmed, unreadable, with_wide_log, written, ENTRY_AT,
+    ENTRY_AT, block_of, chunk_reads, close, closed, fill, flip, forge, newest_table, repair_with,
+    rewritten, unconfirmed, unreadable, with_wide_log, written,
 };
-use super::rig::{opened, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened};
 use longshore_common::sim::PlacedFault;
 use longshore_file::check::Kind;
-use longshore_wal::{Copies, Event, Policy};
+use ultragraphdb_transactions_wal::{Copies, Event, Policy};
 
 // C7: every entry a repair's walk takes above `F` is written again in place.
 #[test]

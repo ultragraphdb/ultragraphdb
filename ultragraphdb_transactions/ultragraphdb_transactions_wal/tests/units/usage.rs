@@ -5,10 +5,10 @@
 
 //! `usage()`: each field against what its doc says it counts.
 
-use super::probe::{closed, flip, TABLE_AT};
-use super::rig::{opened, sizes, Rig, BLOCK};
-use longshore_file::check::{must, Kind};
-use longshore_wal::{Event, Policy, Refused};
+use super::probe::{TABLE_AT, closed, flip};
+use super::rig::{BLOCK, Rig, opened, sizes};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{Event, Policy, Refused};
 
 // A slot holds a log from the call that adds it, and while the log is
 // held.

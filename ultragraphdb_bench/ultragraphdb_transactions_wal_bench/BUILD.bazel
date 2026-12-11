@@ -1,0 +1,19 @@
+#
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026. Marvin Hansen. All Rights Reserved.
+#
+
+load("@crates//:defs.bzl", "all_crate_deps", "lint_config")
+load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
+
+# The benchmark of the write-ahead log (`docs/wal.md` of ultragraphdb_transactions_wal, bench/results/), run with
+# `bazel run -c opt`, never as a test.
+rust_binary(
+    name = "ultragraphdb_transactions_wal_bench",
+    srcs = glob(["src/**/*.rs"]),
+    crate_root = "src/main.rs",
+    lint_config = lint_config(),
+    tags = ["bench"],
+    visibility = ["//visibility:public"],
+    deps = all_crate_deps(normal = True),
+)

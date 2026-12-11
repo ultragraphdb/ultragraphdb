@@ -1,6 +1,6 @@
 ## Context
-`openspec/design/VSR Distribution Protocol.md` (the note) designs
-replication for longshore; `openspec/design/vsr-checking.md` (the checking
+`openspec/designs/VSR Distribution Protocol.md` (the note) designs
+replication for longshore; `openspec/designs/vsr-checking.md` (the checking
 note) designs how it is checked. This change builds the base protocol:
 everything in the note but the fast path. It rests on `add-wal` for the
 journal and on `add-statechart` for the replica's dispatch and coverage.
@@ -70,7 +70,7 @@ and where each is met.
   its settings. So the same inputs give the same outputs, a run is
   replayed from its seed, and the code that ships is the code that
   stateright explores and the stress simulator drives
-  (`vsr-checking.md`). The driver alone touches a bus, a `longshore_wal`
+  (`vsr-checking.md`). The driver alone touches a bus, a `ultragraphdb_transactions_wal`
   set and `Io`.
 - **The replica is a statechart.** Its states, transitions and branches are
   one `statechart!` declaration (`add-statechart`, now done), which gives
@@ -78,7 +78,7 @@ and where each is met.
   declaration proposed for task 0.1, the rules of the protocol checked on
   its graph when the crate compiles, and how the chart and the types keep
   wrong states unrepresentable, are in
-  `openspec/design/vsr-verification.md`.
+  `openspec/designs/vsr-verification.md`.
 - **One journal set a core.** Every replica on a core keeps its log in the
   core's one `Logs` set, so one sync covers every group of the core. The
   same set's poisoning takes every replica of the core down together,
@@ -416,14 +416,14 @@ fn step(&mut self, input: Input<'_>, out: &mut Outputs)
 |---|---|
 | A message, its header checked | the bus |
 | A tick | the driver's clock, at a fixed period |
-| A journal completion: appended, flushed through an op, a record durable, an entry read, the log opened with its report | `longshore_wal` |
+| A journal completion: appended, flushed through an op, a record durable, an entry read, the log opened with its report | `ultragraphdb_transactions_wal` |
 | A peer reachable or unreachable | the bus |
 | A call: `submit`, `checkpointed`, a checkpoint chunk, `reconfigure`, `declare_loss` | the application |
 
 | Output | To |
 |---|---|
 | A message to a replica, or to all | the bus |
-| A journal request: append, read, set the record, truncate, trim, reset, repair, remove | `longshore_wal` |
+| A journal request: append, read, set the record, truncate, trim, reset, repair, remove | `ultragraphdb_transactions_wal` |
 | An event (V15) | the application |
 
 `step` does nothing else: no I/O, no clock, no allocation, no source of
@@ -648,7 +648,7 @@ contract above. None is open.
 
 The contract read again beside the paper, section by section, and against
 itself, while writing its verification plan
-(`openspec/design/vsr-verification.md`, which holds the failure each gap
+(`openspec/designs/vsr-verification.md`, which holds the failure each gap
 allowed). Each gap is closed in the contract.
 
 | # | Gap | Paper | Where it is met |

@@ -13,10 +13,10 @@
 use super::model::{Held, Version};
 use super::rig::opened;
 use super::run::Run;
-use longshore_common::io::{Io, Op};
+use longshore_common::io::Io;
 use longshore_file::check::{fail, must};
-use longshore_wal::raw::{part_at, Part};
-use longshore_wal::{Copies, Event, Log, Policy, Report};
+use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::{Copies, Event, Log, Policy, Report};
 
 impl Run {
     /// Close the pool, ready for a bit of it to be flipped.
@@ -62,7 +62,7 @@ impl Run {
     /// record. One table block a class, as in every pool a run plans.
     pub fn holdable_at(&mut self, at: u64) -> u8 {
         let block = at / u64::from(self.rig.block);
-        let part = part_at(&self.rig.config, block);
+        let part = self.layout.part(block);
         if let Some(Part::Table(_, index)) = part {
             let (first, count) = self.classes[index as usize];
             return (first..first + count).fold(0, |mask, s| mask | 1 << s);
@@ -87,15 +87,7 @@ impl Run {
         let extent = self.reader();
         let mut holds = false;
         for op in now.first..=now.last() {
-            let from = self.rig.io.submitted();
-            let _: Option<u32> = self.read_now(log, op, extent);
-            let read = self.rig.io.since(from).find_map(|sent| {
-                if let Op::FileRead { len, file_off, .. } = sent.op() {
-                    Some((file_off, u64::from(len)))
-                } else {
-                    None
-                }
-            });
+            let read = self.entry_span(s, log, op, extent);
             holds |= read.is_some_and(|(off, len)| (off..off + len).contains(&at));
         }
         self.reader_done(extent);
@@ -136,6 +128,7 @@ impl Run {
             self.slots[s].found(None, Version::NONE, None);
             return;
         }
+        self.table_entry_bounded(s, &report, flipped, !self.flipped);
         if report.held() {
             self.held_by_flip(s, &report, holdable, flipped);
             // What is found reads back, whatever version of the table
@@ -172,11 +165,11 @@ impl Run {
             let whole = prefix == now.last() && report.first() == now.first;
             assert!(
                 whole,
-                "{flipped}: slot {s} opened as {report:?}, not {now:?}"
+                "{flipped}: slot {s} opened as {report:?}, not {now:?} (W3)"
             );
             assert!(
                 self.reads_as(log, &now, prefix),
-                "{flipped}: slot {s} reads otherwise"
+                "{flipped}: slot {s} reads otherwise (W4)"
             );
             let mut version = now;
             version.record = self.record_of(log);
@@ -241,8 +234,16 @@ impl Run {
             let Some(size) = self.read_now(log, op, extent) else {
                 fail(format_args!("{what}: op {op} of a held log's prefix"));
             };
-            // An entry of a header alone has no byte of a body to tell.
-            let fill = (size > 64).then(|| self.rig.io.buf(extent.buf())[64]);
+            // An entry of a header alone has no byte of a body to tell; a
+            // body is one fill throughout, as `ops.rs` writes it.
+            let body = &self.rig.io.buf(extent.buf())[64..size as usize];
+            let fill = body.first().copied();
+            if !body.iter().all(|&b| Some(b) == fill) {
+                fail(format_args!(
+                    "{what}: op {op} of slot {s} reads as a body of mixed bytes, which was \
+                     never appended (W4)"
+                ));
+            }
             let appended = self.slots[s]
                 .archive
                 .iter()

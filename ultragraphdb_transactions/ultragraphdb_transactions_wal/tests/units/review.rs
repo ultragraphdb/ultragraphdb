@@ -25,7 +25,7 @@ mod unread;
 
 use super::rig::Rig;
 use longshore_file::check::must;
-use longshore_wal::{Event, Log};
+use ultragraphdb_transactions_wal::{Event, Log};
 
 fn close(rig: &mut Rig) -> Vec<Event> {
     must(rig.logs.close(&mut rig.io, &mut rig.x), "close");

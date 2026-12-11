@@ -8,7 +8,9 @@
 # bytes written directly and then synced, by the size of the batch, and
 # the log's at the same sizes. Run on the machine whose drive is measured.
 #
-#   batch.sh <dir of file_bench and wal_bench> <work dir on the drive> [part...]
+#   batch.sh <dir of file_bench and ultragraphdb_transactions_wal_bench> <work dir on the drive> [part...]
+#
+# file_bench is longshore's (carverauto/longshore), built there.
 #
 # Parts: control (does the drive treat zeros as other bytes), drive (the
 # yardstick), wal-batch (the log, a sync for a batch of a chosen size),
@@ -41,14 +43,14 @@ drive() {
         sed "s/^{/{\"part\":\"drive\",/"
 }
 
-# One row of wal_bench: $1 logs, entries of $2 bytes, $3 in flight, a
+# One row of ultragraphdb_transactions_wal_bench: $1 logs, entries of $2 bytes, $3 in flight, a
 # window of $4 entries, a log's room in chunks of $5 bytes (four of them),
 # and what else the row is to have.
 wal() {
     sleep "$rest"
     logs=$1 entry=$2 depth=$3 window=$4 chunk=$5
     shift 5
-    "$bin/wal_bench" --backend "${BACKEND:-uring}" --logs "$logs" --entry "$entry" \
+    "$bin/ultragraphdb_transactions_wal_bench" --backend "${BACKEND:-uring}" --logs "$logs" --entry "$entry" \
         --depth "$depth" --window "$window" --chunk "$chunk" --quota 4 \
         --secs "$secs" --runs 1 --dir "$work" "$@" |
         sed "s/^{/{\"part\":\"$part\",/"

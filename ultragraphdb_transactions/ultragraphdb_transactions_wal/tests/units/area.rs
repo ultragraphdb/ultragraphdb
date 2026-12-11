@@ -7,10 +7,12 @@
 //! the record's own 40 bytes and its checksum. A record of exactly that
 //! is written whole and found again; one byte more is refused.
 
-use super::rig::{limits, opened, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, limits, opened};
 use longshore_common::io::Io;
 use longshore_file::check::must;
-use longshore_wal::{Copies, Event, Limits, LogClass, Plain, Policy, Refused, WalSizes};
+use ultragraphdb_transactions_wal::{
+    Copies, Event, Limits, LogClass, Plain, Policy, Refused, WalSizes,
+};
 
 /// A record that fills its area, every byte of it telling where it lies.
 fn full(len: u32) -> Vec<u8> {

@@ -9,13 +9,15 @@
 //! may be (W3, W4, W10, W12).
 
 use super::model::{Held, Version};
+use super::ops::HEADER;
 use super::rig::opened;
 use super::run::Run;
 use super::world::Campaign;
 use longshore_common::io::extents::Extent;
-use longshore_common::io::Io;
+use longshore_common::io::{Io, Op};
 use longshore_file::check::{fail, must};
-use longshore_wal::{Copies, Event, Log, Policy, Report};
+use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::{Copies, Event, Format, Log, Plain, Policy, Report};
 
 impl Run {
     /// A buffer to read an entry into: an explored run's own, or a free
@@ -60,6 +62,86 @@ impl Run {
                 None
             }
         })
+    }
+
+    /// The `flushed` and target an opening read from slot `s`'s entry in
+    /// the table, held to what the model knows of them without the set:
+    /// `flushed` at most the target, the target at most the last op the
+    /// slot's log ever had, and, read from both copies, at least the
+    /// highest op it reported flushed (C6). A copy read alone may be older
+    /// than the flushes reported: `newest` false.
+    pub fn table_entry_bounded(&self, s: usize, report: &Report, what: &str, newest: bool) {
+        let slot = &self.slots[s];
+        let sealed = slot.archive.iter().filter(|e| e.identity == slot.identity);
+        let top = sealed
+            .map(|e| e.op)
+            .chain(slot.versions.iter().map(Version::last))
+            .max()
+            .unwrap_or(0);
+        let floor = (0..slot.versions.len())
+            .map(|i| slot.flushed_of(i))
+            .min()
+            .unwrap_or(0);
+        let read_newest = newest && report.table() == Copies::Two;
+        assert!(
+            report.flushed() <= report.target()
+                && report.target() <= top
+                && (!read_newest || report.target() >= floor),
+            "{what}: slot {s}'s table entry holds flushed {} and target {}: the log's last op \
+             was at most {top}, and {floor} was reported flushed (C6)",
+            report.flushed(),
+            report.target()
+        );
+    }
+
+    /// Where op `op` of slot `s`'s log lies in the pool: the bytes the set
+    /// reads it from, held to what is there. They lie in chunks (C4), and
+    /// what they hold is the entry the model has at `op`, whole, sealed
+    /// at `op` as the slot's log's; a location the set has wrong reads as
+    /// another entry, or none. `None` when the read does not complete.
+    pub fn entry_span(
+        &mut self,
+        s: usize,
+        log: Log,
+        op: u64,
+        extent: Extent,
+    ) -> Option<(u64, u64)> {
+        let from = self.rig.io.submitted();
+        let size = self.read_now(log, op, extent)?;
+        let reads: Vec<(u64, u64)> = self
+            .rig
+            .io
+            .since(from)
+            .filter_map(|sent| {
+                if let Op::FileRead { len, file_off, .. } = sent.op() {
+                    Some((file_off, u64::from(len)))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let block = u64::from(self.rig.block);
+        let layout = self.layout;
+        let in_chunks = |&(at, len): &(u64, u64)| {
+            (at / block..(at + len).div_ceil(block))
+                .all(|b| matches!(layout.part(b), Some(Part::Chunk(_))))
+        };
+        let bytes = &self.rig.io.buf(extent.buf())[..size as usize];
+        let (header, body) = bytes.split_at(HEADER.min(bytes.len()));
+        let kept = self.slots[s].now().entry(op);
+        let whole = kept.is_some_and(|(k, fill)| k == size && body.iter().all(|&b| b == fill))
+            && header.len() == HEADER
+            && Plain::header_holds(header)
+            && Plain::op(header) == op
+            && Plain::log(header) == self.slots[s].identity;
+        match reads.as_slice() {
+            [read] if whole && in_chunks(read) => Some(*read),
+            _ => fail(format_args!(
+                "{}: op {op} of slot {s}, which the model has as {kept:?}, read from {reads:?} \
+                 as {size} bytes (C4, W4)",
+                self.what
+            )),
+        }
     }
 
     /// Read every op of `version` through `prefix` and compare it with
@@ -249,6 +331,7 @@ impl Run {
             self.slots[s].found(None, Version::NONE, None);
             return;
         };
+        self.table_entry_bounded(s, &report, &self.what.clone(), true);
         self.hold_allowed(s, &report, was, strict);
         if report.held() {
             self.mark(super::drive::HELD);
@@ -272,13 +355,13 @@ impl Run {
         let found = self.history((s, log), &report, &candidates);
         let Some(mut version) = found else {
             fail(format_args!(
-                "{}: slot {s} opened as {report:?}, which is none of {candidates:?}",
+                "{}: slot {s} opened as {report:?}, which is none of {candidates:?} (W3, W4)",
                 self.what
             ));
         };
         assert!(
             !same || (prefix == version.last() && report.held() == was.is_some()),
-            "{}: slot {s} opened as {report:?} with nothing done since it was {version:?}, held {was:?}",
+            "{}: slot {s} opened as {report:?} with nothing done since it was {version:?}, held {was:?} (C7)",
             self.what
         );
         let keep_n = usize::try_from(prefix + 1 - version.first).unwrap_or(0);

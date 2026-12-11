@@ -3,16 +3,21 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! One run of `wal_bench`: the warm-up, the measured window, the opening,
+//! One run of `ultragraphdb_transactions_wal_bench`: the warm-up, the measured window, the opening,
 //! and what it prints.
 
-use crate::bench::{build, Bench};
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a benchmark reads the wall clock: it measures the log, not a simulation"
+)]
+
+use crate::bench::{Bench, build};
 use crate::die::OrDie;
 use crate::opts::Opts;
-use longshore::io::alloc_guard::sealed;
-use longshore::io::{Io, Limits};
-use longshore_wal::{Event, Policy, WalConfig};
+use longshore_common::io::alloc_guard::sealed;
+use longshore_common::io::{Io, Limits};
 use std::time::{Duration, Instant};
+use ultragraphdb_transactions_wal::{Event, Policy, WalConfig};
 
 /// What the measured window took, beside what the bench counted.
 #[derive(Clone, Copy)]

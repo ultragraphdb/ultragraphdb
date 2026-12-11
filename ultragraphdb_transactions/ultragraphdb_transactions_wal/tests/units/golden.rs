@@ -7,7 +7,7 @@
 //! build is read by the next only if every field of `Plain` stays where
 //! the layout puts it and both checksums stay what they are.
 
-use longshore_wal::{Format, Plain, PlainBody};
+use ultragraphdb_transactions_wal::{Format, Plain, PlainBody};
 
 const OP: u64 = 0x1122_3344_5566_7788;
 const PARENT: u64 = 0x0A0B_0C0D_0E0F_1011;

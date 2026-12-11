@@ -11,62 +11,67 @@
 //! (`model`): on a clean disk nothing fails, no `Landed` or `Flushed` is
 //! of op 0, every read brings in its op as appended, a refused append
 //! leaves the caller's header as it was, and an opening finds what the
-//! model has.
+//! model has: after a close all of it, after a crash what was told
+//! flushed.
 
 use super::model::{State, Told, Tracked};
-use super::rig::{release, Rig, Shape, BLOCK};
-use super::{cases, flag, ignore, int, pick};
-use hegel::generators as gs;
+use super::rig::{BLOCK, Rig, Shape, release};
+use super::{cases, flag, int, pick};
 use hegel::TestCase;
-use longshore_common::io::extents::Extent;
+use hegel::generators as gs;
 use longshore_common::io::Io;
+use longshore_common::io::extents::Extent;
 use longshore_file::Span;
-use longshore_wal::{Event, Format, LogClass, Plain};
 use std::collections::BTreeMap;
+use ultragraphdb_transactions_wal::{Event, Format, LogClass, Plain};
 
-/// The slot a step acts on: the first most often, so that steps meet on
-/// one log; any of the four at times.
-fn slot(tc: &TestCase) -> usize {
-    pick(tc, &[0usize, 0, 0, 1, 1, 2, 3])
+/// The slot a step acts on: one the model has a log in seven times in
+/// eight, so that steps meet on logs; else any of the four, the first
+/// most often.
+fn slot(tc: &TestCase, st: &State) -> usize {
+    let held: Vec<usize> = (0..4).filter(|&s| st.logs[s].is_some()).collect();
+    if held.is_empty() || int(tc, 0, 7) == 0 {
+        return pick(tc, &[0usize, 0, 0, 1, 1, 2, 3]);
+    }
+    pick(tc, &held)
 }
 
 fn byte(tc: &TestCase) -> u8 {
     tc.draw(gs::integers::<u8>())
 }
 
-/// The steps, by number, appends, turns without taking events and
+/// The steps, by number, appends, reads, turns without taking events and
 /// truncations drawn more often than the rest.
-const STEPS: [u8; 17] = [0, 1, 1, 1, 2, 3, 3, 4, 5, 6, 6, 7, 8, 9, 10, 11, 12];
+const STEPS: [u8; 21] = [
+    0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 5, 5, 5, 6, 6, 7, 8, 9, 10, 11, 12,
+];
 
 /// Draw one step and take the set through it.
 fn step(tc: &TestCase, st: &mut State) {
+    let s = slot(tc, st);
     match pick(tc, &STEPS) {
         0 => add(st, flag(tc), int(tc, 1, 500)),
         1 => {
-            let (s, size, spans) = (slot(tc), int(tc, 64, 8192), int(tc, 1, 3));
+            let (size, spans) = (int(tc, 64, 8192), int(tc, 1, 3));
             append_extents(st, s, size as u32, spans as u32, byte(tc));
         }
-        2 => append_page(st, slot(tc), int(tc, 64, 4096) as u32, byte(tc)),
+        2 => append_page(st, s, int(tc, 64, 4096) as u32, byte(tc)),
         3 => turns(st, int(tc, 1, 5) as usize, flag(tc)),
         4 => {
             let events = st.rig.settle();
             st.check_events(&events);
             st.check_all_told();
         }
-        5 => read(st, slot(tc), int(tc, 0, 8), flag(tc)),
+        5 => read(st, s, int(tc, 0, 8), flag(tc)),
         // Keeping nothing, the edge, a third of the time.
-        6 => truncate(st, slot(tc), pick(tc, &[0, 0, 0, 1, 2, 3, 4, 5, 6])),
-        7 => trim(st, slot(tc), int(tc, 1, 6)),
+        6 => truncate(st, s, pick(tc, &[0, 0, 0, 1, 2, 3, 4, 5, 6])),
+        7 => trim(st, s, int(tc, 1, 6)),
         8 => {
             let after = pick(tc, &[0u64, 1, 5, 20, u64::MAX - 5, u64::MAX - 2]);
-            reset(st, slot(tc), after);
+            reset(st, s, after);
         }
-        9 => {
-            if let Some(log) = st.handle(slot(tc)) {
-                ignore(st.rig.logs.remove(&mut st.rig.io, &mut st.rig.x, log));
-            }
-        }
-        10 => set_record(st, slot(tc), int(tc, 0, 96) as usize, byte(tc)),
+        9 => remove(st, s),
+        10 => set_record(st, s, int(tc, 0, 96) as usize, byte(tc)),
         11 => st.reopen(true, false, flag(tc)),
         _ => st.reopen(false, flag(tc), flag(tc)),
     }
@@ -149,7 +154,7 @@ fn stage(rig: &mut Rig, full: &[u8], blocks: u32, n: u32) -> (Vec<Extent>, Optio
 fn submit(
     st: &mut State,
     s: usize,
-    handle: longshore_wal::Log,
+    handle: ultragraphdb_transactions_wal::Log,
     sz: u32,
     full: &[u8],
     spans: &[Span],
@@ -168,7 +173,7 @@ fn submit(
             if let Some(t) = st.logs[s].as_mut() {
                 let body = full[Plain::HEADER..sz as usize].to_vec();
                 let _: Option<(u32, Vec<u8>)> = t.entries.insert(op, (sz, body));
-                t.told.appended = op;
+                t.told.append(op);
             }
         }
         Err(refused) => {
@@ -208,7 +213,7 @@ fn append_page(st: &mut State, s: usize, size: u32, tag: u8) {
     if let Ok(op) = appended {
         if let Some(t) = st.logs[s].as_mut() {
             let _: Option<(u32, Vec<u8>)> = t.entries.insert(op, (sz, body));
-            t.told.appended = op;
+            t.told.append(op);
         }
         let events = st.rig.settle();
         st.check_events(&events);
@@ -229,12 +234,17 @@ fn turns(st: &mut State, n: usize, drain: bool) {
     }
 }
 
-/// Read the op `off` past the log's beginning (or its last), waited for
-/// unless `leave`.
+/// Read the op `off` past the log's beginning (or its last): once what
+/// is in flight has settled, and waited for; or, if `leave`, as things
+/// are, and left in flight.
 fn read(st: &mut State, s: usize, off: u64, leave: bool) {
     let Some(log) = st.handle(s) else {
         return;
     };
+    if !leave {
+        let events = st.rig.settle();
+        st.check_events(&events);
+    }
     let (Ok(begin), Ok(last)) = (st.rig.logs.beginning(log), st.rig.logs.last(log)) else {
         return;
     };
@@ -279,11 +289,10 @@ pub(super) fn truncate(st: &mut State, s: usize, keep: u64) {
         .logs
         .truncate(&mut st.rig.io, &mut st.rig.x, log, after)
         .is_ok()
+        && let Some(t) = st.logs[s].as_mut()
     {
-        if let Some(t) = st.logs[s].as_mut() {
-            t.entries.retain(|&k, _| k <= after);
-            t.told.cut(after);
-        }
+        t.entries.retain(|&k, _| k <= after);
+        t.told.truncate = Some(after);
     }
 }
 
@@ -304,10 +313,9 @@ pub(super) fn trim(st: &mut State, s: usize, n: u64) {
         .logs
         .trim(&mut st.rig.io, &mut st.rig.x, log, through)
         .is_ok()
+        && let Some(t) = st.logs[s].as_mut()
     {
-        if let Some(t) = st.logs[s].as_mut() {
-            t.entries.retain(|&k, _| k > through);
-        }
+        t.entries.retain(|&k, _| k > through);
     }
 }
 
@@ -325,11 +333,27 @@ pub(super) fn reset(st: &mut State, s: usize, after: u64) {
         .logs
         .reset(&mut st.rig.io, &mut st.rig.x, log, after, 0x1234_5678)
         .is_ok()
+        && let Some(t) = st.logs[s].as_mut()
     {
-        if let Some(t) = st.logs[s].as_mut() {
-            t.entries.clear();
-            t.told.reset = Some((after, t.told.appended));
-        }
+        t.entries.clear();
+        t.told.reset = Some((after, t.told.appended));
+    }
+}
+
+/// Remove the log: once taken, the model vouches for none of its entries,
+/// as a crash may find it gone before `Removed` is told.
+fn remove(st: &mut State, s: usize) {
+    let Some(log) = st.handle(s) else {
+        return;
+    };
+    if st
+        .rig
+        .logs
+        .remove(&mut st.rig.io, &mut st.rig.x, log)
+        .is_ok()
+        && let Some(t) = st.logs[s].as_mut()
+    {
+        t.entries.clear();
     }
 }
 
@@ -344,22 +368,21 @@ fn set_record(st: &mut State, s: usize, len: usize, fill: u8) {
         .logs
         .set_record(&mut st.rig.io, &mut st.rig.x, log, &data)
         .is_ok()
+        && let Some(t) = st.logs[s].as_mut()
     {
-        if let Some(t) = st.logs[s].as_mut() {
-            t.fresh = false;
-            t.possible_records.push(data);
-        }
+        t.fresh = false;
+        t.possible_records.push(data);
     }
 }
 
 /// One to thirty-five steps over a pool of two classes, its writes
-/// durable one time in three.
-#[hegel::test(cases(120), derandomize = true, database = None::<String>)]
+/// durable one time in three, from a log added in the first slot.
+#[hegel::test(cases(120))]
 fn stateful_multiclass_lifecycle_keeps_contract(tc: TestCase) {
     let mut st = state(&tc);
-    if tc.draw(gs::weighted_booleans(0.75)) {
-        add(&mut st, false, 1);
-    }
+    add(&mut st, false, 1);
+    let added = st.rig.settle();
+    st.check_events(&added);
     for _ in 0..int(&tc, 1, 35) {
         step(&tc, &mut st);
     }

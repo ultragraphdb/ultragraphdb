@@ -5,7 +5,7 @@
 
 //! The plan: what it adds and what it refuses (contract C2).
 
-use longshore_wal::{ConfigError, Limits, LogClass, WalConfig, WalSizes};
+use ultragraphdb_transactions_wal::{ConfigError, Limits, LogClass, WalConfig, WalSizes};
 
 const BLOCK: u32 = 4096;
 const EXTENT: u32 = 16 * BLOCK;
@@ -248,10 +248,4 @@ fn counts_are_not_zero() {
     ] {
         assert_eq!(refused(one), None);
     }
-}
-
-#[test]
-fn tokens_start_where_they_are_told() {
-    let (_, config) = planned(sizes().with_token_base(1000));
-    assert_eq!(config.token_base(), 1000);
 }

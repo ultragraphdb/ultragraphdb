@@ -9,9 +9,9 @@
 //! highest there is does not verify: no set writes it, and the numbers
 //! that go on from it would have nowhere to go.
 
-use crate::entry::{entry_of, link_of, Bounds, Entry};
+use crate::entry::{Bounds, Entry, entry_of, link_of};
 use crate::record::record_of;
-use crate::table::{block_barrier, Head};
+use crate::table::{Head, block_barrier};
 use crate::{Format, Logs};
 use longshore_common::io::Io;
 

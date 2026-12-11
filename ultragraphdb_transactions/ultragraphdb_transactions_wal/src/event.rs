@@ -127,10 +127,8 @@ impl<F: Format> Logs<F> {
     /// `Dropped`, and both come after it.
     pub fn next_event(&mut self) -> Option<Event> {
         let poisoned = matches!(self.set_events.front(), Some(Event::Poisoned(_)));
-        if !poisoned {
-            if let Some(event) = self.set_events.pop_front() {
-                return Some(event);
-            }
+        if !poisoned && let Some(event) = self.set_events.pop_front() {
+            return Some(event);
         }
         if let Some(event) = self.read_events.pop_front() {
             return Some(event);

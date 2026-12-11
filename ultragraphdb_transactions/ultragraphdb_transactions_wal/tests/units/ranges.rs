@@ -10,8 +10,8 @@
 //! next opening.
 
 use super::probe::fill;
-use super::rig::{of_log, opened, Rig};
-use longshore_wal::{Event, Log, Policy, Refused};
+use super::rig::{Rig, of_log, opened};
+use ultragraphdb_transactions_wal::{Event, Log, Policy, Refused};
 
 /// A log of ops 1 to 6 of 100 bytes, each flushed, trimmed through op 2:
 /// its beginning is op 3, and its last and its `flushed` op 6.

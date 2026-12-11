@@ -7,12 +7,12 @@
 //! table entries name one chunk, neither claim in doubt, because the
 //! drive lost a write of a table block in silence.
 
-use super::super::rig::{opened, Rig, BLOCK};
+use super::super::rig::{BLOCK, Rig, opened};
 use super::close;
 use longshore_common::sim::PlacedFault;
-use longshore_file::check::{must, Kind};
-use longshore_wal::raw::{part_at, Part};
-use longshore_wal::{Event, Log, LogClass, Policy, Refused, WalSizes};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::raw::{Part, part_at};
+use ultragraphdb_transactions_wal::{Event, Log, LogClass, Policy, Refused, WalSizes};
 
 fn two_classes() -> WalSizes {
     let class = LogClass::new(1, 2 * BLOCK, 6 * u64::from(BLOCK)).with_chunks(2);
@@ -26,10 +26,10 @@ fn two_classes() -> WalSizes {
 fn chunks_written(rig: &Rig, from: u64) -> Vec<u32> {
     let mut chunks = Vec::new();
     for s in rig.io.since(from) {
-        if let (Kind::WriteSpans, _, Some(off)) = s.describe() {
-            if let Some(Part::Chunk(chunk)) = part_at(&rig.config, off / u64::from(BLOCK)) {
-                chunks.push(chunk);
-            }
+        if let (Kind::WriteSpans, _, Some(off)) = s.describe()
+            && let Some(Part::Chunk(chunk)) = part_at(&rig.config, off / u64::from(BLOCK))
+        {
+            chunks.push(chunk);
         }
     }
     chunks

@@ -9,13 +9,13 @@
 //! changed so that it still verifies. The places are those of a pool of
 //! [`super::rig::sizes`], or of any with one table block and two logs.
 
-use super::rig::{Rig, BLOCK, CHUNK_BLOCKS};
+use super::rig::{BLOCK, CHUNK_BLOCKS, Rig};
 use longshore_common::io::{BufId, Io, Op};
 use longshore_common::sim::DiskFaults;
 use longshore_crc::crc64_nvme;
-use longshore_file::check::{fail, must, Kind};
-use longshore_wal::raw::{part_at, Part};
-use longshore_wal::{Event, Format, Log, LogClass, Plain, Refused, WalSizes};
+use longshore_file::check::{Kind, fail, must};
+use ultragraphdb_transactions_wal::raw::{Part, part_at};
+use ultragraphdb_transactions_wal::{Event, Format, Log, LogClass, Plain, Refused, WalSizes};
 
 /// The first block of the chunks, and the block after their last: the
 /// header, the table's one block and two records lie on either side

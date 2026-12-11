@@ -10,8 +10,8 @@ use crate::phase::{Barrier, Job, Opening, Reading, TableBlock, Work};
 use crate::state::LogState;
 use crate::{ConfigError, Event, Format, Log, Refused, WalConfig};
 use core::marker::PhantomData;
-use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::Limits;
+use longshore_common::io::extents::{Extent, Extents};
 use longshore_file::{File, Files};
 use std::collections::VecDeque;
 

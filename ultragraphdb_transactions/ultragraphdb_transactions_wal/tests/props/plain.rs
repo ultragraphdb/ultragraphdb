@@ -8,9 +8,9 @@
 //! choose. Fed in any pieces, a body sums as it does whole.
 
 use super::common::between;
-use hegel::generators as gs;
 use hegel::TestCase;
-use longshore_wal::{Format, Plain, PlainBody};
+use hegel::generators as gs;
+use ultragraphdb_transactions_wal::{Format, Plain, PlainBody};
 
 /// A body of up to `most` bytes, its length at the edges often: empty, a
 /// byte, and around the sizes where a checksum's kernels change.
@@ -51,7 +51,7 @@ fn sealed(body: &[u8]) -> [u8; 64] {
     header
 }
 
-#[hegel::test(derandomize = true, database = None::<String>, test_cases = 300)]
+#[hegel::test(test_cases = 300)]
 fn a_body_fed_in_pieces_sums_as_the_whole(tc: TestCase) {
     let body = body(&tc, 70_000);
     let header = sealed(&body);

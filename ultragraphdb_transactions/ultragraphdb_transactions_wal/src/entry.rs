@@ -8,7 +8,7 @@
 //! chunks, and its two ends with their checksums. Everything a restart
 //! reads of a log it reads through this.
 
-use crate::disk::{put_u128, put_u32, put_u64, u128_at, u32_at, u64_at};
+use crate::disk::{put_u32, put_u64, put_u128, u32_at, u64_at, u128_at};
 use crate::geometry::{ENTRY_HEAD, ENTRY_LINK};
 
 /// A place in a log: a position in its chain and a block in that chunk.

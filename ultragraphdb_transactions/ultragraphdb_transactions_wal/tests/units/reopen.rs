@@ -8,10 +8,10 @@
 //! beyond a truncation, and holds a log whose table promises more than
 //! the disk gives.
 
-use super::rig::{opened, Rig, BLOCK};
-use longshore_file::check::{must, Kind};
+use super::rig::{BLOCK, Rig, opened};
 use longshore_file::FileError;
-use longshore_wal::{Copies, Event, Policy, Refused, WalError};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{Copies, Event, Policy, Refused, WalError};
 
 #[test]
 fn a_closed_pool_opens_with_every_log_whole() {
@@ -110,7 +110,7 @@ fn nothing_beyond_a_truncation_returns_whatever_is_appended_since() {
 }
 
 #[test]
-fn a_crash_during_a_truncation_leaves_the_log_as_it_was_or_cut() {
+fn a_crash_before_a_truncations_barrier_leaves_the_log_as_it_was() {
     let (mut rig, log) = Rig::with_log();
     for fill in 1..=4 {
         let _: u64 = rig.append(log, 100, fill);
@@ -179,7 +179,7 @@ fn a_flushed_entry_the_disk_lost_holds_its_log_across_restarts() {
 
 /// A log whose one entry a barrier made durable, with the confirming
 /// barrier not yet started: its table entry shows the op as target only.
-fn unconfirmed() -> (Rig, longshore_wal::Log) {
+fn unconfirmed() -> (Rig, ultragraphdb_transactions_wal::Log) {
     let (mut rig, log) = Rig::with_log();
     let _: u64 = rig.append(log, 100, 1);
     rig.land_together();
@@ -268,9 +268,11 @@ fn trims_resets_and_removals_hold_across_a_restart() {
     let events = rig.open(Policy::Report);
     let (a2, report) = opened(&events, a.slot());
     assert_eq!((report.first(), report.prefix()), (6, 6));
-    assert!(!events
-        .iter()
-        .any(|e| matches!(e, Event::Opened { log, .. } if log.slot() == b.slot())));
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, Event::Opened { log, .. } if log.slot() == b.slot()))
+    );
     assert_eq!(rig.logs.reset(&mut rig.io, &mut rig.x, a2, 500, 77), Ok(()));
     let _: Vec<Event> = rig.settle();
     let fresh = rig.add(8);

@@ -21,12 +21,12 @@ mod rig;
 
 #[cfg(test)]
 mod tests {
-    use super::rig::{sizes, Rig, BLOCK};
-    use longshore_common::io::alloc_guard::sealed;
+    use super::rig::{BLOCK, Rig, sizes};
     use longshore_common::io::Io;
+    use longshore_common::io::alloc_guard::sealed;
     use longshore_common::sim::DiskFaults;
     use longshore_file::check::{fail, must};
-    use longshore_wal::{Event, Log, Policy, Refused, Usage};
+    use ultragraphdb_transactions_wal::{Event, Log, Policy, Refused, Usage};
 
     /// What a drive of the set saw, kept without allocating.
     #[derive(Default)]

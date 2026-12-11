@@ -3,15 +3,15 @@
 // Licensed under the Apache License, Version 2.0 (the "License").
 // SPDX-License-Identifier: Apache-2.0
 
-//! Appends entries to the logs of `longshore_wal` on one thread and prints
+//! Appends entries to the logs of `ultragraphdb_transactions_wal` on one thread and prints
 //! one JSON line a run: appends a second, MB/s, the latency of an entry
 //! (median, p99, max), barriers a second, entries a barrier, and how long
 //! the pool takes to open again, with what it held.
 //!
-//!   wal_bench [--backend uring|posix] [--logs N] [--entry N] [--depth N]
-//!             [--window N] [--batch N] [--chunk N] [--quota N] [--reads N]
-//!             [--dsync] [--per-log] [--trim ahead|full] [--warm S]
-//!             [--secs S] [--runs N] [--dir P]
+//!   ultragraphdb_transactions_wal_bench [--backend uring|posix] [--logs N]
+//!       [--entry N] [--depth N] [--window N] [--batch N] [--chunk N]
+//!       [--quota N] [--reads N] [--dsync] [--per-log] [--trim ahead|full]
+//!       [--warm S] [--secs S] [--runs N] [--dir P]
 //!
 //! Sizes take `k`, `m` or `g`. `--depth` is the entry writes in flight
 //! over all logs, and the buffers the entries are appended from.
@@ -73,45 +73,44 @@
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn main() {
-    eprintln!("wal_bench needs Linux or macOS");
+    eprintln!("ultragraphdb_transactions_wal_bench needs Linux or macOS");
     std::process::exit(2);
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[global_allocator]
-static ALLOC: longshore::io::alloc_guard::Guard = longshore::io::alloc_guard::Guard;
+static ALLOC: longshore_common::io::alloc_guard::Guard = longshore_common::io::alloc_guard::Guard;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[path = "../die.rs"]
 mod die;
 
+/// This program's name, which `die` puts before each message.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[path = "wal_bench/bench.rs"]
+const PROGRAM: &str = "ultragraphdb_transactions_wal_bench";
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod bench;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[path = "wal_bench/opts.rs"]
 mod opts;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[path = "wal_bench/run.rs"]
 mod run;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-#[path = "wal_bench/sample.rs"]
 mod sample;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 fn main() {
     use die::OrDie;
-    use longshore::io::posix::PosixIo;
+    use longshore_common::io::posix::PosixIo;
     let o = opts::Opts::parse(std::env::args().skip(1));
     for n in 0..o.runs {
         let limits = opts::limits(&o);
         match o.backend.as_str() {
             #[cfg(target_os = "linux")]
             "uring" => {
-                let io = longshore::io::uring::UringIo::new(limits.0).or_die("UringIo::new");
+                let io = longshore_common::io::uring::UringIo::new(limits.0).or_die("UringIo::new");
                 run::run(io, &o, limits, n);
             }
             "posix" => {

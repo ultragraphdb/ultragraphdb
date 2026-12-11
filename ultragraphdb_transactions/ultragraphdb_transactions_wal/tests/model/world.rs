@@ -14,8 +14,9 @@ use super::rig::Rig;
 use longshore_common::io::{Completions, Limits};
 use longshore_common::sim::choose::Chooser;
 use longshore_common::sim::{DiskConfig, Faults, SimIo};
-use longshore_file::check::{must, Spy};
-use longshore_wal::{Extents, LogClass, Logs, WalConfig, WalSizes};
+use longshore_file::check::{Spy, must};
+use ultragraphdb_transactions_wal::raw::{Part, part_at};
+use ultragraphdb_transactions_wal::{Extents, LogClass, Logs, WalConfig, WalSizes};
 
 /// What a campaign does to the set between its operations.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -75,11 +76,7 @@ pub const TABLE_BLOCKS: u32 = 2;
 /// byte; or, where its entries are wide, of a block and a byte, so that
 /// an entry lies in two blocks and a write of it can be torn.
 pub const fn entry_bytes(wide: bool) -> u32 {
-    if wide {
-        BLOCK + 65
-    } else {
-        65
-    }
+    if wide { BLOCK + 65 } else { 65 }
 }
 /// The buffers an explored run keeps: two a slot to append from, one to
 /// read into and one to repair from.
@@ -140,6 +137,79 @@ pub const fn table_at(copy: u64, index: u64) -> u64 {
 /// The first byte of copy `copy` of the record of the log in `slot`.
 pub const fn record_at(copy: u64, slot: u64) -> u64 {
     side_at(copy) + (1 + TABLE_BLOCKS as u64 + slot) * BLOCK as u64
+}
+
+/// Where C4 places a pool's parts, block by block: its header, `tables`
+/// table blocks and a record for each of `slots` slots; then `chunks`
+/// chunks of `chunk_blocks` blocks; then the header, the table blocks and
+/// the records again. The model's own statement of the layout, which the
+/// set's is held to (`the_explored_pools_layout_is_the_sets`), so the
+/// model never asks the set where a byte it damaged lies.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub struct Layout {
+    pub tables: u64,
+    pub slots: u64,
+    pub chunk_blocks: u64,
+    pub chunks: u64,
+}
+
+impl Layout {
+    /// Blocks of one copy of the side: the header, the table, the records.
+    const fn side(self) -> u64 {
+        1 + self.tables + self.slots
+    }
+
+    /// Blocks of the pool.
+    pub const fn blocks(self) -> u64 {
+        2 * self.side() + self.chunks * self.chunk_blocks
+    }
+
+    /// What block `block` of the pool is; `None` beyond it.
+    pub fn part(self, block: u64) -> Option<Part> {
+        let (side, second) = (self.side(), self.side() + self.chunks * self.chunk_blocks);
+        let (copy, within) = if block < side {
+            (0, block)
+        } else if block < second {
+            let chunk = (block - side) / self.chunk_blocks;
+            return u32::try_from(chunk).ok().map(Part::Chunk);
+        } else if block < second + side {
+            (1, block - second)
+        } else {
+            return None;
+        };
+        let at = |n: u64| u32::try_from(n).ok();
+        if within == 0 {
+            Some(Part::Header(copy))
+        } else if within < 1 + self.tables {
+            at(within - 1).map(|t| Part::Table(copy, t))
+        } else {
+            at(within - 1 - self.tables).map(|r| Part::Record(copy, r))
+        }
+    }
+}
+
+/// The explored pool's layout: one table block a class, as each holds
+/// fewer slots than a block takes entries.
+pub const EXPLORED: Layout = Layout {
+    tables: TABLE_BLOCKS as u64,
+    slots: SLOTS as u64,
+    chunk_blocks: CHUNK_BLOCKS as u64,
+    chunks: CHUNKS as u64,
+};
+
+#[test]
+fn the_explored_pools_layout_is_the_sets() {
+    for wide in [false, true] {
+        let (_, config) = must(WalConfig::plan(limits(), sizes(wide)), "the plan");
+        assert_eq!(config.pool_bytes(), EXPLORED.blocks() * u64::from(BLOCK));
+        for block in 0..=EXPLORED.blocks() {
+            assert_eq!(
+                EXPLORED.part(block),
+                part_at(&config, block),
+                "block {block}"
+            );
+        }
+    }
 }
 
 /// A set for an exploration, every decision of its simulator answered by

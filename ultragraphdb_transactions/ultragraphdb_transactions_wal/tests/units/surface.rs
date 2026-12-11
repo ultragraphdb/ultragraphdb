@@ -7,12 +7,14 @@
 //! typed, with nothing submitted and nothing held, and the call taken
 //! once what was wrong is put right.
 
-use super::rig::{opened, sizes, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened, sizes};
 use longshore_common::io::extents::Extent;
 use longshore_common::io::{Completion, Io, Token};
 use longshore_file::check::{fail, must};
 use longshore_file::{FileError, Span};
-use longshore_wal::{Event, Format, Log, LogClass, Plain, Policy, Refused, WalError, WalSizes};
+use ultragraphdb_transactions_wal::{
+    Event, Format, Log, LogClass, Plain, Policy, Refused, WalError, WalSizes,
+};
 
 // The state table: `close` is taken of a set that is ready or poisoned,
 // and of no other.

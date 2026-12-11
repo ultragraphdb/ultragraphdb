@@ -6,13 +6,13 @@
 //! A write of an opening's walk, and of a repair's walk, that fails: the
 //! opening fails, and the ready set is poisoned.
 
-use super::super::probe::{repair_with, rewritten, sum_of, unconfirmed, CHUNKS};
-use super::super::rig::{opened, Rig};
+use super::super::probe::{CHUNKS, repair_with, rewritten, sum_of, unconfirmed};
+use super::super::rig::{Rig, opened};
 use super::held_at_two;
 use longshore_common::sim::PlacedFault;
-use longshore_file::check::{fail, must, Kind};
 use longshore_file::FileError;
-use longshore_wal::{Event, Log, Policy, WalError};
+use longshore_file::check::{Kind, fail, must};
+use ultragraphdb_transactions_wal::{Event, Log, Policy, WalError};
 
 /// The operations of an opening, after a power loss, of a log
 /// [`unconfirmed`] left, counted from the opening's first: of the first

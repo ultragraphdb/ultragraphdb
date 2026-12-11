@@ -12,10 +12,10 @@
 
 use super::lifecycle::{add, append_extents, reset, state, trim, truncate};
 use super::{cases, int, pick};
-use hegel::generators as gs;
 use hegel::TestCase;
+use hegel::generators as gs;
 
-#[hegel::test(cases(150), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(150))]
 fn a_change_reports_what_was_earned_before_it(tc: TestCase) {
     let mut st = state(&tc);
     add(&mut st, false, 1);

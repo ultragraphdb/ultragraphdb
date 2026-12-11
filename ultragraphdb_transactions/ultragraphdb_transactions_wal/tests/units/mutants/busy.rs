@@ -9,11 +9,11 @@
 //! completions do not take the count of another's.
 
 use super::super::probe::{repair_with, sum_of};
-use super::super::rig::{of_log, opened, Rig};
+use super::super::rig::{Rig, of_log, opened};
 use super::held_at_two;
 use longshore_common::io::{Completion, Io, Token};
-use longshore_file::check::{fail, must, some, Kind};
-use longshore_wal::{Event, Policy};
+use longshore_file::check::{Kind, fail, must, some};
+use ultragraphdb_transactions_wal::{Event, Policy};
 
 /// Turn the set until nothing is in flight in the backend, taking its
 /// events as it reports them, but keep back from it the completion of

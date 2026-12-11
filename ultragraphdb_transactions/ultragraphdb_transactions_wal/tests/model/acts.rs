@@ -8,13 +8,13 @@
 //! not explored fixed, so that the same operations in another order
 //! leave the same state.
 
-use super::drive::{Act, Pre, Target, FLIPPED, FULL, REFUSED, WAITED};
+use super::drive::{Act, FLIPPED, FULL, Pre, REFUSED, Target, WAITED};
 use super::model::{Doing, Version};
 use super::run::Run;
-use super::world::{entry_bytes, header_at, record_at, table_at, BLOCK, SLOTS, TABLE_BLOCKS};
+use super::world::{BLOCK, SLOTS, TABLE_BLOCKS, entry_bytes, header_at, record_at, table_at};
 use longshore_common::io::Io;
-use longshore_file::check::{fail, must, some, Kind};
-use longshore_wal::{Log, Refused, WalError};
+use longshore_file::check::{fail, must, some};
+use ultragraphdb_transactions_wal::{Log, Refused, WalError};
 
 /// The most operations a step chooses among.
 pub const MOST: usize = 32;
@@ -182,6 +182,9 @@ impl Run {
             return;
         };
         let extent = self.reader();
+        // No entry's fill is 0: a read that writes nothing into the
+        // buffer reads as no entry, never as the last one read into it.
+        self.rig.io.buf(extent.buf())[..2 * BLOCK as usize].fill(0);
         let into = (extent, 0, 2 * BLOCK);
         let asked = self
             .rig
@@ -218,11 +221,23 @@ impl Run {
         // Only the entry damaged on the medium may read as corrupt.
         let damaged = explored.damaged == Some((log.slot() as usize, op));
         let extent = self.reader();
-        let fill = self.rig.io.buf(extent.buf())[super::ops::HEADER];
+        let bytes = self.rig.io.buf(extent.buf());
+        let fill = bytes[super::ops::HEADER];
+        // Every byte of the body, each the fill it was appended with.
+        let whole = |size: u32| {
+            size == kept.0
+                && bytes[super::ops::HEADER..size as usize]
+                    .iter()
+                    .all(|&b| b == kept.1)
+        };
+        let whole = match result {
+            Ok(size) => whole(size),
+            Err(_) => false,
+        };
         let slot = &self.slots[log.slot() as usize];
         let changed = slot.changing || slot.handle != Some(log) || slot.now().entry(op).is_none();
         let good = match result {
-            Ok(size) => (size, fill) == kept,
+            Ok(_) => whole,
             Err(WalError::Gone) => changed,
             Err(WalError::Corrupt { .. }) => damaged,
             Err(_) => false,
@@ -285,15 +300,11 @@ impl Run {
     }
 
     /// The byte of the pool at which op `op` of `log` lies: where the set
-    /// reads it from.
+    /// reads it from, held to what is there (`entry_span`).
     fn entry_at(&mut self, log: Log, op: u64) -> Option<u64> {
         let extent = self.reader();
-        let from = self.rig.io.submitted();
-        let _: Option<u32> = self.read_now(log, op, extent);
-        self.rig.io.since(from).find_map(|sent| {
-            let (kind, _, at) = sent.describe();
-            at.filter(|_| kind == Kind::Read)
-        })
+        let s = log.slot() as usize;
+        self.entry_span(s, log, op, extent).map(|(at, _)| at)
     }
 
     /// Close the pool, flip one bit of what `aim` names, and open it.

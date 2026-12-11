@@ -8,12 +8,12 @@
 //! to an intact entry, nothing read beyond the target, and the set's own
 //! events not taken.
 
-use super::super::rig::{opened, Rig, BLOCK};
+use super::super::rig::{BLOCK, Rig, opened};
 use super::{close, unconfirmed, unconfirmed_of};
 use longshore_common::sim::{DiskFaults, PlacedFault};
-use longshore_file::check::{must, Kind};
 use longshore_file::FileError;
-use longshore_wal::{Copies, Event, Policy, WalError};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{Copies, Event, Policy, WalError};
 
 /// R2: one transient read error on a table block copy holds every log of it.
 #[test]
@@ -180,13 +180,15 @@ fn r4_a_flipped_read_is_read_again_and_never_written_back() {
     );
 }
 
-/// R4b: a failed read in the write-again pass fails opening.
+/// R4b: a failed read in the write-again pass fails opening. Gone: the
+/// place is read again, and the log is found as it is without the fault.
 #[test]
 fn r4b_a_failed_read_in_the_write_again_pass_fails_opening() {
-    let (mut twin, _l) = unconfirmed();
+    let (mut twin, twin_log) = unconfirmed();
     twin.power_loss();
     let n = twin.io.submitted();
-    let _ = twin.open(Policy::Report);
+    let unfaulted = twin.open(Policy::Report);
+    let (_, want) = opened(&unfaulted, twin_log.slot());
     let entry_at = 4 * u64::from(BLOCK);
     let reads: Vec<u64> = twin
         .io
@@ -198,7 +200,7 @@ fn r4b_a_failed_read_in_the_write_again_pass_fails_opening() {
         .map(|s| s.number() - n)
         .collect();
     eprintln!("R4b reads of entry at {reads:?}");
-    let (mut rig, _log) = unconfirmed();
+    let (mut rig, log) = unconfirmed();
     rig.power_loss();
     let n = rig.io.submitted();
     // The one read of the entry fails once: the place is read again.
@@ -215,6 +217,26 @@ fn r4b_a_failed_read_in_the_write_again_pass_fails_opening() {
     assert_eq!(faulted, Some((Kind::Read, Some(entry_at))));
     assert_eq!(rig.io.inner_mut().disk_fault_counters().placed_fail(), 1);
     assert_eq!(events.last(), Some(&Event::Ready), "{events:?}");
+    // The failed read was followed by another of the same place.
+    let again = rig
+        .io
+        .since(n)
+        .filter(|s| {
+            let (k, _, off) = s.describe();
+            k == Kind::Read && off == Some(entry_at)
+        })
+        .count();
+    assert!(
+        again > reads.len(),
+        "reads of the entry: {again}, unfaulted {reads:?}"
+    );
+    // And the log is judged as the opening without the fault judged it.
+    let (_, got) = opened(&events, log.slot());
+    assert_eq!(
+        (got.prefix(), got.held(), got.missing()),
+        (want.prefix(), want.held(), want.missing()),
+        "{got:?} against {want:?}"
+    );
 }
 
 /// R9: an unreadable sector in the entry after an intact one.
@@ -271,12 +293,12 @@ fn r11_nothing_beyond_the_target_is_read() {
     // chunk 0 = blocks 4..12 (ops 1-4), chunk 1 = blocks 12..20: op 5 at 12..14, op 6 at 14
     let mut worst = 0u64;
     for s in rig.io.since(n) {
-        if let (Kind::Read, _, Some(off)) = s.describe() {
-            if let longshore_common::io::Op::FileRead { len, .. } = s.op() {
-                let end = off + u64::from(len);
-                if off >= 4 * u64::from(BLOCK) && off < 68 * u64::from(BLOCK) {
-                    worst = worst.max(end);
-                }
+        if let (Kind::Read, _, Some(off)) = s.describe()
+            && let longshore_common::io::Op::FileRead { len, .. } = s.op()
+        {
+            let end = off + u64::from(len);
+            if off >= 4 * u64::from(BLOCK) && off < 68 * u64::from(BLOCK) {
+                worst = worst.max(end);
             }
         }
     }
@@ -304,7 +326,7 @@ fn r13_failed_opens_not_pulled() {
     let again = rig
         .logs
         .open(&mut rig.io, &mut rig.x, "/nothing", Policy::Report);
-    assert_eq!(again, Err(longshore_wal::Refused::Busy));
+    assert_eq!(again, Err(ultragraphdb_transactions_wal::Refused::Busy));
     let events = rig.drain();
     let missing = Event::Failed(WalError::File(FileError::NotFound));
     assert_eq!(events, [missing]);

@@ -7,7 +7,7 @@
 //! one (contract C3). The log never re-serializes an entry; it reads the
 //! header's fields where the format says they lie.
 
-use longshore_crc::{crc64_nvme, Crc64Nvme};
+use longshore_crc::{Crc64Nvme, crc64_nvme};
 
 /// The layout of an entry's header and how its checksums are computed.
 ///

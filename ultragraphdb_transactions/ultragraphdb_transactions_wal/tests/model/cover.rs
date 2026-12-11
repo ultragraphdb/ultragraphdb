@@ -5,10 +5,11 @@
 
 //! The coverage run of a log's life (`ultrastate_graph`, contract
 //! S4): every campaign as its model, one after another, and a held log
-//! repaired whole (`repairs.rs`), which no campaign does; each one's
-//! counts of the machine's rows written as its drawing, every row that
-//! has a counter taken by at least one of them, and no signal left
-//! unhandled but those listed.
+//! repaired whole (`repairs.rs`), which no campaign does; the machine's
+//! counters read after each, every row that has a counter taken by at
+//! least one of them, and no signal left unhandled but those listed. The
+//! counters are compared with the machine's graph in memory: nothing is
+//! written.
 //!
 //! The machine's counters are one table for a process, and this binary's
 //! tests run side by side in one. So the run is a test that is not run
@@ -18,10 +19,9 @@
 use super::campaigns::campaign;
 use super::repairs::repairs;
 use super::world::Campaign;
-use longshore_wal::machine::{COVER, GRAPH};
-use std::path::PathBuf;
 use std::process::Command;
-use ultrastate_graph::{Coverage, Tran, COVER_ON};
+use ultragraphdb_transactions_wal::machine::{COVER, GRAPH};
+use ultrastate_graph::{COVER_ON, Counts, Row, Tran};
 
 /// The name of the run, as the test harness knows it.
 const RUN: &str = "cover::the_coverage_run";
@@ -29,12 +29,11 @@ const RUN: &str = "cover::the_coverage_run";
 const ALONE: &str = "WAL_COVER_RUN";
 
 #[test]
+#[cfg_attr(
+    longshore_mutant,
+    ignore = "holds the log to its contract, which a deliberate bug breaks"
+)]
 fn the_campaigns_take_every_row_of_a_logs_life() {
-    // A replay runs one seed of one campaign: the coverage is not asked.
-    if let Ok(replay) = std::env::var("WAL_MODEL") {
-        println!("skipped: WAL_MODEL={replay} asks for a replay, not the coverage run");
-        return;
-    }
     let binary = std::env::current_exe().unwrap();
     let run = Command::new(binary)
         .args(["--exact", RUN, "--ignored", "--nocapture"])
@@ -55,8 +54,6 @@ fn the_coverage_run() {
         "not alone in its process"
     );
     const { assert!(COVER_ON, "the run counts") };
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("model");
-    let mut run = Coverage::new("log", &GRAPH, &COVER, dir);
     // What each campaign must take of a log's life: a log added, cut and
     // removed, and one found again by an opening, by every one; a log
     // held, by those whose faults hold one.
@@ -79,9 +76,11 @@ fn the_coverage_run() {
         ("opening", Campaign::Opening, &[held]),
         ("sectors", Campaign::Sectors, &[held]),
     ];
+    let mut all = Counts::default();
+    let mut failed = Vec::new();
     for (name, which, more) in models {
         let named: Vec<Tran> = lives.iter().chain(more).copied().collect();
-        assert!(run.model(name, &named, || campaign(which)).is_some());
+        all.add(&model(name, &named, || campaign(which), &mut failed));
     }
     // A held log repaired whole: no campaign repairs.
     let repaired = [
@@ -89,8 +88,12 @@ fn the_coverage_run() {
         held,
         GRAPH.find("held", "REPAIRED", &[]),
     ];
-    assert!(run.model("repairs", &repaired, repairs).is_some());
-    let all = run.finish().unwrap();
+    all.add(&model("repairs", &repaired, repairs, &mut failed));
+    assert_eq!(
+        failed,
+        Vec::<String>::new(),
+        "the rows a model did not take"
+    );
     let never: Vec<String> = all
         .never(&GRAPH)
         .into_iter()
@@ -114,3 +117,27 @@ const NEVER: [&str; 0] = [];
 /// an open log would send `REPAIRED` to `open`, which does not take it;
 /// no model repairs an open log.
 const UNHANDLED: [(&str, &str); 0] = [];
+
+/// Run the model `name` on cleared counters and return what it took,
+/// the counters cleared again; each row of `named` it did not take, or
+/// that has no counter (a choice's head, an entry or an exit), is added
+/// to `failed`.
+fn model(name: &str, named: &[Tran], run: impl FnOnce(), failed: &mut Vec<String>) -> Counts {
+    COVER.reset();
+    run();
+    let counts = COVER.read(&GRAPH);
+    COVER.reset();
+    for &tran in named {
+        let label = GRAPH.label(tran);
+        let counted = GRAPH
+            .rows()
+            .get(usize::from(tran.row()))
+            .is_some_and(Row::counted);
+        if !counted {
+            failed.push(format!("{name}: `{label}` has no counter"));
+        } else if counts.taken(tran) == 0 {
+            failed.push(format!("{name}: `{label}` was not taken"));
+        }
+    }
+    counts
+}

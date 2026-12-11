@@ -9,9 +9,9 @@
 //! call of its user's is needed, and none is refused for it.
 
 use super::probe::try_append;
-use super::rig::{opened, sizes, Rig, BLOCK};
-use longshore_file::check::{must, Kind};
-use longshore_wal::{Event, Log, LogClass, Policy, Refused, WalSizes};
+use super::rig::{BLOCK, Rig, opened, sizes};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{Event, Log, LogClass, Policy, Refused, WalSizes};
 
 /// A set with one log, and how many operations it has submitted.
 fn ready() -> (Rig, Log, u64) {

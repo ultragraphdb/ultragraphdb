@@ -9,12 +9,12 @@
 //! last repair does not end.
 
 use super::probe::{
-    block_of, close, closed, fill, flip, mark_written, repair_with, rewritten, sum_of, try_append,
-    with_wide_log, written, TABLE_AT,
+    TABLE_AT, block_of, close, closed, fill, flip, mark_written, repair_with, rewritten, sum_of,
+    try_append, with_wide_log, written,
 };
-use super::rig::{opened, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened};
 use longshore_file::check::Kind;
-use longshore_wal::{Copies, Event, Policy, Refused};
+use ultragraphdb_transactions_wal::{Copies, Event, Policy, Refused};
 
 /// The mark `repairing` of an entry of the table.
 const REPAIRING: u32 = 8;

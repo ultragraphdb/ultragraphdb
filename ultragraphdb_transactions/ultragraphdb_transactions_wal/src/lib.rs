@@ -11,7 +11,7 @@
 //! caller's loop like `longshore_file`'s `Files`. It knows an entry only as
 //! a header and a body: what entries mean, and any store built from them,
 //! are its user's. The contract it keeps is in
-//! `openspec/changes/archive/2026-12-07-add-wal/design.md` ("The contract").
+//! the crate's `docs/add-wal/design.md` ("The contract").
 
 mod append;
 mod area;
@@ -61,7 +61,7 @@ pub use format::{Format, Plain, PlainBody};
 pub use handle::Log;
 pub use logs::{Logs, Usage};
 pub use report::{Copies, Policy, Report};
-pub use sizes::{LogClass, WalSizes, CLASSES_MOST};
+pub use sizes::{CLASSES_MOST, LogClass, WalSizes};
 
 pub use longshore_common::io;
 pub use longshore_common::io::extents::Extents;

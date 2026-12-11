@@ -11,9 +11,11 @@
 use longshore_common::io::extents::{Extent, Extents};
 use longshore_common::io::{Completions, Io, Limits, OpenFlags};
 use longshore_common::sim::{DiskConfig, DiskFaults, Faults, PlacedFault, SimIo};
-use longshore_file::check::{fail, must, some, Kind, Spy};
+use longshore_file::check::{Kind, Spy, fail, must, some};
 use longshore_file::{Event as FileEvent, File, FileConfig, FileSizes, Files, Ticket};
-use longshore_wal::{Event, Format, LogClass, Logs, Plain, Policy, WalConfig, WalSizes};
+use ultragraphdb_transactions_wal::{
+    Event, Format, LogClass, Logs, Plain, Policy, WalConfig, WalSizes,
+};
 
 /// Bytes of a block.
 pub const BLOCK: u32 = 4096;

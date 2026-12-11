@@ -1,13 +1,13 @@
 # The write-ahead log
 
-`longshore_wal` is a write-ahead log for programs that keep their own
+`ultragraphdb_transactions_wal` is a write-ahead log for programs that keep their own
 state: logs of entries in op order, in a format the program declares,
 written from the memory they lie in and checked on restart. Its first user
 is `longshore_vsr`, which keeps a replica group's journal in it. This page
 describes the API, sizing, the format, the pool on disk, durability, what
 opening reports and what its user does with that, every refusal and
 every error with when it arises, and what the crate does not do. Its
-contract is `openspec/changes/archive/2026-12-07-add-wal/design.md`.
+contract is `add-wal/design.md`.
 
 The crate is built, explored and measured on a real drive; it is not yet
 published and not yet part of the `longshore` facade.
@@ -140,9 +140,9 @@ block costs*.
 | `reads()` | Reads in flight, and reads done whose `Read` was not yet taken; at most `with_reads` |
 | `barriers()` | Barriers completed since the pool was created or opened, the opening's own among them; each is one sync of the pool, or none with durable writes |
 
-How large to make a log, from the measurements in
-`bench/results/wal-compared.md` and `bench/results/wal-batch-size.md`
-(a DGX Spark's NVMe, whose sync costs a millisecond, and a laptop's SSD):
+How large to make a log, from the measurements of
+`ultragraphdb_transactions_wal_bench` in `ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/`, `wal-compared.md` and
+`wal-batch-size.md` (a DGX Spark's NVMe, whose sync costs a millisecond, and a laptop's SSD):
 
 - **A window that does not bind.** The window is what a log may have
   appended and not yet flushed. Sixteen logs with a window of 80 entries
@@ -253,7 +253,7 @@ the next batch's barrier.
 With durable writes (`with_durable_writes`, `O_DSYNC`) each write is
 durable when it completes and the barrier is the table's writes alone.
 Which is faster is a property of the drive. On an NVMe drive whose sync
-costs a millisecond (`bench/results/wal-compared.md`), group syncs
+costs a millisecond (`ultragraphdb_bench/ultragraphdb_transactions_wal_bench/bench/results/wal-compared.md`), group syncs
 appended more than durable writes in every row: 1.6 times as much with
 one log of 4 KiB entries, 3.6 to 4.6 times otherwise. Durable writes
 flushed sooner for one log of small entries alone (1.35 ms against 2.28
@@ -541,10 +541,10 @@ A barrier that fails while a pool is being opened fails the opening:
 
 | Check | What it holds to | Run |
 |---|---|---|
-| Contract suite | A log that keeps what it is given across a close and an opening, the refusals, two sets on one backend; on the simulator, `kqueue`/`epoll` with real files, and `io_uring` | `cargo test -p longshore_wal --test wal_contract`; `wal_uring` in `scripts/test-linux.sh` |
-| Unit tests | The rows of the contract's tables on the simulator, all but those `crates/longshore_wal/tests/README.md` lists as reached by no test: the plan and each of its refusals, the default format's bytes and a format of the user's, appending, the barrier, changes, events and their order, what each call refuses, the backend short of room, opening, holds, repairs | `cargo test -p longshore_wal --test wal_units` |
-| Model test | Seeded operations on two logs against a model of the histories a crash may leave; nine campaigns (clean, power losses, failed syncs, flipped bits, silent faults, reported errors, process exits, crashes while opening, blocks torn within themselves); a failure replays with `WAL_MODEL=Campaign:seed` | `cargo test --release -p longshore_wal --test wal_model campaigns::` (`WAL_MODEL_SEEDS=n` for more seeds) |
-| Explorations | Every order of completions, every power loss and exit, and the faults each scenario names, within stated bounds, against the same model: thirteen scenarios of logs and one of creating a pool; twenty-one deliberate bugs, each of which one must find | `scripts/test-explore.sh` (`--mutants` for the bugs); also in the Linux container |
-| Allocation guard | Nothing allocated after build | `cargo test -p longshore_wal --test wal_alloc` |
-| Property tests | The on-disk codecs, the plan, a body fed in pieces, and the walk over drawn histories with bits flipped | `cargo test -p longshore_wal --test wal_props` |
+| Contract suite | A log that keeps what it is given across a close and an opening, the refusals, two sets on one backend; on the simulator, `kqueue`/`epoll` with real files, and `io_uring` | `cargo test -p ultragraphdb_transactions_wal --test wal_contract`; `wal_uring` in `scripts/test-linux.sh` |
+| Unit tests | The rows of the contract's tables on the simulator, all but those `ultragraphdb_transactions/ultragraphdb_transactions_wal/tests/README.md` lists as reached by no test: the plan and each of its refusals, the default format's bytes and a format of the user's, appending, the barrier, changes, events and their order, what each call refuses, the backend short of room, opening, holds, repairs | `cargo test -p ultragraphdb_transactions_wal --test wal_units` |
+| Model test | Seeded operations on two logs against a model of the histories a crash may leave; nine campaigns (clean, power losses, failed syncs, flipped bits, silent faults, reported errors, process exits, crashes while opening, blocks torn within themselves); a failure replays with `WAL_MODEL=Campaign:seed` | `cargo test --release -p ultragraphdb_transactions_wal --test wal_model campaigns::` (`WAL_MODEL_SEEDS=n` for more seeds) |
+| Explorations | Every order of completions, every power loss and exit, and the faults each scenario names, within stated bounds, against the same model: thirteen scenarios of logs and one of creating a pool; twenty-one deliberate bugs, each of which one must find | `scripts/explore.sh` (`--mutants` for the bugs), through Bazel under `--config=explore`; also in the Linux container |
+| Allocation guard | Nothing allocated after build | `cargo test -p ultragraphdb_transactions_wal --test wal_alloc` |
+| Property tests | The on-disk codecs, the plan, a body fed in pieces, and the walk over drawn histories with bits flipped | `cargo test -p ultragraphdb_transactions_wal --test wal_props` |
 | Fuzz targets | `wal_blocks`: the parsers of what opening reads. `wal_open`: the opening of a pool whose blocks the fuzzer edited, checksums made right | `scripts/fuzz.sh wal_blocks`, `scripts/fuzz.sh wal_open` |

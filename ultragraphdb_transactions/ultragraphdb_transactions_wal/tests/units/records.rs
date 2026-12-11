@@ -13,11 +13,11 @@
 //! opening reports of the record it has made durable (C7): a second power
 //! loss finds the same, and the opening has written the torn copy again.
 
-use super::rig::{opened, sizes, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened, sizes};
 use longshore_common::io::{Completions, Io};
 use longshore_common::sim::DiskFaults;
-use longshore_file::check::{fail, must, Kind};
-use longshore_wal::{Copies, Event, Log, Policy, WalError};
+use longshore_file::check::{Kind, fail, must};
+use ultragraphdb_transactions_wal::{Copies, Event, Log, Policy, WalError};
 
 /// The record that was durable, and the one being set.
 const OLD: &[u8] = b"view 3, durable";

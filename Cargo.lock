@@ -9,6 +9,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "ahash"
+version = "0.8.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
+dependencies = [
+ "cfg-if",
+ "getrandom 0.3.4",
+ "getrandom 0.4.4",
+ "once_cell",
+ "serde",
+ "version_check",
+ "zerocopy",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -93,6 +108,12 @@ name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
+
+[[package]]
+name = "ascii"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d92bec98840b8f03a5ff5413de5293bfcd8bf96467cf5452609f939ec6f5de16"
 
 [[package]]
 name = "asn1-rs"
@@ -293,6 +314,18 @@ dependencies = [
  "cpufeatures",
  "rand_core 0.10.1",
 ]
+
+[[package]]
+name = "choice"
+version = "0.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3b71fc821deaf602a933ada5c845d088156d0cdf2ebf43ede390afe93466553"
+
+[[package]]
+name = "chunked_transfer"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
 name = "ciborium"
@@ -1076,9 +1109,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 7.2.0",
  "rand_core 0.10.1",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1401,6 +1436,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "913a7d294ad056474749152107309fdee3ec17d2482d1ab70fdc61a81c64b9a3"
 
 [[package]]
+name = "id-set"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9633fadf6346456cf8531119ba4838bc6d82ac4ce84d9852126dd2aa34d49264"
+
+[[package]]
 name = "ignore"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1577,6 +1618,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "longshore_common"
+version = "0.5.0"
+source = "git+https://github.com/carverauto/longshore.git?rev=dab7974f865e7af05fa6dd08f5150da2c9c66cdc#dab7974f865e7af05fa6dd08f5150da2c9c66cdc"
+
+[[package]]
+name = "longshore_crc"
+version = "0.5.0"
+source = "git+https://github.com/carverauto/longshore.git?rev=dab7974f865e7af05fa6dd08f5150da2c9c66cdc#dab7974f865e7af05fa6dd08f5150da2c9c66cdc"
+
+[[package]]
+name = "longshore_explore"
+version = "0.5.0"
+source = "git+https://github.com/carverauto/longshore.git?rev=dab7974f865e7af05fa6dd08f5150da2c9c66cdc#dab7974f865e7af05fa6dd08f5150da2c9c66cdc"
+dependencies = [
+ "longshore_common",
+ "stateright",
+]
+
+[[package]]
+name = "longshore_file"
+version = "0.5.0"
+source = "git+https://github.com/carverauto/longshore.git?rev=dab7974f865e7af05fa6dd08f5150da2c9c66cdc#dab7974f865e7af05fa6dd08f5150da2c9c66cdc"
+dependencies = [
+ "longshore_common",
+]
+
+[[package]]
 name = "loom"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1684,6 +1752,12 @@ dependencies = [
  "tagptr",
  "uuid",
 ]
+
+[[package]]
+name = "nohash-hasher"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451"
 
 [[package]]
 name = "nom"
@@ -2606,6 +2680,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
+name = "stateright"
+version = "0.31.0"
+source = "git+https://github.com/marvin-hansen/stateright.git?branch=master#e13b7d817ca8d236156659abe54f92e422b9b30a"
+dependencies = [
+ "ahash",
+ "choice",
+ "crossbeam-utils",
+ "dashmap",
+ "id-set",
+ "log",
+ "nohash-hasher",
+ "parking_lot",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "tiny_http",
+]
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2835,6 +2928,18 @@ checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
 dependencies = [
  "num-conv",
  "time-core",
+]
+
+[[package]]
+name = "tiny_http"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "389915df6413a2e74fb181895f933386023c71110878cd0825588928e64cdc82"
+dependencies = [
+ "ascii",
+ "chunked_transfer",
+ "httpdate",
+ "log",
 ]
 
 [[package]]
@@ -4214,6 +4319,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "ultragraphdb_transactions_wal"
+version = "0.1.0"
+dependencies = [
+ "hegeltest",
+ "longshore_common",
+ "longshore_crc",
+ "longshore_explore",
+ "longshore_file",
+ "ultragraphdb_transactions_wal",
+ "ultrastate_graph",
+]
+
+[[package]]
+name = "ultragraphdb_transactions_wal_bench"
+version = "0.1.0"
+dependencies = [
+ "longshore_common",
+ "longshore_file",
+ "ultragraphdb_transactions_wal",
+]
+
+[[package]]
 name = "ultragraphdb_transport_http_client"
 version = "0.1.0"
 dependencies = [
@@ -4251,6 +4378,11 @@ dependencies = [
  "ultragraphdb_tool_bdd",
  "ultragraphdb_transport_tls",
 ]
+
+[[package]]
+name = "ultrastate_graph"
+version = "0.1.0"
+source = "git+https://github.com/ultragraphdb/ultrastate.git?rev=285bc9215d38af68300ad8779c0846552cf462b9#285bc9215d38af68300ad8779c0846552cf462b9"
 
 [[package]]
 name = "unicode-bidi"

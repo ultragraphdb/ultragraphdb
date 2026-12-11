@@ -9,9 +9,9 @@
 //! that log's nor free while the set is open, since its entry on disk
 //! names them still.
 
-use super::rig::{opened, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened};
 use longshore_file::check::must;
-use longshore_wal::{Event, Log, LogClass, Policy, WalSizes};
+use ultragraphdb_transactions_wal::{Event, Log, LogClass, Policy, WalSizes};
 
 /// Three logs of two chunks each in a pool of six, two entries to a
 /// chunk; two of the logs in one block of the table, the third, of

@@ -14,8 +14,11 @@ fn main() {
 }
 
 #[cfg(target_os = "linux")]
-#[path = "../die.rs"]
+#[path = "die.rs"]
 mod die;
+/// This program's name, which `die` puts before each message.
+#[cfg(target_os = "linux")]
+const PROGRAM: &str = "wal_uring";
 #[cfg(target_os = "linux")]
 use die::OrDie;
 
@@ -72,9 +75,9 @@ fn parse_args() -> (Option<std::path::PathBuf>, bool) {
 
 #[cfg(target_os = "linux")]
 fn main() {
-    use longshore::io::posix::PosixIo;
-    use longshore::io::uring::UringIo;
-    use longshore_wal::check;
+    use longshore_common::io::posix::PosixIo;
+    use longshore_common::io::uring::UringIo;
+    use ultragraphdb_transactions_wal::check;
 
     let (dir, posix) = parse_args();
     let base = dir.unwrap_or_else(|| std::env::current_dir().or_die("cwd"));

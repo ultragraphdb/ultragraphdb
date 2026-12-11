@@ -11,10 +11,10 @@
 //! hold (C12, W7).
 
 use super::probe::fill;
-use super::rig::{opened, sizes, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened, sizes};
 use longshore_common::io::Io;
 use longshore_file::check::must;
-use longshore_wal::{Event, Format, LogClass, Plain, Policy, Refused, WalSizes};
+use ultragraphdb_transactions_wal::{Event, Format, LogClass, Plain, Policy, Refused, WalSizes};
 
 // C9: a read takes an op from the log's beginning to its last, landed,
 // into memory of at least the blocks the entry fills.
@@ -102,7 +102,7 @@ fn a_record_takes_an_area_from_empty_to_what_a_block_leaves() {
 
 /// A set whose logs hold at most `entries` entries each, in quotas of
 /// four chunks of eight blocks; a log of it.
-fn with_entries(entries: u32) -> (Rig, longshore_wal::Log) {
+fn with_entries(entries: u32) -> (Rig, ultragraphdb_transactions_wal::Log) {
     let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK))
         .with_chunks(4)
         .with_entries(entries);

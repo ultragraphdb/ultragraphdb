@@ -852,6 +852,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
+name = "longshore_common"
+version = "0.5.0"
+source = "git+https://github.com/carverauto/longshore.git?rev=dab7974f865e7af05fa6dd08f5150da2c9c66cdc#dab7974f865e7af05fa6dd08f5150da2c9c66cdc"
+
+[[package]]
+name = "longshore_crc"
+version = "0.5.0"
+source = "git+https://github.com/carverauto/longshore.git?rev=dab7974f865e7af05fa6dd08f5150da2c9c66cdc#dab7974f865e7af05fa6dd08f5150da2c9c66cdc"
+
+[[package]]
+name = "longshore_file"
+version = "0.5.0"
+source = "git+https://github.com/carverauto/longshore.git?rev=dab7974f865e7af05fa6dd08f5150da2c9c66cdc#dab7974f865e7af05fa6dd08f5150da2c9c66cdc"
+dependencies = [
+ "longshore_common",
+]
+
+[[package]]
 name = "loom"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2233,6 +2251,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ultragraphdb_transactions_wal"
+version = "0.1.0"
+dependencies = [
+ "longshore_common",
+ "longshore_crc",
+ "longshore_file",
+ "ultrastate_graph",
+]
+
+[[package]]
+name = "ultragraphdb_transactions_wal_fuzz"
+version = "0.0.0"
+dependencies = [
+ "libfuzzer-sys",
+ "longshore_common",
+ "longshore_file",
+ "ultragraphdb_transactions_wal",
+]
+
+[[package]]
 name = "ultragraphdb_transport_http_client"
 version = "0.1.0"
 dependencies = [
@@ -2277,6 +2315,11 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
 ]
+
+[[package]]
+name = "ultrastate_graph"
+version = "0.1.0"
+source = "git+https://github.com/ultragraphdb/ultrastate.git?rev=285bc9215d38af68300ad8779c0846552cf462b9#285bc9215d38af68300ad8779c0846552cf462b9"
 
 [[package]]
 name = "unicode-bidi"

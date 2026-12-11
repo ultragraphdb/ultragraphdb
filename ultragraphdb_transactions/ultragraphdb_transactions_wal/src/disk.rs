@@ -10,7 +10,7 @@
 //! fails its check.
 
 use crate::geometry::TAIL_SUM;
-use crate::{LogClass, WalConfig, CLASSES_MOST};
+use crate::{CLASSES_MOST, LogClass, WalConfig};
 use longshore_crc::crc64_nvme;
 
 /// A `u32` at `at`.

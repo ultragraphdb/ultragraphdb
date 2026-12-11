@@ -1,15 +1,22 @@
+#
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Carver Automation Corporation.
+# Moved from carverauto/longshore (crates/longshore_wal) with its history; see ATTRIBUTION.md.
+#
+
 [package]
-name = "longshore_wal"
+name = "ultragraphdb_transactions_wal"
 description = "A write-ahead log over longshore file I/O: logs of entries in one pool of chunks, one sync for every log, checked on restart"
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
-version.workspace = true
-license.workspace = true
-repository = "https://github.com/carverauto/longshore"
 readme = "README.md"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
 autotests = false
-# Not published, and not re-exported by `longshore`, for now.
-publish = false
+# src/bin/die.rs is a module of wal_uring, not a program of its own.
+autobins = false
 
 [features]
 # The simulator, for this crate's tests and its users', and durable writes
@@ -17,22 +24,27 @@ publish = false
 sim = ["longshore_common/sim", "longshore_file/sim"]
 
 [dependencies]
-longshore_common.workspace = true
-longshore_crc.workspace = true
-longshore_file.workspace = true
+longshore_common = { workspace = true }
+longshore_crc = { workspace = true }
+longshore_file = { workspace = true }
 # A log's life is a machine declared with `statechart!`.
-ultrastate_graph.workspace = true
+ultrastate_graph = { workspace = true }
 
 [dev-dependencies]
-longshore_wal = { path = ".", default-features = false, features = ["sim"] }
+ultragraphdb_transactions_wal = { path = ".", default-features = false, features = ["sim"] }
 longshore_common = { workspace = true, features = ["sim"] }
 # The spy the tests watch the backend through.
 longshore_file = { workspace = true, features = ["sim"] }
-hegeltest.workspace = true
-# The machine's counters and its drawing, for the coverage run.
-ultrastate_graph = { workspace = true, features = ["cover", "draw"] }
+hegeltest = { workspace = true }
+# The machine's counters, for the coverage run.
+ultrastate_graph = { workspace = true, features = ["cover"] }
 # The explorer the log model's explorations run in.
-stateright.workspace = true
+longshore_explore = { workspace = true }
+
+# The log's self-check on io_uring and epoll, on a Linux kernel.
+[[bin]]
+name = "wal_uring"
+path = "src/bin/wal_uring.rs"
 
 [[test]]
 name = "wal_units"

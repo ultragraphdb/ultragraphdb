@@ -8,10 +8,12 @@
 //! entry that fills its chunk exactly, and one that ends a block short of
 //! it.
 
-use super::probe::{fill, written, CHUNKS};
-use super::rig::{opened, Rig, BLOCK, CHUNK_BLOCKS};
-use longshore_file::check::{must, Kind};
-use longshore_wal::{Copies, Event, Log, LogClass, Policy, Refused, Report, WalSizes};
+use super::probe::{CHUNKS, fill, written};
+use super::rig::{BLOCK, CHUNK_BLOCKS, Rig, opened};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{
+    Copies, Event, Log, LogClass, Policy, Refused, Report, WalSizes,
+};
 
 /// What an opening reports of the log in `log`'s slot, the pool closed
 /// first.

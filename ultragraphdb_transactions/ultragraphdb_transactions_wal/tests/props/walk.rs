@@ -11,13 +11,13 @@
 //! which reads back as an entry that was appended with its op; and
 //! truncated at that prefix it is whole again.
 
-use super::rig::{opened, sizes, Rig, BLOCK};
-use hegel::generators as gs;
+use super::rig::{BLOCK, Rig, opened, sizes};
 use hegel::TestCase;
+use hegel::generators as gs;
 use longshore_common::io::{Io, Op};
-use longshore_file::check::{must, Kind};
-use longshore_wal::raw::{part_at, Part};
-use longshore_wal::{Event, Log, Policy, WalError};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::raw::{Part, part_at};
+use ultragraphdb_transactions_wal::{Event, Log, Policy, WalError};
 
 /// An entry appended: its op, its size and the byte its body is filled
 /// with.
@@ -161,7 +161,7 @@ impl History {
     }
 }
 
-#[hegel::test(derandomize = true, database = None::<String>, test_cases = 400)]
+#[hegel::test(test_cases = 400)]
 fn a_log_walked_on_a_damaged_disk_is_whole_or_held_at_what_reads(tc: TestCase) {
     let mut h = History::new(1 + below(&tc, 1 << 20));
     for _ in 0..below(&tc, 40) {

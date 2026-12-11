@@ -11,15 +11,17 @@
 //! pool reported ready is one after any power loss.
 
 use super::explore::{Bounds, Scenario, Seen, Stepped};
+use super::explored::caught;
 use super::rig::Rig;
-use super::world::{explored_rig, BLOCK};
+use super::world::{BLOCK, EXPLORED, explored_rig};
 use longshore_common::io::{Completions, Io};
 use longshore_common::sim::choose::{Chooser, Fault};
 use longshore_common::sim::digest::{Digest, Digester};
-use longshore_file::check::{fail, must, Kind};
-use longshore_wal::raw::{part_at, Part};
-use longshore_wal::{Event, Policy, WalError};
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use longshore_file::check::{Kind, fail, must};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::time::Duration;
+use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::{Event, Policy, WalError};
 
 pub const WHOLE: &str = "a crash while a pool is created leaves no pool, or a whole one (C4)";
 const INVARIANTS: [&str; 1] = [WHOLE];
@@ -102,12 +104,12 @@ fn both_copies_read(rig: &Rig, from: u64) {
     let mut wrote = Vec::new();
     for s in rig.io.since(from) {
         if let (Kind::Write, _, Some(off)) = s.describe() {
-            let part = part_at(&rig.config, off / block);
+            let part = EXPLORED.part(off / block);
             wrote.extend(part.filter(|p| matches!(p, Part::Table(..) | Part::Record(..))));
         }
     }
-    let expected: Vec<Part> = (0..rig.config.pool_bytes() / block)
-        .filter_map(|b| part_at(&rig.config, b))
+    let expected: Vec<Part> = (0..EXPLORED.blocks())
+        .filter_map(|b| EXPLORED.part(b))
         .filter(|p| matches!(p, Part::Table(0, _) | Part::Record(0, _)))
         .collect();
     if wrote.len() != expected.len() || !expected.iter().all(|p| wrote.contains(p)) {
@@ -164,13 +166,13 @@ impl Scenario for Creating {
     }
 
     fn step(&self, w: &mut World) -> Stepped {
-        match catch_unwind(AssertUnwindSafe(|| step(w))) {
-            Ok(false) => Stepped::Going,
-            Ok(true) => {
+        match caught(|| step(w)) {
+            Some(false) => Stepped::Going,
+            Some(true) => {
                 w.over = true;
                 Stepped::Ended
             }
-            Err(_) => {
+            None => {
                 w.broken = true;
                 Stepped::Ended
             }
@@ -211,47 +213,30 @@ impl Scenario for Creating {
     }
 }
 
+/// One power loss, and `orders` departures from the first order of
+/// completions: of the writes in flight, and of the writes no sync
+/// covered that the power loss keeps.
+pub fn creation(orders: u32) -> Creating {
+    let bounds = Bounds::new()
+        .faults(1)
+        .orders(orders)
+        .timeout(Duration::from_secs(900))
+        .states(2_000_000_000);
+    Creating::new(bounds)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::explore::{check, explore, replay_broken, Bounds, Failure};
-    use super::{Creating, WHOLE};
-    use std::time::Duration;
-
-    /// One power loss, and `orders` departures from the first order of
-    /// completions: of the writes in flight, and of the writes no sync
-    /// covered that the power loss keeps.
-    fn creation(orders: u32) -> Creating {
-        let bounds = Bounds::new()
-            .faults(1)
-            .orders(orders)
-            .timeout(Duration::from_secs(900))
-            .states(2_000_000_000);
-        Creating::new(bounds)
-    }
+    use super::super::explore::explore;
+    use super::creation;
 
     #[test]
     #[cfg_attr(
-        debug_assertions,
-        ignore = "an exploration: run in release by scripts/test-explore.sh"
+        any(not(longshore_explore), longshore_mutant),
+        ignore = "an exploration: scripts/explore.sh runs it, in release with --cfg longshore_explore"
     )]
     fn a_crash_while_a_pool_is_created_leaves_no_pool_or_a_whole_one() {
         let report = explore(&creation(2));
         assert!(report.states > 10_000, "{report}");
-    }
-
-    #[test]
-    #[cfg_attr(
-        not(longshore_mutant = "wal_header_before_table"),
-        ignore = "needs its --cfg longshore_mutant"
-    )]
-    fn the_header_written_before_the_table_is_durable_is_found() {
-        let scenario = creation(2);
-        let failure = check(&scenario).unwrap_err();
-        let Failure::Broken { property, answers } = &failure else {
-            panic!("{failure}");
-        };
-        assert_eq!(*property, WHOLE, "{failure}");
-        assert_eq!(replay_broken(&scenario, answers), [WHOLE]);
-        println!("found with the answers {answers:?}");
     }
 }

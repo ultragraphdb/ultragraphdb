@@ -11,8 +11,8 @@
 use super::run::Run;
 use super::world::Campaign;
 use longshore_common::sim::DiskFaults;
-use longshore_file::check::{must, Kind};
-use longshore_wal::raw::{part_at, Part};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::raw::Part;
 
 impl Run {
     /// Whether a write of a block of the table was given to the disk
@@ -23,9 +23,7 @@ impl Run {
         let block = u64::from(self.rig.block);
         let to = io.submitted();
         let table = |at: Option<u64>| {
-            at.is_some_and(|at| {
-                matches!(part_at(&self.rig.config, at / block), Some(Part::Table(..)))
-            })
+            at.is_some_and(|at| matches!(self.layout.part(at / block), Some(Part::Table(..))))
         };
         let last = (to.saturating_sub(4096)..to)
             .rev()

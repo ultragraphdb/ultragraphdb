@@ -8,12 +8,12 @@
 //! these blocks from a disk it does not control, so each parser is run
 //! against arbitrary bytes, and against its own writer.
 
-use crate::disk::{check_pool, put_pool, PoolCheck};
-use crate::entry::{entry_of, link_of, put_entry, put_link, Bounds, End, Entry, Link, Place};
-use crate::geometry::{entry_bytes, RECORD_HEAD, TABLE_HEAD, TAIL_SUM};
-use crate::record::{area_max, area_of, put_record, record_of, Record};
-use crate::table::{block_barrier, seal_block, start_block, Head};
 use crate::WalConfig;
+use crate::disk::{PoolCheck, check_pool, put_pool};
+use crate::entry::{Bounds, End, Entry, Link, Place, entry_of, link_of, put_entry, put_link};
+use crate::geometry::{RECORD_HEAD, TABLE_HEAD, TAIL_SUM, entry_bytes};
+use crate::record::{Record, area_max, area_of, put_record, record_of};
+use crate::table::{Head, block_barrier, seal_block, start_block};
 
 /// A log's entry in the table, but for its chain: the identity, `born`,
 /// the beginning's op, parent and block, then `F` and `t`, each an op, a

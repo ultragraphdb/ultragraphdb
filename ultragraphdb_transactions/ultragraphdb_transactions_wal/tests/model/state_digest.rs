@@ -25,6 +25,7 @@ impl Digest for Run {
             what: _,
             // Fixed when the run is built.
             classes: _,
+            layout: _,
             clean,
             flipped,
             // Only a campaign's, of a disk of small sectors: false in an

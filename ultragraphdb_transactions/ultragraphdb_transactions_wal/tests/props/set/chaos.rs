@@ -10,13 +10,13 @@
 //! close writes nothing.
 
 use super::entries::opened_logs;
-use super::rig::{Rig, Shape, BLOCK};
+use super::rig::{BLOCK, Rig, Shape};
 use super::{cases, flag, ignore, int, int32};
-use hegel::generators as gs;
 use hegel::TestCase;
+use hegel::generators as gs;
 use longshore_common::sim::DiskFaults;
 use longshore_file::check::must;
-use longshore_wal::{Event, Log, LogClass, Policy};
+use ultragraphdb_transactions_wal::{Event, Log, LogClass, Policy};
 
 /// What a run has seen: whether the set is poisoned, and the highest op
 /// flushed.
@@ -65,8 +65,17 @@ fn first_opened(events: &[Event]) -> Option<Log> {
     }
 }
 
+/// Open the pool with `policy`, its events held to the run's checks; the
+/// first log it reported.
+fn open(rig: &mut Rig, policy: Policy, seen: &mut Seen) -> Option<Log> {
+    let opened = rig.open("/pool", policy);
+    check_events(&opened, seen);
+    first_opened(&opened)
+}
+
 /// Close the set and, if it closed, open it again: a poisoned set's
-/// close writes nothing.
+/// close writes nothing. The close's events and the opening's are held
+/// to the run's checks as every step's are.
 fn close_and_open(rig: &mut Rig, log: &mut Option<Log>, seen: &mut Seen) {
     let before = rig.submitted();
     if rig.logs.close(&mut rig.io, &mut rig.x).is_ok() {
@@ -74,9 +83,10 @@ fn close_and_open(rig: &mut Rig, log: &mut Option<Log>, seen: &mut Seen) {
         if seen.poisoned {
             assert_eq!(rig.writes_since(before), 0, "a poisoned close wrote");
         }
+        check_events(&events, seen);
         if events.contains(&Event::Closed) {
             seen.poisoned = false;
-            *log = first_opened(&rig.open("/pool", Policy::Alone));
+            *log = open(rig, Policy::Alone, seen);
         }
     }
 }
@@ -94,17 +104,17 @@ fn step(rig: &mut Rig, act: u8, log: &mut Option<Log>, seen: &mut Seen) {
             ignore(rig.logs.set_record(&mut rig.io, &mut rig.x, l, b"chaos"));
         }
         (6, Some(l)) => {
-            if let Ok(last) = rig.logs.last(l) {
-                if last > 0 {
-                    ignore(rig.logs.truncate(&mut rig.io, &mut rig.x, l, last - 1));
-                }
+            if let Ok(last) = rig.logs.last(l)
+                && last > 0
+            {
+                ignore(rig.logs.truncate(&mut rig.io, &mut rig.x, l, last - 1));
             }
         }
         (7, Some(l)) => {
-            if let (Ok(fl), Ok(bg)) = (rig.logs.flushed(l), rig.logs.beginning(l)) {
-                if fl >= bg {
-                    ignore(rig.logs.trim(&mut rig.io, &mut rig.x, l, bg));
-                }
+            if let (Ok(fl), Ok(bg)) = (rig.logs.flushed(l), rig.logs.beginning(l))
+                && fl >= bg
+            {
+                ignore(rig.logs.trim(&mut rig.io, &mut rig.x, l, bg));
             }
         }
         (8, Some(l)) => {
@@ -115,7 +125,7 @@ fn step(rig: &mut Rig, act: u8, log: &mut Option<Log>, seen: &mut Seen) {
         (10.., _) => {
             rig.power_loss();
             seen.poisoned = false;
-            *log = first_opened(&rig.open("/pool", Policy::Report));
+            *log = open(rig, Policy::Report, seen);
         }
         (_, None) => {}
     }
@@ -123,7 +133,7 @@ fn step(rig: &mut Rig, act: u8, log: &mut Option<Log>, seen: &mut Seen) {
 
 /// Fault rates of up to 12% of writes short and 8% of syncs failed,
 /// writes misdirected or torn; five to thirty steps.
-#[hegel::test(cases(120), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(120))]
 fn simdisk_chaos_preserves_poison_and_event_invariants(tc: TestCase) {
     let class = LogClass::new(2, 2 * BLOCK, 6 * u64::from(BLOCK))
         .with_chunks(3)

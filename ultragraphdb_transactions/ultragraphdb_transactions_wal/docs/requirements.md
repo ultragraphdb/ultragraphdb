@@ -1,15 +1,15 @@
 # write-ahead-log Specification
 
 ## Purpose
-`longshore_wal`: logs of entries in a format their user declares, in
+`ultragraphdb_transactions_wal`: logs of entries in a format their user declares, in
 chunks of one pool file, made durable for every log by one sync, with a
 table that is the authority on each log's extent, and an opening that
 reports what it found and holds what it cannot vouch for. Built by
-`add-wal` (`openspec/changes/archive/2026-12-07-add-wal/`), whose
+`add-wal` (`add-wal/`), whose
 `design.md` is the contract.
 ## Requirements
 ### Requirement: Logs planned at build
-`longshore_wal` SHALL provide `Logs`, a set of logs sharing one pool file,
+`ultragraphdb_transactions_wal` SHALL provide `Logs`, a set of logs sharing one pool file,
 planned from `Limits` at build by `WalConfig::plan` with sizes per class
 of log (entry size, window, quota of chunks), which adds the files,
 operations and buffers the set needs, gives the set a range of tokens

@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Cases written for mutants of cargo-mutants that every other test let
-//! live (`scripts/test-mutants.sh --crate longshore_wal`): each names the
+//! live (`scripts/mutants.sh ultragraphdb_transactions_wal --diff <base>`): each names the
 //! code it holds, and what a change to it would have let through.
 
 mod busy;
@@ -13,9 +13,9 @@ mod failures;
 mod opening;
 
 use super::probe::{closed, flip, place_of};
-use super::rig::{opened, Rig};
-use longshore_wal::raw::Part;
-use longshore_wal::{Log, Policy};
+use super::rig::{Rig, opened};
+use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::{Log, Policy};
 
 /// A pool whose log holds ops 1 to 5, each a block, with op 3 damaged on
 /// the disk, opened: the log is held at prefix 2. Its handle.

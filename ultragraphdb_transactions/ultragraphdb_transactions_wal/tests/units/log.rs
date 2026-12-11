@@ -6,10 +6,10 @@
 //! Appending and flushing (contract C5, C6): ops in a chain, one sync for
 //! every log, the window and the quotas.
 
-use super::rig::{of_log, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, of_log};
 use longshore_common::io::Io;
-use longshore_file::check::{must, Kind};
-use longshore_wal::{Event, Refused};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{Event, Refused};
 
 #[test]
 fn entries_are_appended_in_a_chain_and_flushed_by_one_barrier() {

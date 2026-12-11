@@ -1,4 +1,4 @@
-# longshore_vsr: Viewstamped Replication
+# ultragraphdb_cluster_vsr: Viewstamped Replication
 
 Nov 4, 2026 · @Marvin Hansen · revised Dec 4, 2026: made general-purpose, with UltraGraphDB as its first user · revised
 Dec 9, 2026: the gaps a second reading of VR Revisited found, closed (`add-vsr`'s design, *Second review*)
@@ -26,14 +26,14 @@ against longshore's first principles (`openspec/project.md`).
 
 Two new crates, one for each component (Rust names crates in lower case):
 
-- `longshore_wal`, a write-ahead log on `longshore_file`: entries in order, checksummed and chained, synced in groups,
+- `ultragraphdb_transactions_wal`, a write-ahead log on `longshore_file`: entries in order, checksummed and chained, synced in groups,
   checked on restart. It is useful without replication, to any program that keeps a log of its own.
-- `longshore_vsr`, replication, whose journal is a `longshore_wal` log.
+- `ultragraphdb_cluster_vsr`, replication, whose journal is a `ultragraphdb_transactions_wal` log.
 
 ```
-  longshore_vsr      replicas, views, modes, recovery, witnesses
+  ultragraphdb_cluster_vsr      replicas, views, modes, recovery, witnesses
      |                                |
-  longshore_wal      the log          the bus: NetBus over longshore_tcp,
+  ultragraphdb_transactions_wal      the log          the bus: NetBus over longshore_tcp,
      |                                |        LocalBus, or the application's
   longshore_file     files            |
      |                                |
@@ -55,7 +55,7 @@ real nodes.
   |                  messages and journal writes out              |
   +----------- submit(token, op) / completions --------------------+
   |  driver          peers over a bus, the journal on             |
-  |                  longshore_wal, timers from Io                |
+  |                  ultragraphdb_transactions_wal, timers from Io                |
   +--------------------------------------------------------------+
   |  Io              io_uring, kqueue/epoll, or the simulator     |
   +--------------------------------------------------------------+
@@ -128,9 +128,9 @@ flushed it, so at least one holds it.
 
 ## The write-ahead log
 
-`longshore_wal` keeps one log of entries in op order. It knows an entry only as bytes with a header, through a format
+`ultragraphdb_transactions_wal` keeps one log of entries in op order. It knows an entry only as bytes with a header, through a format
 like the one above but smaller: where the size, the op number, the parent checksum and the checksum lie, and how a
-checksum is computed and a body verified. `longshore_vsr`'s format is that format plus the protocol's fields, so one
+checksum is computed and a body verified. `ultragraphdb_cluster_vsr`'s format is that format plus the protocol's fields, so one
 declaration serves both, and an entry is the same bytes on the wire, in memory and on disk. What an application keeps
 in its entries, and its store, stay the application's.
 
@@ -153,14 +153,14 @@ complete out of order. What a log has appended and not yet flushed is bounded by
 
 **The record.** Beside its entries each log has a small record of fixed size, an area its user owns, written in two
 copies in turn, each with a sequence number and a checksum, its operation complete only once a barrier has made it
-durable. `longshore_vsr` keeps there the replica's epoch and configuration, its view, the view its log was last made in,
+durable. `ultragraphdb_cluster_vsr` keeps there the replica's epoch and configuration, its view, the view its log was last made in,
 its mode marker and the op its application last checkpointed. The record takes no part in where the log begins or ends.
 A group's replicas give their logs the group's identity, so a backup appends its primary's entries as they are.
 
 **Shortening.** `truncate` ends a log after an op by one change of its table entry: nothing is zeroed or overwritten,
 and nothing beyond is read as the log's again, because a restart reads only what the table names. That is what a
 replica needs for a divergent suffix its parent chain finds. `trim` drops a prefix through an op, freeing chunks;
-`longshore_vsr` trims only below both `committed` and the application's synced checkpoint. `reset` continues a log after
+`ultragraphdb_cluster_vsr` trims only below both `committed` and the application's synced checkpoint. `reset` continues a log after
 an op it never held, as a replica does after installing a checkpoint. Adding and removing a log are changes of its entry
 too.
 
@@ -176,7 +176,7 @@ replica repairs a missing entry from its peers, and a program without peers open
 unjudged tail and holds a log with ops missing. `add-wal` holds the contract.
 
 **Memory.** Buffers for writes in flight, the chunk table, the indexes and the records are allocated when the set is built.
-Entries `longshore_vsr` holds in memory until flushed take registered buffers sized at build from the exposure bound `W`
+Entries `ultragraphdb_cluster_vsr` holds in memory until flushed take registered buffers sized at build from the exposure bound `W`
 and the pipeline depth. A replica out of them refuses `Prepare` rather than allocating, and catches up later as a replica
 out of touch does.
 
@@ -225,7 +225,7 @@ borrows its `Net` on every call and owns none, so the application's own connecti
 network; `Direct` or `ZeroCopy` on links that carry prepares, so an entry lands where the log writes it as it lies, and
 otherwise the one move `longshore_tcp` makes per payload byte puts it there.
 
-**Conformance.** Every bus passes one suite, `longshore_vsr::check`, as every transport passes `longshore_tcp`'s: a
+**Conformance.** Every bus passes one suite, `ultragraphdb_cluster_vsr::check`, as every transport passes `longshore_tcp`'s: a
 message arrives whole or not at all, a held message stays intact until released, a refused send is reported, a peer's
 reachability is reported, and nothing allocates past setup. It runs `NetBus` over each transport on `UringIo`, `PosixIo`
 and `SimIo`, the last with the packet device's loss, reordering, duplication and delay, and `LocalBus`. An application's
@@ -358,7 +358,7 @@ these.
 
 ## Checking
 
-`openspec/design/vsr-checking.md` holds how the crates are checked. In short:
+`openspec/designs/vsr-checking.md` holds how the crates are checked. In short:
 
 - **The protocol** with stateright's actor model, the real replicas as its actors, after the Raft and Paxos models of
   the fork longshore uses. A group's message queues drop, duplicate and reorder, a crash loses memory and keeps what was
@@ -384,10 +384,10 @@ real disks and real networks, so it comes late. Each result feeds one gate.
 |---|---|---|---|---|
 | X1 | How much of a commit is the sync, on which drives? | UltraGraphDB, stage 5.5, task 12.5b (done; below) | Time per phase of a commit through its binaries | The ceiling on what memory acknowledgement can gain for that application |
 | X2 | How many writes could take the fast path, and how often would they conflict? | UltraGraphDB, stage 6.5 and stage 8 | Offline: classify its commits and replay their conflict keys through a model of a witness window | Whether the fast path has a workload at all. It costs no protocol work and can end the idea here |
-| X3 | Is memory acknowledgement correct? | `longshore_vsr` | The theorems below, checked by stateright's actor model over the real replicas, with crashes, memory loss, simultaneous and spaced failures, and an entry that crashes every replica; every transition of the replica's graph reached; every deliberate bug found (`vsr-checking.md`) | Gate G1 |
-| X4 | What does the protocol itself cost? | `longshore_vsr`, `longshore-bench` | Disk-acknowledge against memory-acknowledge on one build, over Unix sockets with injected delay: CPU per entry, bytes per entry, throughput. Loopback measures cost, never real latency | Finds regressions early; decides nothing about latency |
+| X3 | Is memory acknowledgement correct? | `ultragraphdb_cluster_vsr` | The theorems below, checked by stateright's actor model over the real replicas, with crashes, memory loss, simultaneous and spaced failures, and an entry that crashes every replica; every transition of the replica's graph reached; every deliberate bug found (`vsr-checking.md`) | Gate G1 |
+| X4 | What does the protocol itself cost? | `ultragraphdb_cluster_vsr`, `longshore-bench` | Disk-acknowledge against memory-acknowledge on one build, over Unix sockets with injected delay: CPU per entry, bytes per entry, throughput. Loopback measures cost, never real latency | Finds regressions early; decides nothing about latency |
 | X5 | What does memory acknowledgement gain on real hardware? | `longshore-bench` on physical Linux nodes, then UltraGraphDB stage 10 | Median and p99 latency and throughput against `W` = 0, on drives with and without power-loss protection, pinned and unpinned; the time to reach guarded mode against failure spacing | Gate G1, and the default `W` |
-| X6 | Is the fast path correct? | `longshore_vsr`, after G1 | The actor models extended with witnesses and senders, their graph covered; the base protocol and the fast path compared on the same histories; each application's own invariants in its own repository | Gate G2 |
+| X6 | Is the fast path correct? | `ultragraphdb_cluster_vsr`, after G1 | The actor models extended with witnesses and senders, their graph covered; the base protocol and the fast path compared on the same histories; each application's own invariants in its own repository | Gate G2 |
 | X7 | What does the fast path gain? | X5's harness, with a synthetic share of commuting entries, then X2's workload | Median and p99 latency and throughput against the base protocol at the same load, with and without batching | Gate G2 |
 
 **Theorems X3 checks.** An acknowledged entry is lost only if `f + 1` replicas lose their memory before reacting; such a
@@ -555,5 +555,5 @@ crashes, partitions, disk faults and reconfigurations, and replay any failure fr
 - [Exploiting Nil-Externality for Fast Replicated Storage](https://par.nsf.gov/biblio/10299722) (Skyros), SOSP 2021: abstract, for the alternative of deferring ordering on a fork of VR.
 - [Optimizing Distributed Protocols with Query Rewrites](https://arxiv.org/abs/2404.01593), SIGMOD 2024: decoupling and partitioning, which raise throughput, not latency, and which this design leaves out until a core-level bottleneck is measured.
 - [stateright](https://github.com/marvin-hansen/stateright), the fork longshore uses: its actor model and the Raft and Paxos examples.
-- longshore: `openspec/design/vsr-checking.md` (how these crates are checked), `openspec/design/ring-per-core.md` (the core thread, `Io`), `openspec/notes/tcp-db-modes.md` (receive modes), the specs `tcp-connections` (header framing, a body at a block) and `file-operations`.
+- longshore: `openspec/designs/vsr-checking.md` (how these crates are checked), `openspec/designs/ring-per-core.md` (the core thread, `Io`), `openspec/notes/tcp-db-modes.md` (receive modes), the specs `tcp-connections` (header framing, a body at a block) and `file-operations`.
 - UltraGraphDB: `specification/binary_protocol/PROTOCOL.md` sections 2 and 12; `openspec/notes/UltraGraphDB Shard-per-Core Write Path.md`: P8, P10, P18, P24; `openspec/notes/UltraGraphDB Distribution Architecture.md`: *Write classification*; `openspec/notes/archive/UltraGraphDB Single-Container Deployment.md`: `dev-ha`; `ROADMAP.md`: Aeron's stream position, whose open questions on the Round frame's position, repair and flow control apply to `Prepare`; `openspec/notes/backlog.md`: item 12.

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Replication model-checked
-The model checker SHALL check `longshore_vsr`'s replicas with stateright's
+The model checker SHALL check `ultragraphdb_cluster_vsr`'s replicas with stateright's
 actor model, the real replicas as its actors, in the small bounded models
 of `vsr-checking.md`, with the theorems T1 to T11 as properties, the
 liveness properties L1 to L6 as eventual properties within each model's

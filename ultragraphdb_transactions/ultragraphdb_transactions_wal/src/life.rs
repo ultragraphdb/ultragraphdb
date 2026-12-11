@@ -11,7 +11,7 @@
 //! the set learns of it; nothing else writes the state.
 
 use crate::state::{LogState, Slot};
-use ultrastate_graph::{signals, statechart, Event};
+use ultrastate_graph::{Event, signals, statechart};
 
 signals! {
     /// What changes a log's life.

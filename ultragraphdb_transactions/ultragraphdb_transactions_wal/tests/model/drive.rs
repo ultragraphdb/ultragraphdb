@@ -19,13 +19,13 @@
 
 use super::model::Slot;
 use super::run::{Draw, Explored, Run};
-use super::world::{explored_rig, Campaign, BUFFERS, CLASSES, SLOTS};
+use super::world::{BUFFERS, CLASSES, Campaign, EXPLORED, SLOTS, explored_rig};
 use longshore_common::io::{Completions, Io};
-use longshore_common::sim::choose::{Chooser, Fault};
 use longshore_common::sim::DiskFaults;
+use longshore_common::sim::choose::{Chooser, Fault};
 use longshore_file::check::{fail, must, some};
-use longshore_wal::Event;
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use ultragraphdb_transactions_wal::Event;
 
 /// An operation of an explored run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -176,6 +176,7 @@ impl Run {
             poisoned: false,
             what: String::from("explored"),
             classes: CLASSES.to_vec(),
+            layout: EXPLORED,
             clean: true,
             flipped: false,
             torn: false,

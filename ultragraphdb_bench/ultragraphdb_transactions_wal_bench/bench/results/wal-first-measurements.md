@@ -1,4 +1,4 @@
-# longshore_wal: appends, flushes and opening
+# ultragraphdb_transactions_wal: appends, flushes and opening
 
 > **Superseded.** The review of `add-wal`'s group 5 found that the bench
 > these rows came from bounded most of them by a window of 64 entries,

@@ -1,4 +1,4 @@
-# Checking longshore_vsr and longshore_wal
+# Checking ultragraphdb_cluster_vsr and ultragraphdb_transactions_wal
 
 Dec 4, 2026 · @Marvin Hansen
 
@@ -15,8 +15,8 @@ Lean is not used in longshore. It stays in UltraGraphDB, whose proofs take the t
 | Level | What is checked | With | Assumes |
 |---|---|---|---|
 | The protocol | Replicas, views, modes, recovery, the exposure bound, witnesses | stateright's actor model, the real replicas as its actors | The driver keeps the contract below |
-| The log and the driver | `longshore_wal` on its own; one replica's driver: what it writes, syncs and sends, in what order | longshore's explorer (`longshore_common/tests/explore`) on `SimIo` with the disk's faults | The bus keeps its promise |
-| Where threads meet | Nothing in `longshore_vsr`, which offers no API across threads; an application's queue to a replica's core is `longshore_mailbox`'s | loom (`--cfg longshore_model`), `mailbox_model` | `longshore_mailbox`'s own checks |
+| The log and the driver | `ultragraphdb_transactions_wal` on its own; one replica's driver: what it writes, syncs and sends, in what order | longshore's explorer (`longshore_common/tests/explore`) on `SimIo` with the disk's faults | The bus keeps its promise |
+| Where threads meet | Nothing in `ultragraphdb_cluster_vsr`, which offers no API across threads; an application's queue to a replica's core is `longshore_mailbox`'s | loom (`--cfg longshore_model`), `mailbox_model` | `longshore_mailbox`'s own checks |
 
 The actor model treats a step's writes as atomic, so it cannot see whether a sync completed before a message left. The
 driver's exploration sees exactly that and nothing of the protocol. So each level states what it assumes of the one
@@ -42,7 +42,7 @@ themselves, not a model of them: what is checked is the code that ships. A repli
 `step(input, outputs)`, with no I/O, clock, allocation or randomness in it, so an actor's handler is one call of it and
 the outputs it leaves are the actor's sends and saves.
 
-| stateright | longshore_vsr |
+| stateright | ultragraphdb_cluster_vsr |
 |---|---|
 | `Actor::on_start(id, storage)` | A replica built, or restarted from what it synced |
 | `on_msg` | A message the bus delivered |
@@ -147,7 +147,7 @@ bounds make its own scenario deep and everything else shallow:
 
 Their union, not any one of them, must cover the graph. Seeded random walks (`spawn_simulation`)
 run the same properties at bounds too large to exhaust, to reach long histories the small models
-cannot. Models run side by side as parts of `scripts/test-explore.sh`, on macOS and in the Linux container.
+cannot. Models run side by side as parts of `scripts/explore.sh`, on macOS and in the Linux container.
 
 ### The stress simulator
 
@@ -257,7 +257,7 @@ This outline is abridged, and was written before membership and the second revie
 `leaving`, learners, the declared view and the mode named by the primary, is proposed in `vsr-verification.md`.
 
 The graph is not a file of its own: it is written in Rust, in the crate it describes, as the next section shows.
-`longshore_wal` gets a graph too: opening, scanning, a torn end, a corrupt entry, writing, syncing, truncating,
+`ultragraphdb_transactions_wal` gets a graph too: opening, scanning, a torn end, a corrupt entry, writing, syncing, truncating,
 trimming.
 
 ### The statechart in Rust
@@ -322,7 +322,7 @@ the order of the drawing's rows, a state after its parent, so the declaration re
 | The QModel export | For the reference implementation's interactive view and its focus | The model file |
 
 All of it is one crate, `ultrastate_graph` (`add-statechart`; since 2026-12-10 in the repository ultrastate), unpublished like its users, with the counting and the
-renderer behind features its users turn on for their tests, so `longshore_vsr`, `longshore_wal` and any other machine
+renderer behind features its users turn on for their tests, so `ultragraphdb_cluster_vsr`, `ultragraphdb_transactions_wal` and any other machine
 longshore explores share it. The counts are kept per machine type in a process, and a binary's explorations run side
 by side in one. So counts are read only by coverage runs: test targets of their own that run their models one after
 another, reading and resetting the table between them. A row counted as taken was executed, even if the checker then
@@ -332,7 +332,7 @@ dropped its successor at a boundary; that a scenario's result was seen is what t
 
 1. The AI edits the macro.
 2. `cargo check` reports a broken rule at its line, in seconds.
-3. `cargo test` writes the drawing, `crates/longshore_vsr/model/replica.txt`.
+3. `cargo test` writes the drawing, `crates/ultragraphdb_cluster_vsr/model/replica.txt`.
 4. The person reviews the diff of that drawing, in the terminal or the pull request: the paper's "review the drawing
    and the diff", in plain git. For focus on a state or a transition, the exported QModel opens in the reference
    implementation.
@@ -388,7 +388,7 @@ bug for each must be found.
 
 ## Loom where threads meet
 
-A replica's core is one thread, so nothing inside it shares memory, and `longshore_vsr` offers no API across threads
+A replica's core is one thread, so nothing inside it shares memory, and `ultragraphdb_cluster_vsr` offers no API across threads
 (`add-vsr`, V1). An application on another core that submits entries to a replica's core does so through its own
 `longshore_mailbox` queue, which `mailbox_model` already checks with loom, its history judged by stateright's
 linearizability tester. So `add-vsr` adds no loom model. If a later change gives the crate a cross-core API, such as

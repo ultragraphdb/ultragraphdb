@@ -9,14 +9,18 @@
 
 use super::model::{Doing, Kept, Sealed, Version};
 use super::run::Run;
-use longshore_common::io::extents::Extent;
 use longshore_common::io::Io;
-use longshore_file::check::fail;
+use longshore_common::io::extents::Extent;
 use longshore_file::Span;
-use longshore_wal::{Format, Log, Plain, PlainBody, Refused};
+use longshore_file::check::fail;
+use ultragraphdb_transactions_wal::{Format, Log, Plain, PlainBody, Refused};
 
 /// Bytes of the header of the entries a run appends.
 pub const HEADER: usize = 64;
+
+/// The parent a reset gives the log's next entry: any but 0, so that a
+/// reset's chain is told from a new log's.
+pub const RESET_PARENT: u128 = 0x55;
 
 impl Run {
     /// A change of slot `s` was accepted: one is in flight for a log at a
@@ -106,7 +110,28 @@ impl Run {
                     kept,
                     parent: Plain::parent(header),
                     identity: Plain::log(header),
+                    sum: Plain::sum(header),
                 };
+                // Sealed as its log's, at its op, its parent the sum of an
+                // entry of op `op - 1` this log sealed; the first entry
+                // of a log, or after a reset, 0 or the reset's parent (C5).
+                let before: Vec<u128> = slot
+                    .archive
+                    .iter()
+                    .filter(|e| e.op + 1 == op && e.identity == slot.identity)
+                    .map(|e| e.sum)
+                    .collect();
+                let starts = now.entries.is_empty() && [0, RESET_PARENT].contains(&sealed.parent);
+                let chained = starts || before.contains(&sealed.parent);
+                if Plain::op(header) != op || sealed.identity != slot.identity || !chained {
+                    fail(format_args!(
+                        "{}: op {op} of slot {s} (log {}) sealed as {sealed:?} at op {}, after \
+                         sums {before:?}",
+                        self.what,
+                        slot.identity,
+                        Plain::op(header)
+                    ));
+                }
                 let appended = &mut self.slots[s];
                 appended.appended(kept);
                 appended.archive.push(sealed);
@@ -155,10 +180,11 @@ impl Run {
         }
     }
 
-    /// Empty the log, to go on after `after`.
+    /// Empty the log, to go on after `after`, its next entry's parent
+    /// [`RESET_PARENT`].
     pub fn reset(&mut self, s: usize, log: Log, now: &Version, after: u64) {
         let (io, x) = (&mut self.rig.io, &mut self.rig.x);
-        if self.rig.logs.reset(io, x, log, after, 0x55).is_ok() {
+        if self.rig.logs.reset(io, x, log, after, RESET_PARENT).is_ok() {
             self.change_taken(s, "a reset");
             let next = Version {
                 exists: true,

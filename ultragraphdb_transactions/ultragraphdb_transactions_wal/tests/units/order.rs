@@ -8,11 +8,11 @@
 //! each log's, a `Landed` before its `Flushed`; and `Poisoned` after what
 //! the logs had to report, before what was dropped.
 
-use super::rig::{opened, sizes, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, opened, sizes};
 use longshore_common::sim::DiskFaults;
-use longshore_file::check::must;
 use longshore_file::FileError;
-use longshore_wal::{Event, Policy, WalError};
+use longshore_file::check::must;
+use ultragraphdb_transactions_wal::{Event, Policy, WalError};
 
 #[test]
 fn reads_come_before_the_logs_and_landed_before_flushed() {

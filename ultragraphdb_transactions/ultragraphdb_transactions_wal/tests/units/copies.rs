@@ -11,11 +11,11 @@
 //! other blocks' logs; a record lost in both is reported with the log, its
 //! area empty, until its user sets one again.
 
-use super::probe::{close, closed, flip, forge, newest_table, place_of, written, ENTRY_AT};
-use super::rig::{opened, Rig, BLOCK};
-use longshore_file::check::{must, Kind};
-use longshore_wal::raw::Part;
-use longshore_wal::{Copies, Event, Log, LogClass, Policy, WalError, WalSizes};
+use super::probe::{ENTRY_AT, close, closed, flip, forge, newest_table, place_of, written};
+use super::rig::{BLOCK, Rig, opened};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::raw::Part;
+use ultragraphdb_transactions_wal::{Copies, Event, Log, LogClass, Policy, WalError, WalSizes};
 
 /// Damage copy `copy` of `part` on the medium: one bit of its body.
 fn damage(rig: &mut Rig, part: Part) {

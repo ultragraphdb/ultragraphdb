@@ -92,20 +92,63 @@ std::thread_local! {
     static LAST: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
+/// `f` with this thread's allocations outside the explorer's arena. The
+/// hook and the failure kept outlive the step that makes them, while the
+/// arena is emptied for every new world and put back to an earlier copy
+/// by every restore: what they allocated there would be another world's
+/// bytes by the time it is read, or by the exit, when the hook is dropped.
+fn outside_arena<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(unix)]
+    {
+        super::explore::arena::off(f)
+    }
+    #[cfg(not(unix))]
+    {
+        f()
+    }
+}
+
 /// Panics during a step are the model's checks failing: kept, not printed.
 /// Panics anywhere else print as they always have.
 fn quiet_steps() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let printing = panic::take_hook();
-        panic::set_hook(Box::new(move |info| {
-            if QUIET.with(Cell::get) {
-                LAST.with(|l| *l.borrow_mut() = Some(info.to_string()));
-            } else {
-                printing(info);
-            }
-        }));
+        outside_arena(|| {
+            let printing = panic::take_hook();
+            panic::set_hook(Box::new(move |info| {
+                if QUIET.with(Cell::get) {
+                    let said = outside_arena(|| info.to_string());
+                    LAST.with(|l| *l.borrow_mut() = Some(said));
+                } else {
+                    printing(info);
+                }
+            }));
+        });
     });
+}
+
+/// One step of an exploration, `None` if a check failed in it: its panic
+/// is not printed, and what it said is kept for [`last_failure`]. Any
+/// panic counts; which check it was is for a test to judge by what it
+/// said, which names where it failed.
+pub fn caught<R>(step: impl FnOnce() -> R) -> Option<R> {
+    quiet_steps();
+    QUIET.with(|q| q.set(true));
+    let outcome = panic::catch_unwind(AssertUnwindSafe(step));
+    QUIET.with(|q| q.set(false));
+    outcome
+        .map_err(|why| {
+            // A check that fails through `fail` unwinds with what it
+            // said, past the hook.
+            if let Some(said) = why.downcast_ref::<String>() {
+                LAST.with(|l| {
+                    let _: &mut String = l
+                        .borrow_mut()
+                        .get_or_insert_with(|| outside_arena(|| said.clone()));
+                });
+            }
+        })
+        .ok()
 }
 
 /// What the last step that failed a check said, on this thread.
@@ -131,23 +174,13 @@ impl Scenario for Wal {
 
     fn step(&self, w: &mut World) -> Stepped {
         let r = &mut w.run;
-        QUIET.with(|q| q.set(true));
-        let outcome = panic::catch_unwind(AssertUnwindSafe(|| r.explore_step()));
-        QUIET.with(|q| q.set(false));
-        match outcome {
-            Ok(false) => Stepped::Going,
-            Ok(true) => {
+        match caught(|| r.explore_step()) {
+            Some(false) => Stepped::Going,
+            Some(true) => {
                 w.ended = true;
                 Stepped::Ended
             }
-            Err(why) => {
-                // A check that fails through `fail` unwinds with what it
-                // said, past the hook.
-                if let Some(said) = why.downcast_ref::<String>() {
-                    LAST.with(|l| {
-                        let _: &mut String = l.borrow_mut().get_or_insert_with(|| said.clone());
-                    });
-                }
+            None => {
                 w.broken = true;
                 Stepped::Ended
             }
@@ -193,5 +226,10 @@ mod bugs;
 #[path = "explored/scenarios.rs"]
 mod scenarios;
 #[cfg(test)]
+#[expect(
+    clippy::panic,
+    clippy::expect_used,
+    reason = "a test's helper: what it cannot go on from fails the test (UltraGraphDB's lint set has no test exemption)"
+)]
 #[path = "explored/tests.rs"]
 mod tests;

@@ -6,15 +6,16 @@
 //! The model a log's life is held to in `lifecycle`: the set, its logs as
 //! the model has them (identity, entries, the record durable and those
 //! that may become so), and the reads in flight; the events checked
-//! against it, and a reopening that rebuilds it from what was found.
+//! against it, and a reopening checked against it and then rebuilding it
+//! from what was found.
 
 use super::entries::opened_logs;
-use super::rig::{release, Rig};
-use longshore_common::io::extents::Extent;
+use super::rig::{Rig, release};
 use longshore_common::io::Io;
+use longshore_common::io::extents::Extent;
 use longshore_file::check::must;
-use longshore_wal::{Event, Format, Log, Plain, Policy, WalError};
 use std::collections::BTreeMap;
+use ultragraphdb_transactions_wal::{Event, Format, Log, Plain, Policy, Report, WalError};
 
 /// A log as the model has it.
 #[derive(Clone, Debug)]
@@ -41,6 +42,12 @@ pub struct Told {
     /// The `after` of a reset asked for and not yet reported, and the
     /// last op appended when it was asked for.
     pub reset: Option<(u64, u64)>,
+    /// The `after` of a truncation asked for and not yet seen to take
+    /// effect: until then the log keeps its end while it waits for its
+    /// writes in flight, and what they and those before them earned is
+    /// still told (C10, C12). It has taken effect by its `Truncated` or by
+    /// the next append taken, whichever the model sees first.
+    pub truncate: Option<u64>,
 }
 
 impl Told {
@@ -51,7 +58,18 @@ impl Told {
             landed: op,
             flushed: op,
             reset: None,
+            truncate: None,
         }
+    }
+
+    /// `op` was appended. Appends are refused from a truncation's call
+    /// until it takes effect, so one taken means a truncation asked for
+    /// has: its `Truncated` may not have been drained yet.
+    pub fn append(&mut self, op: u64) {
+        if let Some(after) = self.truncate.take() {
+            self.cut(after);
+        }
+        self.appended = op;
     }
 
     /// The log ends after `after`: an op above it is appended and told
@@ -112,9 +130,15 @@ impl State {
                     longshore_file::check::fail(format_args!("{e:?} on a clean disk"))
                 }
                 Event::Reset { log } => self.check_reset(log),
+                Event::Truncated { log } => {
+                    if let Some(t) = self.tracked(log)
+                        && let Some(after) = t.told.truncate.take()
+                    {
+                        t.told.cut(after);
+                    }
+                }
                 Event::Ready
                 | Event::Closed
-                | Event::Truncated { .. }
                 | Event::Trimmed { .. }
                 | Event::Dropped { .. }
                 | Event::Repaired { .. }
@@ -243,12 +267,13 @@ impl State {
         let policy = if alone { Policy::Alone } else { Policy::Report };
         let opened = self.rig.open("/pool", policy);
         assert!(opened.contains(&Event::Ready), "reopen: {opened:?}");
-        self.rebuild(&opened, clean);
+        self.rebuild(&opened, clean, alone);
     }
 
     /// The model as the opening found the logs: a clean close leaves no
-    /// log held; every op reported reads back as an op of the log's.
-    fn rebuild(&mut self, opened: &[Event], clean: bool) {
+    /// log held; every op reported reads back as an op of the log's; after
+    /// a crash every op told flushed is found (`flushed_found`).
+    fn rebuild(&mut self, opened: &[Event], clean: bool, alone: bool) {
         let mut next: [Option<Tracked>; 4] = [None, None, None, None];
         for (log, rep) in opened_logs(opened) {
             assert!(
@@ -287,8 +312,13 @@ impl State {
                 .next_back()
                 .copied()
                 .unwrap_or(rep.first().saturating_sub(1));
-            if let Some(old) = old.filter(|_| clean) {
-                held_to(&old, &entries, &record);
+            match old {
+                Some(old) if clean => held_to(&old, &entries, &record),
+                Some(old) => {
+                    flushed_found(&old, &rep, &entries, alone);
+                    record_found(&old, &rep, &record);
+                }
+                None => {}
             }
             next[s] = Some(Tracked {
                 handle: log,
@@ -300,7 +330,84 @@ impl State {
                 told: Told::at(end),
             });
         }
+        if clean {
+            // Every log the model has reopens after a clean close.
+            let gone: Vec<Log> = self.logs.iter().flatten().map(|t| t.handle).collect();
+            assert!(
+                gone.is_empty(),
+                "{gone:?} gone after a clean close: {opened:?}"
+            );
+        } else {
+            none_gone(&self.logs, opened);
+        }
         self.logs = next;
+    }
+}
+
+/// After a crash a log that opens not held finds every op it was told
+/// flushed and has not truncated, trimmed or reset away since, each as
+/// appended (W3); but for an op in the unjudged tail its report names,
+/// which `Policy::Alone` truncated (C13). A held log is its user's to
+/// resolve, and its prefix is all it vouches for (C7).
+fn flushed_found(
+    old: &Tracked,
+    rep: &Report,
+    entries: &BTreeMap<u64, (u32, Vec<u8>)>,
+    alone: bool,
+) {
+    if rep.held() {
+        return;
+    }
+    let cut = rep.unjudged().filter(|_| alone);
+    for (op, kept) in old.entries.range(..=old.told.flushed) {
+        if cut.is_some_and(|(from, to)| (from..=to).contains(op)) {
+            continue;
+        }
+        assert_eq!(
+            entries.get(op),
+            Some(kept),
+            "op {op}, told flushed, after a crash: {rep:?}"
+        );
+    }
+}
+
+/// After a crash a log that opens not held has a record that was set: the
+/// last made durable, or one set since whose write the crash may have
+/// kept (W5). A held log's is its user's to resolve (C7).
+fn record_found(old: &Tracked, rep: &Report, record: &[u8]) {
+    if rep.held() {
+        return;
+    }
+    let set = old
+        .durable_record
+        .iter()
+        .chain(&old.possible_records)
+        .any(|r| r.as_slice() == record);
+    assert!(
+        set,
+        "{:?}'s record after a crash is {record:?}, none of {:?} and {:?}",
+        old.handle, old.durable_record, old.possible_records
+    );
+}
+
+/// After a crash a log of the model's that the opening did not report,
+/// left in `left`, was told nothing flushed, or its slot was reported
+/// unreadable (W3).
+fn none_gone(left: &[Option<Tracked>; 4], opened: &[Event]) {
+    for (s, old) in left.iter().enumerate() {
+        let unreadable = |e: &Event| matches!(*e, Event::Unreadable { slot } if slot as usize == s);
+        if let Some(old) = old.as_ref().filter(|_| !opened.iter().any(unreadable)) {
+            let told: Vec<u64> = old
+                .entries
+                .range(..=old.told.flushed)
+                .map(|(&op, _)| op)
+                .collect();
+            assert!(
+                told.is_empty(),
+                "{:?} gone after a crash, told flushed {told:?}",
+                old.handle
+            );
+        }
     }
 }
 

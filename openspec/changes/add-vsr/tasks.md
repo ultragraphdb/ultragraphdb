@@ -2,17 +2,17 @@ Each group ends with a review of its own diff; its findings are fixed before
 the next group starts. The no-mistakes gate runs once, at the end of the
 change. `add-wal` is done first, with the given identity and `reset` this
 change needs; `add-statechart` is done. Tests are written before the code
-they hold, in the order of `openspec/design/vsr-verification.md`, *The
+they hold, in the order of `openspec/designs/vsr-verification.md`, *The
 order of work*.
 
 ## 0. The contract
 - [ ] 0.1 `design.md`: the replica's statechart in full; each message's header fields and body; the state tables of a replica and of a group; an answer for every bound that can be reached, completing V1 to V17, T1 to T11 and the driver's contract
-- [ ] 0.2 Independent review of the contract, V7 to V9 above all; corrections made there first, and in `openspec/design/VSR Distribution Protocol.md` and `vsr-checking.md` where the review changes the contract (both already brought in line with this proposal on loom, and with the second review against VR Revisited, F1 to F16)
+- [ ] 0.2 Independent review of the contract, V7 to V9 above all; corrections made there first, and in `openspec/designs/VSR Distribution Protocol.md` and `vsr-checking.md` where the review changes the contract (both already brought in line with this proposal on loom, and with the second review against VR Revisited, F1 to F16)
 - [ ] 0.3 `vsr-verification.md` reviewed: the replica's chart as the contract's, its compile-time rules, the order of work, the budgets B1 to B3 (accepted as starting budgets, set again relative to the first measurements if those diverge), the time budgets of the checks on CI
 - [ ] 0.4 Before group 4, a change of its own to `ultrastate_graph` (in ultrastate, group 1 of `add-core-generation`): coverage counters sharded per thread, and no counting in explored builds (`vsr-verification.md`, *The cost of checking at scale*)
 
 ## 1. The crate
-- [ ] 1.1 `crates/longshore_vsr` (Apache headers, workspace lints, `publish = false`, not in the facade); `openspec/project.md`'s crate list
+- [ ] 1.1 `crates/ultragraphdb_cluster_vsr` (Apache headers, workspace lints, `publish = false`, not in the facade); `openspec/project.md`'s crate list
 - [ ] 1.2 `VsrSizes`, `VsrConfig::plan` over the bus's and `Logs`' plans, with typed refusals
 - [ ] 1.3 `vsr::Format`, the default format, checks of every message before use
 - [ ] 1.4 The bus trait, `LocalBus` with drops, duplicates, reordering and delay, and the conformance suite

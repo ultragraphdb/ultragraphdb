@@ -9,13 +9,15 @@
 //! read.
 
 use super::probe::{
-    block_of, close, closed, entry_written, fill, flip, newest_table, try_append, unconfirmed,
-    TABLE_AT,
+    TABLE_AT, block_of, close, closed, entry_written, fill, flip, newest_table, try_append,
+    unconfirmed,
 };
-use super::rig::{limits, opened, sizes, Rig, BLOCK};
+use super::rig::{BLOCK, Rig, limits, opened, sizes};
 use longshore_common::sim::PlacedFault;
-use longshore_file::check::{must, Kind};
-use longshore_wal::{Copies, Event, Extents, LogClass, Logs, Policy, Refused, WalConfig, WalSizes};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{
+    Copies, Event, Extents, LogClass, Logs, Policy, Refused, WalConfig, WalSizes,
+};
 
 // C7: opening writes a table block over the copy of it that did not verify.
 #[test]

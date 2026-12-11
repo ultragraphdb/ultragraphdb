@@ -11,14 +11,14 @@
 //! durable.
 
 use super::entries::opened_logs;
-use super::rig::{release, Rig, Shape, BLOCK};
+use super::rig::{BLOCK, Rig, Shape, release};
 use super::{cases, flag, ignore, int, pick};
 use hegel::TestCase;
 use longshore_common::io::Io;
 use longshore_common::sim::PlacedFault;
-use longshore_file::check::{must, Kind};
 use longshore_file::Span;
-use longshore_wal::{Event, Format, Log, LogClass, Plain, Policy, WalError};
+use longshore_file::check::{Kind, must};
+use ultragraphdb_transactions_wal::{Event, Format, Log, LogClass, Plain, Policy, WalError};
 
 const FAULTS: [PlacedFault; 9] = [
     PlacedFault::Fail,
@@ -123,7 +123,7 @@ fn failed_create(rig: &mut Rig, ahead: u64, fault: PlacedFault) {
 
 /// Any fault of the disk's, on any of the first operations of a making
 /// or of an opening under either policy.
-#[hegel::test(cases(200), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(200))]
 fn failed_create_or_open_drains_cleanly_for_immediate_retry(tc: TestCase) {
     let mut rig = rig_of(int(&tc, 1, 1000), 6, 512);
     let ahead = int(&tc, 1, 48);
@@ -185,7 +185,7 @@ fn opening_op(tc: &TestCase, seed: u64) -> u64 {
 /// The pool of [`cut_off`], opened with a short write or a failed one on
 /// one of its operations: after a short write the pool still opens, and
 /// a failed write is not reported as a short one.
-#[hegel::test(cases(150), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(150))]
 fn open_faults_resume_short_writes_and_preserve_file_errors(tc: TestCase) {
     let seed = int(&tc, 1, 300);
     let ahead = opening_op(&tc, seed);
@@ -299,7 +299,7 @@ fn close_poisoned(rig: &mut Rig) {
 /// 5 and 6 and reports the log whole at 6, and a power loss after it
 /// keeps all six; or, half the time, an operation of the walk fails, and
 /// the set poisoned writes nothing more.
-#[hegel::test(cases(60), derandomize = true, database = None::<String>)]
+#[hegel::test(cases(60))]
 fn held_log_repair_walk_rewrites_nondurable_entries_above_hold_prefix(tc: TestCase) {
     let (mut rig, log, sums) = six_entries(int(&tc, 1, 100));
     let walk_fault = flag(&tc).then(|| int(&tc, 1, 10));

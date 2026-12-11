@@ -10,15 +10,15 @@
 
 use crate::chunks::Chunk;
 use crate::disk::u64_at;
-use crate::entry::{Entry, Place, HOLD_CHUNK, HOLD_SHORT, HOLD_TABLE};
-use crate::geometry::{record_area, RECORD_HEAD};
+use crate::entry::{Entry, HOLD_CHUNK, HOLD_SHORT, HOLD_TABLE, Place};
+use crate::geometry::{RECORD_HEAD, record_area};
 use crate::logs::SetState;
 use crate::phase::{Open, Opening, Phase};
 use crate::record::record_of;
 use crate::state::{Change, Slot, Stage};
 use crate::{Copies, Format, Logs, Report};
-use longshore_common::io::extents::Extents;
 use longshore_common::io::Io;
+use longshore_common::io::extents::Extents;
 
 mod settle;
 
