@@ -116,9 +116,13 @@ pub fn read_of(
 /// What a read answered: its rows, each cell by its text, the last batch's resume key, and its refusal.
 #[derive(Debug, Default)]
 pub struct ReadAnswer {
+    /// Each row's cells by their text, `None` for a cell with no text.
     pub rows: Vec<Vec<Option<String>>>,
+    /// The last batch's resume key.
     pub resume: Vec<u8>,
+    /// How many Result frames the answer took.
     pub batches: usize,
+    /// The Error frame's code, detail and message, when the read was refused.
     pub refused: Option<(ErrorCode, u64, String)>,
 }
 

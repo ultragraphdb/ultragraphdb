@@ -226,6 +226,33 @@ impl PlayedConnection {
         };
         Some(answer)
     }
+
+    /// The answer to a Join, a compute's or a storage process's, the connection's partition its first.
+    fn join_answer(&mut self, view: &FrameView<'_>, stream: u64) -> Answer {
+        let Ok(join) = JoinView::from_frame(view) else {
+            return Answer::Refuse(ErrorReply::new(ErrorCode::Protocol, "a Join"));
+        };
+        self.partition = join.partition(0).unwrap_or(0);
+        let partitions: Vec<u32> = (0..join.partition_count())
+            .filter_map(|index| join.partition(index))
+            .collect();
+        match join.state() {
+            Some(state) => built(
+                &Join::compute(
+                    state,
+                    join.advertised(),
+                    join.tags().iter().map(String::from).collect(),
+                ),
+                stream,
+                Command::Join,
+            ),
+            None => built(
+                &Join::storage(join.address(), partitions),
+                stream,
+                Command::Join,
+            ),
+        }
+    }
 }
 
 impl Session for PlayedConnection {
@@ -239,25 +266,7 @@ impl Session for PlayedConnection {
         }
         let command = view.command();
         if command == Command::Join {
-            let Ok(join) = JoinView::from_frame(&view) else {
-                return Answer::Refuse(ErrorReply::new(ErrorCode::Protocol, "a Join"));
-            };
-            self.partition = join.partition(0).unwrap_or(0);
-            let partitions: Vec<u32> = (0..join.partition_count())
-                .filter_map(|index| join.partition(index))
-                .collect();
-            return match join.state() {
-                Some(state) => built(
-                    &Join::compute(
-                        state,
-                        join.advertised(),
-                        join.tags().iter().map(String::from).collect(),
-                    ),
-                    stream,
-                    command,
-                ),
-                None => built(&Join::storage(join.address(), partitions), stream, command),
-            };
+            return self.join_answer(&view, stream);
         }
         if command == Command::Members {
             let mut members = Members::new();

@@ -91,7 +91,7 @@ fn refusal_text(reply: &ErrorReply) -> TestError {
 }
 
 /// Compute's refusal of a client's frame, where the step expects none.
-fn refused_text(refused: Refused) -> TestError {
+fn refused_text(refused: &Refused) -> TestError {
     TestError::new(format!("refused: {refused:?}"))
 }
 
@@ -288,9 +288,14 @@ fn no_more_credit(w: &mut Steps) -> TestResult {
         read.max_frame = FLOOR;
         // The Welcome's credit alone: the client grants no more.
         let mut client = EndpointClient::connect(scene.info, read.max_frame).await?;
-        let transaction = client.begin(&read.begin).await?.map_err(refused_text)?;
-        client.send_read(transaction, &read).await?;
-        let _batch = client::next_of(&mut client).await?.map_err(refused_text)?;
+        let transaction = client
+            .begin(&read.begin)
+            .await?
+            .map_err(|refused| refused_text(&refused))?;
+        let stream = client.send_read(transaction, &read).await?;
+        let _batch = client::next_on(&mut client, stream)
+            .await?
+            .map_err(|refused| refused_text(&refused))?;
         compio::time::sleep(Duration::from_millis(100)).await;
         w.numbers = vec![scene.info.log.versions().len() as u64];
         Ok(())
@@ -389,7 +394,10 @@ fn past_credit(w: &mut Steps) -> TestResult {
         let mut client = EndpointClient::connect(scene.info, read.max_frame).await?;
         // The partition goes on past compute's grants, while compute drains the list's first frame at the client's credit.
         scene.info.log.overgrant_lists(64);
-        let transaction = client.begin(&read.begin).await?.map_err(refused_text)?;
+        let transaction = client
+            .begin(&read.begin)
+            .await?
+            .map_err(|refused| refused_text(&refused))?;
         let stream = client.send_read(transaction, &read).await?;
         let mut answer = crate::scene::ReadAnswer::default();
         loop {

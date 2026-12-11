@@ -168,11 +168,11 @@ fn challenged_across_a_restart(
         drop(handle);
         run.await.ok()?.ok()?;
         let restarted: SimGroup = recovered(&storage, &start, &clock).await?;
-        let (handle, run) = system_run(restarted, clock.reading());
-        let run = spawn(run);
-        let after = handle.challenge(first.to_string()).await.ok()?;
-        drop(handle);
-        run.await.ok()?.ok()?;
+        let (restarted_handle, restarted_run) = system_run(restarted, clock.reading());
+        let restarted_run = spawn(restarted_run);
+        let after = restarted_handle.challenge(first.to_string()).await.ok()?;
+        drop(restarted_handle);
+        restarted_run.await.ok()?.ok()?;
         Some((held, before, after))
     })
 }

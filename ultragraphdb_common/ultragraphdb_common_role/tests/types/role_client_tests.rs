@@ -222,12 +222,12 @@ fn test_a_late_frame_is_dropped_once_whole() -> TestResult {
             (Command::Members, client.last_stream())
         );
         drop(reply);
-        let (mut client, ended) = misdirected(Misdirect::LateCorrupted).await?;
-        let corrupted = corrupted_on(client.last_stream())?;
+        let (mut corrupted_client, ended) = misdirected(Misdirect::LateCorrupted).await?;
+        let corrupted = corrupted_on(corrupted_client.last_stream())?;
         let rule = FrameView::validate(&corrupted, CLUSTER, MAX_FRAME_SIZE)
             .err()
             .context("the corrupted frame's rule")?;
-        let refused = client
+        let refused = corrupted_client
             .request(&Members::new())
             .await
             .err()

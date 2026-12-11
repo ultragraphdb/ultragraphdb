@@ -96,7 +96,7 @@ fn hold(
         .map(|(subject, objects)| (*subject, objects.as_slice()))
         .collect();
     let played = cluster.partition(partition).ok()?;
-    hold_lists(played, (Graph::Default, P), &borrowed, first).ok()?;
+    let _p = hold_lists(played, (Graph::Default, P), &borrowed, first).ok()?;
     if per_key {
         played.frame_per_key();
     }
@@ -271,12 +271,12 @@ fn test_no_batch_is_handed_out_past_its_room(tc: TestCase) {
         let (mut handed, mut rooms) = (0u32, 0u32);
         // Each pass takes one batch: the model's rows, a third of a frame each, bound the batches.
         for at in 0..=model.len() {
-            let (_stream, frame) = next_of(&mut executor).await.ok()?;
+            let (_stream, batch) = next_of(&mut executor).await.ok()?;
             handed += 1;
             if handed > rooms + 1 {
                 return None;
             }
-            if take(&mut answer, &frame).ok()? {
+            if take(&mut answer, &batch).ok()? {
                 return Some(answer);
             }
             if holds.get(at).copied().unwrap_or(false)
@@ -336,7 +336,12 @@ fn test_no_task_waits_more_than_one_step(tc: TestCase) {
             }));
         }
         for run in runs {
-            run.await.ok()??;
+            let (answer, _sizes) = run.await.ok()??;
+            assert_eq!(
+                answer.whole().map_or(0, |rows| rows.len()),
+                subjects * 3,
+                "each read answered whole"
+            );
         }
         done.set(true);
         drop(probe);

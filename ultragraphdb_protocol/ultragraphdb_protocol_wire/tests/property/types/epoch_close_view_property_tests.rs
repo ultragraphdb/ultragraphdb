@@ -134,8 +134,8 @@ fn test_a_close_with_nodes_round_trips(tc: TestCase) {
         .collect();
     let views: Vec<Option<EpochCloseView<'_>>> = frames
         .iter()
-        .map(|bytes| {
-            FrameView::validate(bytes, CLUSTER, FRAME_MAX)
+        .map(|frame_bytes| {
+            FrameView::validate(frame_bytes, CLUSTER, FRAME_MAX)
                 .ok()
                 .and_then(|frame| EpochCloseView::from_frame(&frame).ok())
         })

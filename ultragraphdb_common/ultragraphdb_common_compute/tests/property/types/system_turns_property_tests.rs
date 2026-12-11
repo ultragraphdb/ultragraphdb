@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use hegel::TestCase;
 use hegel::generators as gs;
+use hegel::stateful::{Invariant, Rule, StateMachine};
 use ultragraphdb_common_compute::SystemTurns;
 use ultragraphdb_protocol_wire::{CheckKind, SessionCheck};
 
@@ -24,10 +25,9 @@ struct Turns {
     tickets: Vec<u64>,
 }
 
-#[hegel::state_machine]
 impl Turns {
-    #[rule]
-    fn check(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn check(&mut self, tc: &TestCase) {
         let session = tc.draw(gs::sampled_from(SESSIONS.to_vec()));
         let kind = tc.draw(gs::sampled_from(vec![CheckKind::Asks, CheckKind::Marks]));
         let ticket = self.turns.queue_check(session.to_be_bytes(), ALICE, kind);
@@ -42,15 +42,15 @@ impl Turns {
             .push_back((ticket, kind));
     }
 
-    #[rule]
-    fn ended(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn ended(&mut self, tc: &TestCase) {
         let session = tc.draw(gs::sampled_from(SESSIONS.to_vec()));
         self.turns.queue_ended(session.to_be_bytes());
         let _new = self.ended.insert(session);
     }
 
-    #[rule]
-    fn turn(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn turn(&mut self, tc: &TestCase) {
         let checks_max = tc.draw(gs::integers::<usize>().min_value(1).max_value(4));
         let ended_max = tc.draw(gs::integers::<usize>().min_value(1).max_value(4));
         let turn = self.turns.take(checks_max, ended_max);
@@ -80,14 +80,37 @@ impl Turns {
             .extend(turn.checks().iter().map(|(ticket, _)| *ticket));
     }
 
-    #[invariant]
-    fn agrees(&mut self, _tc: TestCase) {
+    fn agrees(&mut self) {
         // Every ticket is sent at most once, and what is not sent is still queued.
         let sent: BTreeSet<u64> = self.sent.iter().copied().collect();
         assert_eq!(sent.len(), self.sent.len(), "a check sent twice");
         let waiting: usize = self.queued.values().map(VecDeque::len).sum();
         assert_eq!(sent.len() + waiting, self.tickets.len());
         assert_eq!(self.turns.is_empty(), waiting == 0 && self.ended.is_empty());
+    }
+}
+
+/// The machine's rules and its invariant, each handed the step's test case by reference: `#[hegel::state_machine]` hands a
+/// rule its `TestCase` by value, which a rule that only draws from it does not consume.
+impl StateMachine for Turns {
+    fn rules(&self) -> Vec<Rule<Self>> {
+        vec![
+            Rule::new("check", 1.0, |turns: &mut Self, tc: TestCase| {
+                turns.check(&tc);
+            }),
+            Rule::new("ended", 1.0, |turns: &mut Self, tc: TestCase| {
+                turns.ended(&tc);
+            }),
+            Rule::new("turn", 1.0, |turns: &mut Self, tc: TestCase| {
+                turns.turn(&tc);
+            }),
+        ]
+    }
+
+    fn invariants(&self) -> Vec<Invariant<Self>> {
+        vec![Invariant::new("agrees", |turns: &mut Self, _: TestCase| {
+            turns.agrees();
+        })]
     }
 }
 

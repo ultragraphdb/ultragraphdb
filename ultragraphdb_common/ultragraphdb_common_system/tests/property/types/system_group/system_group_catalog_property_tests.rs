@@ -12,6 +12,7 @@ use std::time::Duration;
 use compio::runtime::{JoinHandle, Runtime};
 use hegel::TestCase;
 use hegel::generators as gs;
+use hegel::stateful::{Invariant, Rule, StateMachine};
 use ultragraphdb_common_system::{DropStep, ReportAsked, SystemHandle, system_run};
 use ultragraphdb_core_ids::Tenant;
 use ultragraphdb_error_role::RoleError;
@@ -322,10 +323,9 @@ impl Catalog {
     }
 }
 
-#[hegel::state_machine]
 impl Catalog {
-    #[rule]
-    fn declare(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn declare(&mut self, tc: &TestCase) {
         let current = self.model.current();
         let built_on = tc.draw(gs::sampled_from(vec![
             current,
@@ -391,8 +391,8 @@ impl Catalog {
         }
     }
 
-    #[rule]
-    fn drop_version(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn drop_version(&mut self, tc: &TestCase) {
         let step = tc.draw(gs::sampled_from(vec![
             DropStep::Predicate(PREDICATES[0].to_string()),
             DropStep::Predicate(PREDICATES[1].to_string()),
@@ -409,8 +409,8 @@ impl Catalog {
         assert_eq!(got.ok(), Some(said), "{step:?}");
     }
 
-    #[rule]
-    fn default_entry(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn default_entry(&mut self, tc: &TestCase) {
         let predicate = tc.draw(gs::sampled_from(RECORDED.to_vec()));
         let found = !self.model.defaults.insert(predicate);
         let Some(handle) = self.handle() else { return };
@@ -420,8 +420,7 @@ impl Catalog {
         assert_eq!(got.ok(), Some(found), "{predicate}");
     }
 
-    #[rule]
-    fn close(&mut self, _tc: TestCase) {
+    fn close(&mut self) {
         let Some(handle) = self.handle() else { return };
         let after = self.model.latest;
         self.clock.advance(EPOCH_US);
@@ -436,8 +435,8 @@ impl Catalog {
         self.answered(false);
     }
 
-    #[rule]
-    fn report(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn report(&mut self, tc: &TestCase) {
         let checking: Vec<u64> = (1..=self.model.current())
             .filter(|version| {
                 self.model
@@ -461,8 +460,7 @@ impl Catalog {
         self.answered(false);
     }
 
-    #[rule]
-    fn restart(&mut self, _tc: TestCase) {
+    fn restart(&mut self) {
         // The host killed: its run dropped where it stands, every Declare still waiting losing its answer with it.
         drop(self.handle.take());
         drop(self.run.take());
@@ -480,8 +478,8 @@ impl Catalog {
         assert!(self.start().is_some(), "the group recovered");
     }
 
-    #[rule]
-    fn catalog_at(&mut self, tc: TestCase) {
+    #[hegel::test_helper]
+    fn catalog_at(&mut self, tc: &TestCase) {
         let epoch = tc.draw(
             gs::integers::<u64>()
                 .min_value(0)
@@ -505,8 +503,7 @@ impl Catalog {
         assert_eq!(got, said, "at epoch {epoch}");
     }
 
-    #[invariant]
-    fn agrees(&mut self, _tc: TestCase) {
+    fn agrees(&mut self) {
         let Some(handle) = self.handle() else { return };
         let current = self.model.current();
         let held: Option<Vec<(u64, u64)>> = self.runtime.block_on(async {
@@ -537,6 +534,44 @@ impl Catalog {
             .map(|predicate| predicate.to_string())
             .collect();
         assert_eq!(recorded.ok(), Some(model));
+    }
+}
+
+/// The machine's rules in the order written above, each handed its step's test case by reference.
+impl StateMachine for Catalog {
+    fn rules(&self) -> Vec<Rule<Self>> {
+        vec![
+            Rule::new("declare", 1.0, |catalog: &mut Self, tc: TestCase| {
+                catalog.declare(&tc);
+            }),
+            Rule::new("drop_version", 1.0, |catalog: &mut Self, tc: TestCase| {
+                catalog.drop_version(&tc);
+            }),
+            Rule::new("default_entry", 1.0, |catalog: &mut Self, tc: TestCase| {
+                catalog.default_entry(&tc);
+            }),
+            Rule::new("close", 1.0, |catalog: &mut Self, _: TestCase| {
+                catalog.close()
+            }),
+            Rule::new("report", 1.0, |catalog: &mut Self, tc: TestCase| {
+                catalog.report(&tc);
+            }),
+            Rule::new("restart", 1.0, |catalog: &mut Self, _: TestCase| {
+                catalog.restart()
+            }),
+            Rule::new("catalog_at", 1.0, |catalog: &mut Self, tc: TestCase| {
+                catalog.catalog_at(&tc);
+            }),
+        ]
+    }
+
+    fn invariants(&self) -> Vec<Invariant<Self>> {
+        vec![Invariant::new(
+            "agrees",
+            |catalog: &mut Self, _: TestCase| {
+                catalog.agrees();
+            },
+        )]
     }
 }
 

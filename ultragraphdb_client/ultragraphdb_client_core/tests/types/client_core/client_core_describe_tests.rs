@@ -146,8 +146,8 @@ fn test_each_describe_frame_spends_credit_and_a_spent_count_is_renewed() -> Test
         let frame = h.numbered(frame)?;
         h.deliver(&frame)??;
         let sent: Vec<Vec<u8>> = std::iter::from_fn(|| h.core.transmit()).collect();
-        for frames in credits(&sent, 1)? {
-            granted.push((index + 1, frames));
+        for credit_frames in credits(&sent, 1)? {
+            granted.push((index + 1, credit_frames));
         }
         let answered = h.core.take_reply(p);
         assert_eq!(
@@ -176,8 +176,8 @@ fn test_a_continuation_breaking_the_first_command_header_closes_the_connection()
     while h.core.transmit().is_some() {}
     let frame = h.numbered(first.first().context("a first frame")?)?;
     h.deliver(&frame)??;
-    let frame = h.numbered(second.get(1).context("a second frame")?)?;
-    let error = h.deliver(&frame)?.err().context("refused")?;
+    let continuation = h.numbered(second.get(1).context("a second frame")?)?;
+    let error = h.deliver(&continuation)?.err().context("refused")?;
     assert!(describe_refused(&error, |_| true), "{error:?}");
     assert!(!h.core.is_connected());
     assert_eq!(
@@ -224,8 +224,8 @@ fn test_a_refusal_after_a_describes_first_frame_is_its_answer() -> TestResult {
                 .with_stream(1)
                 .with_flags(FLAG_LAST),
         )?;
-    let frame = h.numbered(&refusal)?;
-    h.deliver(&frame)??;
+    let numbered_refusal = h.numbered(&refusal)?;
+    h.deliver(&numbered_refusal)??;
     let error = h
         .core
         .take_reply(p)

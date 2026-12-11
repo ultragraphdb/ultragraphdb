@@ -5,7 +5,7 @@
 
 use std::io::{ErrorKind, Read, Write};
 
-use rustls::{Connection, ProtocolVersion};
+use rustls::{Connection, NamedGroup, ProtocolVersion};
 
 use crate::errors::tls_error::TlsError;
 use crate::types::plaintext::Plaintext;
@@ -165,6 +165,15 @@ impl TlsSession {
     #[must_use]
     pub fn protocol_version(&self) -> Option<ProtocolVersion> {
         self.connection.protocol_version()
+    }
+
+    /// The key exchange group agreed, once the handshake has chosen one: X25519MLKEM768, the hybrid of X25519 and
+    /// ML-KEM-768, wherever the peer offers it, as the provider prefers it to every classical group.
+    #[must_use]
+    pub fn key_exchange_group(&self) -> Option<NamedGroup> {
+        self.connection
+            .negotiated_key_exchange_group()
+            .map(|group| group.name())
     }
 
     /// The peer: the host a client verifies the server for, empty on the accepting side.

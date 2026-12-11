@@ -265,12 +265,12 @@ fn at_cap(w: &mut Steps) -> TestResult {
         let (storage, clock) = stage.stop().await?;
         storage.power_loss();
         let restarted = recovered(&storage, &start, &clock).await?;
-        let stage = Stage::serve(storage, clock, restarted).await?;
-        let mut reader = stage.dial("storage").await?;
+        let restarted_stage = Stage::serve(storage, clock, restarted).await?;
+        let mut reader = restarted_stage.dial("storage").await?;
         let (read, _frames) = catalog_read(&mut reader, &Catalog::request(0, version)).await?;
         assert!(read.view().context("the answer")?.bytes() == committed.as_slice());
         drop(reader);
-        let _ended = stage.stop().await?;
+        let _ended = restarted_stage.stop().await?;
         Ok(())
     })
 }
@@ -301,8 +301,8 @@ fn unknown_one_salt(w: &mut Steps) -> TestResult {
         let secret = restarted
             .unknown_secret()
             .context("the log holds the secret")?;
-        let stage = Stage::serve(storage, clock, restarted).await?;
-        let again = challenged(&stage, "nobody").await?;
+        let restarted_stage = Stage::serve(storage, clock, restarted).await?;
+        let again = challenged(&restarted_stage, "nobody").await?;
         assert_eq!(again, first);
         // The salt the group's half of the exchange derives from the secret (`ultragraphdb_protocol_scram`).
         let derived = ScramVerifier::unknown(
@@ -311,7 +311,7 @@ fn unknown_one_salt(w: &mut Steps) -> TestResult {
             ultragraphdb_protocol_scram::DEFAULT_ITERATIONS,
         );
         assert_eq!(again, derived.salt());
-        let _ended = stage.stop().await?;
+        let _ended = restarted_stage.stop().await?;
         Ok(())
     })
 }
@@ -345,13 +345,13 @@ fn first_start(w: &mut Steps) -> TestResult {
         assert_eq!(tenants, [0]);
         let (storage, clock) = stage.stop().await?;
         let restarted = recovered(&storage, &start, &clock).await?;
-        let stage = Stage::serve(storage, clock, restarted).await?;
+        let restarted_stage = Stage::serve(storage, clock, restarted).await?;
         assert_eq!(
-            runs(&stage).await?,
+            runs(&restarted_stage).await?,
             (vec![0], position),
             "a restart creates none"
         );
-        let _ended = stage.stop().await?;
+        let _ended = restarted_stage.stop().await?;
         Ok(())
     })
 }
@@ -551,20 +551,20 @@ fn crash_before_close(w: &mut Steps) -> TestResult {
         assert!(lost.is_err(), "the Commit's reply was lost with the host");
         storage.power_loss();
         let restarted = recovered(&storage, &start, &clock).await?;
-        let stage = Stage::serve(storage, clock, restarted).await?;
-        let still = heard(stage.handle.catalog(0, 1).await)?;
+        let restarted_stage = Stage::serve(storage, clock, restarted).await?;
+        let still = heard(restarted_stage.handle.catalog(0, 1).await)?;
         assert_eq!(still.epoch(), 0, "still pending");
-        assert_eq!(stage.close_after(38).await?, 39);
-        let mut assigned = heard(stage.handle.catalog(0, 1).await)?.epoch();
+        assert_eq!(restarted_stage.close_after(38).await?, 39);
+        let mut assigned = heard(restarted_stage.handle.catalog(0, 1).await)?.epoch();
         for _ in 0..100 {
             if assigned != 0 {
                 break;
             }
             compio::time::sleep(Duration::from_millis(1)).await;
-            assigned = heard(stage.handle.catalog(0, 1).await)?.epoch();
+            assigned = heard(restarted_stage.handle.catalog(0, 1).await)?.epoch();
         }
         assert_eq!(assigned, 40);
-        let _ended = stage.stop().await?;
+        let _ended = restarted_stage.stop().await?;
         Ok(())
     })
 }
@@ -617,17 +617,17 @@ fn check_after_restart(w: &mut Steps) -> TestResult {
         assert!(lost.is_err(), "the Commit's reply was lost with the host");
         storage.power_loss();
         let restarted = recovered(&storage, &start, &clock).await?;
-        let stage = Stage::serve(storage, clock, restarted).await?;
+        let restarted_stage = Stage::serve(storage, clock, restarted).await?;
         heard(
-            stage
+            restarted_stage
                 .handle
                 .report(ReportAsked::new(Tenant::new(0), 1, 2, None))
                 .await,
         )?;
         let mut described = None;
         for _ in 0..100 {
-            closed = stage.close_after(closed).await?;
-            let describe = heard(stage.handle.describe(0).await)?;
+            closed = restarted_stage.close_after(closed).await?;
+            let describe = heard(restarted_stage.handle.describe(0).await)?;
             if let Some(nick) = describe
                 .predicates()
                 .iter()
@@ -639,11 +639,11 @@ fn check_after_restart(w: &mut Steps) -> TestResult {
         }
         assert_eq!(described, Some(true), "Describe reports nick single-valued");
         assert_eq!(
-            heard(stage.handle.catalog(0, 0).await)?.version(),
+            heard(restarted_stage.handle.catalog(0, 0).await)?.version(),
             1,
             "the version stands"
         );
-        let _ended = stage.stop().await?;
+        let _ended = restarted_stage.stop().await?;
         Ok(())
     })
 }

@@ -391,7 +391,7 @@ fn test_a_read_reaches_its_partitions_whatever_the_order_bound(tc: TestCase) {
             let subject = format!("http://ex.org/s{partition}");
             let object = format!("http://ex.org/o{partition}");
             let lists: &[(&str, &[&str])] = &[(subject.as_str(), &[object.as_str()])];
-            hold_lists(
+            let _p = hold_lists(
                 cluster.partition(partition).ok()?,
                 (Graph::Default, P),
                 lists,

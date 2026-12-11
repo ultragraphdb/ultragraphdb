@@ -39,8 +39,11 @@ pub const PARTITION: u32 = 1;
 /// A probed link to a partition double that takes every request and answers none of its own, and the tap in front of the
 /// double when one was asked for.
 pub struct Probed {
+    /// The partition double the link reaches.
     pub double: RoleDouble,
+    /// The tap between the link and the double, when one was asked for.
     pub tap: Option<Rc<ApartTap>>,
+    /// The probe holding the link and what it tells.
     pub probe: LinkProbe,
 }
 

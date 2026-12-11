@@ -17,9 +17,9 @@ use crate::types::private_key_file::PrivateKeyFile;
 use crate::types::tls_session::TlsSession;
 use crate::types::tls_stream::TlsStream;
 
-/// Accepts TLS 1.3 connections presenting one certificate chain with its private key, ring as the crypto provider, no
-/// client certificate: TLS 1.3 only, from the connection's first byte, with no clear-text upgrade (`SECURITY.md`,
-/// *Encryption*). The chain and key are read once, when the acceptor is built, which refuses a file it cannot read, a
+/// Accepts TLS 1.3 connections presenting one certificate chain with its private key, aws-lc-rs as the crypto provider,
+/// its key exchange post-quantum first (X25519MLKEM768), no client certificate: TLS 1.3 only, from the connection's
+/// first byte, with no clear-text upgrade (`SECURITY.md`, *Encryption*). The chain and key are read once, when the acceptor is built, which refuses a file it cannot read, a
 /// file holding no certificate or no key, and a key that does not match the chain's first certificate.
 #[derive(Debug, Clone)]
 pub struct TlsAcceptor {
@@ -77,22 +77,23 @@ impl TlsAcceptor {
         let refused =
             |e: rustls::Error| TlsError(TlsErrorEnum::ConfigurationRefused(e.to_string()));
         // TLS 1.3 alone: a client offering 1.2 is refused at its hello, with no downgrade.
-        let config =
-            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_protocol_versions(&[&rustls::version::TLS13])
-                .map_err(refused)?
-                .with_no_client_auth()
-                .with_single_cert(chain, key)
-                .map_err(|e| {
-                    if matches!(
-                        e,
-                        rustls::Error::InconsistentKeys(InconsistentKeys::KeyMismatch)
-                    ) {
-                        TlsError::key_mismatch(key_source.to_string())
-                    } else {
-                        refused(e)
-                    }
-                })?;
+        let config = ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(refused)?
+        .with_no_client_auth()
+        .with_single_cert(chain, key)
+        .map_err(|e| {
+            if matches!(
+                e,
+                rustls::Error::InconsistentKeys(InconsistentKeys::KeyMismatch)
+            ) {
+                TlsError::key_mismatch(key_source.to_string())
+            } else {
+                refused(e)
+            }
+        })?;
         Ok(Self {
             config: Arc::new(config),
         })

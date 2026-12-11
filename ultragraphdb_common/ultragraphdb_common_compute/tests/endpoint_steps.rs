@@ -1232,9 +1232,9 @@ fn a_read_holding_a_write_back_is_named_at_the_limit(w: &mut Steps) -> TestResul
         let second = client.read(transaction, &subject).await?;
         let got = client.got(second).await?;
         assert_eq!(got.code, Some(ErrorCode::PastLimit));
-        let named = format!("stream {first}");
+        let first_named = format!("stream {first}");
         assert!(
-            got.message.contains(&named) && got.message.contains("no credit"),
+            got.message.contains(&first_named) && got.message.contains("no credit"),
             "{}",
             got.message
         );

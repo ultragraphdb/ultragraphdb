@@ -1,0 +1,221 @@
+#
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026. Marvin Hansen. All Rights Reserved.
+#
+
+load("@crates//:defs.bzl", "all_crate_deps", "lint_config")
+load("@rules_rs//rs:rust_binary.bzl", "rust_binary")
+load("@rules_rs//rs:rust_library.bzl", "rust_library")
+load("@rules_rs//rs:rust_test.bzl", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_doc")
+
+# The deliberate bugs, as build.rs lists them: each built into a library of its own, beside the bare name, and its
+# test run on it with no filter (`tests/model/explored/bugs.rs`). build.rs's list is the source, and this one follows it.
+MUTANTS = [
+    "wal_flushed_past_durable",
+    "wal_table_flushed_unsynced",
+    "wal_sync_before_tables",
+    "wal_barrier_raises_truncated",
+    "wal_walk_past_target",
+    "wal_tail_without_target",
+    "wal_missing_not_held",
+    "wal_held_entry_rewritten",
+    "wal_repair_before_mark",
+    "wal_open_reports_unsynced",
+    "wal_truncate_in_flight",
+    "wal_append_before_truncated",
+    "wal_dropped_chunk_free",
+    "wal_copy_by_lower_number",
+    "wal_record_of_another_log",
+    "wal_hold_lost_on_rewrite",
+    "wal_held_takes_others_chunk",
+    "wal_remove_before_record",
+    "wal_header_before_table",
+    "wal_append_into_others_chunk",
+    "wal_target_past_in_flight",
+]
+
+# build.rs only declares the crate's configurations to Cargo: the explored build of longshore_common
+# (`--cfg longshore_explore`, which `--config=explore` gives every crate) and the deliberate bugs. Bazel runs no build
+# script, so the same declarations are made here.
+CHECK_CFG = [
+    "--check-cfg=cfg(feature, values(\"sim\", \"test-utils\"))",
+    "--check-cfg=cfg(longshore_explore)",
+    "--check-cfg=cfg(longshore_mutant, values(none(), %s))" % ", ".join(["\"%s\"" % bug for bug in MUTANTS]),
+]
+
+LIB_SRCS = glob(
+    ["src/**/*.rs"],
+    exclude = ["src/bin/**"],
+)
+
+MODEL_SRCS = glob(["tests/model/**/*.rs"])
+
+rust_library(
+    name = "ultragraphdb_transactions_wal",
+    srcs = LIB_SRCS,
+    # The simulator, for the tests here and for the tests of the crates that use the log, and `TestRig`, the rig the test
+    # targets here share.
+    crate_features = [
+        "sim",
+        "test-utils",
+    ],
+    crate_root = "src/lib.rs",
+    lint_config = lint_config(),
+    rustc_flags = CHECK_CFG,
+    tags = ["ultragraphdb_transactions_wal"],
+    visibility = ["//visibility:public"],
+    deps = all_crate_deps(normal = True),
+)
+
+rust_doc(
+    name = "doc",
+    crate = ":ultragraphdb_transactions_wal",
+    tags = ["doc"],
+    visibility = ["//visibility:public"],
+)
+
+# The self-check on a Linux kernel (`docs/wal.md`), run with `bazel run`, never as a test. The benchmark is
+# //ultragraphdb_bench/ultragraphdb_transactions_wal_bench.
+rust_binary(
+    name = "wal_uring",
+    srcs = [
+        "src/bin/die.rs",
+        "src/bin/wal_uring.rs",
+    ],
+    crate_root = "src/bin/wal_uring.rs",
+    lint_config = lint_config(),
+    rustc_flags = CHECK_CFG,
+    tags = ["bench"],
+    visibility = ["//visibility:public"],
+    deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(normal = True),
+)
+
+rust_test(
+    name = "unit",
+    srcs = glob(
+        ["tests/**/*.rs"],
+        exclude = [
+            "tests/alloc/**",
+            "tests/bdd.rs",
+            "tests/model/**",
+            "tests/property/**",
+        ],
+    ),
+    crate_root = "tests/mod.rs",
+    rustc_flags = CHECK_CFG,
+    tags = ["unit-test"],
+    deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+# The property tests, Hegel's. Derandomized and without an example database, so a run is a function of its sources and
+# Bazel may cache it.
+rust_test(
+    name = "property",
+    srcs = glob(["tests/property/**/*.rs"]),
+    crate_root = "tests/property/mod.rs",
+    env = {
+        "HEGEL_DATABASE": "disabled",
+        "HEGEL_DERANDOMIZE": "true",
+    },
+    rustc_flags = CHECK_CFG,
+    tags = ["property-test"],
+    deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+# The scenarios of `openspec/specs/pooled-log/spec.md`, on the simulator.
+rust_test(
+    name = "bdd",
+    srcs = ["tests/bdd.rs"],
+    crate_root = "tests/bdd.rs",
+    data = glob(["features/**/*.feature"]),
+    rustc_flags = CHECK_CFG,
+    tags = ["bdd-test"],
+    use_libtest_harness = False,
+    deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+# The campaigns and the coverage run; under `--config=explore` (`scripts/explore.sh`), the explorations as well.
+rust_test(
+    name = "wal_model",
+    srcs = MODEL_SRCS,
+    crate_root = "tests/model/main.rs",
+    rustc_flags = CHECK_CFG,
+    tags = ["unit-test"],
+    deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+rust_test(
+    name = "wal_alloc",
+    srcs = glob(["tests/alloc/**/*.rs"]),
+    crate_root = "tests/alloc/main.rs",
+    rustc_flags = CHECK_CFG,
+    tags = ["unit-test"],
+    deps = [":ultragraphdb_transactions_wal"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+# Each deliberate bug, built into a library of its own, and the model's test run on it: the test that finds the bug runs,
+# and those that hold the log to its contract are ignored. Run by `scripts/explore.sh` under `--config=explore`, never by
+# `//...`.
+[
+    rust_library(
+        name = "ultragraphdb_transactions_wal_" + bug,
+        srcs = LIB_SRCS,
+        crate_features = [
+            "sim",
+            "test-utils",
+        ],
+        crate_name = "ultragraphdb_transactions_wal",
+        crate_root = "src/lib.rs",
+        rustc_flags = CHECK_CFG + [
+            "--cfg=longshore_mutant",
+            "--cfg=longshore_mutant=\"%s\"" % bug,
+        ],
+        tags = ["manual"],
+        deps = all_crate_deps(normal = True),
+    )
+    for bug in MUTANTS
+]
+
+[
+    rust_test(
+        name = "wal_mutant_" + bug,
+        srcs = MODEL_SRCS,
+        crate_root = "tests/model/main.rs",
+        rustc_flags = CHECK_CFG + [
+            "--cfg=longshore_mutant",
+            "--cfg=longshore_mutant=\"%s\"" % bug,
+        ],
+        tags = [
+            "explore-test",
+            "manual",
+        ],
+        deps = [":ultragraphdb_transactions_wal_" + bug] + all_crate_deps(
+            normal = True,
+            normal_dev = True,
+        ),
+    )
+    for bug in MUTANTS
+]
+
+# The explorations and every deliberate bug: `bazel test --config=explore` of this suite (`scripts/explore.sh`).
+test_suite(
+    name = "explore",
+    tags = ["manual"],
+    tests = [":wal_model"] + [":wal_mutant_" + bug for bug in MUTANTS],
+)

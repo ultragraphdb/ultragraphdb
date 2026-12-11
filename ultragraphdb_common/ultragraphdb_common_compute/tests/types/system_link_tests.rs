@@ -215,7 +215,7 @@ fn test_one_turns_checks_share_one_frame() -> TestResult {
         let frame = frames.first().context("the Check frame")?;
         let checks = CheckView::from_frame(&view_of(frame.bytes())?)?;
         let sessions: Vec<[u8; 16]> = (0..checks.len())
-            .filter_map(|at| checks.get(at))
+            .filter_map(|index| checks.get(index))
             .map(|check| check.session())
             .collect();
         assert_eq!(sessions, (1..=8).map(session).collect::<Vec<_>>());
@@ -272,13 +272,13 @@ fn test_a_closed_link_refuses_and_carries_its_endeds() -> TestResult {
             .err()
             .context("refused")?;
         assert_eq!(down.code(), ErrorCode::Unavailable);
-        let down = at
+        let check_down = at
             .link
             .check(session(3), ALICE, CheckKind::Marks)
             .await
             .err()
             .context("refused")?;
-        assert_eq!(down.code(), ErrorCode::Unavailable);
+        assert_eq!(check_down.code(), ErrorCode::Unavailable);
         at.play.release();
         link_up_again(&at).await?;
         until("the carried Ended", || at.double.count(Command::Ended) == 1).await?;
@@ -594,8 +594,9 @@ fn test_a_dropped_token_leaves_no_outcome() -> TestResult {
         // The dropped token's task runs to its wait, where its hold is with the view, before it is dropped.
         compio::time::sleep(Duration::from_millis(20)).await;
         drop(dropped);
-        let link = at.link.clone();
-        let waiting = compio::runtime::spawn(async move { link.token(closed + 2, deadline).await });
+        let waiting_link = at.link.clone();
+        let waiting =
+            compio::runtime::spawn(async move { waiting_link.token(closed + 2, deadline).await });
         compio::time::sleep(Duration::from_millis(20)).await;
         at.play.close(closed + 1, 0, &[]);
         waiting
@@ -703,7 +704,9 @@ async fn splice(
                 .and_then(|number| number.try_into().ok())
                 .map(u16::from_le_bytes);
             let held = *armed.borrow();
-            if let Some((_, moved)) = held.filter(|(armed, _)| Some(armed.number()) == command) {
+            if let Some((_, moved)) =
+                held.filter(|(armed_command, _)| Some(armed_command.number()) == command)
+            {
                 *armed.borrow_mut() = None;
                 match moved {
                     Some(stream) if Header::stamp_stream(&mut frame, stream).is_ok() => {}
@@ -727,8 +730,8 @@ async fn whole_frame(from: &mut TcpStream) -> Option<Vec<u8>> {
     let size = u32::from_le_bytes(frame.get(40..44)?.try_into().ok()?);
     let rest = usize::try_from(size).ok()?.checked_sub(256)?;
     if rest > 0 {
-        let BufResult(read, body) = from.read_exact(Vec::with_capacity(rest)).await;
-        read.ok()?;
+        let BufResult(body_read, body) = from.read_exact(Vec::with_capacity(rest)).await;
+        body_read.ok()?;
         frame.extend_from_slice(&body);
     }
     Some(frame)

@@ -111,9 +111,9 @@ fn test_a_source_is_an_ipv4_address_or_an_ipv6_64(tc: TestCase) {
     let a = tc.draw(gs::integers::<u32>().min_value(1).max_value(u32::MAX));
     let b = tc.draw(gs::integers::<u32>().min_value(1).max_value(u32::MAX));
     tc.assume(a != b);
-    let mut throttle = AuthThrottle::new(LoginLimits::new(1, 1, BAN));
-    let _first = throttle.failed(IpAddr::V4(Ipv4Addr::from(a)), now);
-    let banned = throttle.failed(IpAddr::V4(Ipv4Addr::from(b)), now);
-    assert!(!banned, "two sources");
-    assert!(throttle.admits(IpAddr::V4(Ipv4Addr::from(b)), now));
+    let mut v4_throttle = AuthThrottle::new(LoginLimits::new(1, 1, BAN));
+    let _v4_first = v4_throttle.failed(IpAddr::V4(Ipv4Addr::from(a)), now);
+    let v4_banned = v4_throttle.failed(IpAddr::V4(Ipv4Addr::from(b)), now);
+    assert!(!v4_banned, "two sources");
+    assert!(v4_throttle.admits(IpAddr::V4(Ipv4Addr::from(b)), now));
 }

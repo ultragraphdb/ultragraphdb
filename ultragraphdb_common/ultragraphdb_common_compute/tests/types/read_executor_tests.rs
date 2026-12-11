@@ -143,7 +143,7 @@ fn test_no_batch_is_built_before_its_room() -> TestResult {
         // Each pass gives room for one batch and takes it, until the last (Ultra rule 2: four objects, at most four batches).
         for _ in 0..4 {
             executor.ready(STREAM);
-            let (_stream, frame) = next_of(&mut executor).await?;
+            let (_, frame) = next_of(&mut executor).await?;
             assert!(frame.len() <= MAX_FRAME_FLOOR);
             if take(&mut answer, &frame)? {
                 break;
@@ -239,8 +239,8 @@ fn test_a_read_started_again_on_its_stream_runs_to_its_end() -> TestResult {
             0,
             Vec::new(),
         )?)?);
-        let (answer, _sizes) = executed(&mut executor, again).await?;
-        assert_eq!(answer.whole()?, rows_listed(TWO_BY_TWO).as_slice());
+        let (again_answer, _sizes) = executed(&mut executor, again).await?;
+        assert_eq!(again_answer.whole()?, rows_listed(TWO_BY_TWO).as_slice());
         Ok(())
     })
 }
@@ -283,7 +283,7 @@ fn test_a_read_gives_its_core_back_after_each_step() -> TestResult {
             .collect();
         let listed: Vec<(&str, &[&str])> = lists
             .iter()
-            .map(|(subject, objects)| (subject.as_str(), objects.as_slice()))
+            .map(|(subject, subject_objects)| (subject.as_str(), subject_objects.as_slice()))
             .collect();
         let (cluster, _unused) = one_holding(&listed, true).await?;
         let core = cluster.core(times(Duration::from_secs(1)));

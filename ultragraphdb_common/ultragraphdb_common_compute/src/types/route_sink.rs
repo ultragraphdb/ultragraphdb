@@ -34,13 +34,6 @@ impl RouteSink {
         }
     }
 
-    /// The sink of a read's stream, which starts with `credit`, as its client's Welcome names (`PROTOCOL.md` §11.3).
-    #[must_use]
-    pub fn with_credit(mut self, credit: u32) -> Self {
-        self.credit = Some(credit);
-        self
-    }
-
     /// Spends one frame of the stream's credit; `false` when it holds none. A stream with no credit counted spends none.
     pub(crate) fn spend_credit(&mut self) -> bool {
         let Some(credit) = self.credit.as_mut() else {
@@ -51,13 +44,6 @@ impl RouteSink {
         };
         *credit = left;
         true
-    }
-
-    /// Grants the stream credit for `frames` more frames, saturating as the sender's does.
-    pub(crate) fn grant_credit(&mut self, frames: u32) {
-        if let Some(credit) = self.credit.as_mut() {
-            *credit = credit.saturating_add(frames);
-        }
     }
 
     /// Tells the session `event`; a session gone has no one to tell.

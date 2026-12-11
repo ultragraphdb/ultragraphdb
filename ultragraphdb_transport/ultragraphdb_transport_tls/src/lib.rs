@@ -3,7 +3,8 @@
  * Copyright (c) 2026. Marvin Hansen. All Rights Reserved.
  */
 
-//! TLS with ring as rustls's one crypto provider: [`TlsTrust`], the certificates a connection is verified against,
+//! TLS with aws-lc-rs as rustls's one crypto provider, its key exchange post-quantum first (X25519MLKEM768, the
+//! hybrid of X25519 and ML-KEM-768, then the classical groups): [`TlsTrust`], the certificates a connection is verified against,
 //! read from the image's CA bundle or a PEM source; [`TlsConnector`], which opens a client connection verified against
 //! them; and [`TlsAcceptor`], which accepts TLS 1.3 connections presenting a server's certificate chain and key. Each
 //! connection is a [`TlsSession`] with no I/O of its own, bytes in and bytes out, so a blocking socket, the compio

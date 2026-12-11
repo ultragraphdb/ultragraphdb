@@ -78,6 +78,44 @@ pub(crate) async fn checked(
         .collect())
 }
 
+/// Verifies of `auth_message` sent on `compute`, one of `name` with `wrong`, a proof that does not hold, and one of a name the
+/// group does not hold with `proof`: each answers `verified` 0, `principal` 0 and no signature, every field and section as its
+/// request's. Their replies' bytes, in that order.
+async fn verified_neither(
+    compute: &mut RoleClient,
+    name: &str,
+    auth_message: &str,
+    wrong: [u8; 32],
+    proof: [u8; 32],
+) -> TestResult<Vec<Vec<u8>>> {
+    let mut replies = Vec::new();
+    for (asked, sent_proof) in [(name, wrong), ("nobody", proof)] {
+        let reply = compute
+            .request(&Verify::request(asked, auth_message, sent_proof))
+            .await?;
+        replies.push(reply.bytes().to_vec());
+        let view = reply.view()?;
+        let verify = VerifyView::from_frame(&view)?;
+        assert_eq!(
+            (verify.verified(), verify.principal(), verify.signature()),
+            (false, 0, None),
+            "{asked}"
+        );
+        let request = Verify::request(asked, auth_message, sent_proof);
+        assert_eq!(
+            view.header().command_header(),
+            &request.command_header(),
+            "the request's fields"
+        );
+        assert_eq!(
+            view.body(),
+            request.body().as_slice(),
+            "the request's sections"
+        );
+    }
+    Ok(replies)
+}
+
 /// L3.32, L3.33, and the scenarios "A proof that holds is answered with its signature", "An unknown name and a wrong proof answer
 /// alike" and "No frame carries a stored key", over compute's connection: a Challenge answers `ann`'s salt and count, a
 /// Verify of her proof `verified` 1, her principal and a signature of 32 bytes the client accepts; a wrong proof and an unknown
@@ -125,30 +163,7 @@ fn test_a_clients_proof_is_checked_over_computes_connection() -> TestResult {
         if let Some(byte) = wrong.last_mut() {
             *byte ^= 0x80;
         }
-        for (asked, sent_proof) in [(name.as_str(), wrong), ("nobody", proof)] {
-            let reply = compute
-                .request(&Verify::request(asked, auth_message.clone(), sent_proof))
-                .await?;
-            replies.push(reply.bytes().to_vec());
-            let view = reply.view()?;
-            let verify = VerifyView::from_frame(&view)?;
-            assert_eq!(
-                (verify.verified(), verify.principal(), verify.signature()),
-                (false, 0, None),
-                "{asked}"
-            );
-            let request = Verify::request(asked, auth_message.clone(), sent_proof);
-            assert_eq!(
-                view.header().command_header(),
-                &request.command_header(),
-                "the request's fields"
-            );
-            assert_eq!(
-                view.body(),
-                request.body().as_slice(),
-                "the request's sections"
-            );
-        }
+        replies.extend(verified_neither(&mut compute, &name, &auth_message, wrong, proof).await?);
         let held = ScramVerifier::derive("pw", b"a salt of ann", 4_096)?;
         for reply in &replies {
             for key in [held.stored_key(), held.server_key()] {
@@ -371,15 +386,15 @@ fn test_a_declare_is_answered_on_its_stream() -> TestResult {
             DropKind::Predicate,
             Some("http://ex.org/never".to_string()),
         );
-        let reply = compute.request(&never).await?;
-        let view = reply.view()?;
+        let drop_reply = compute.request(&never).await?;
+        let drop_view = drop_reply.view()?;
         assert_eq!(
-            view.header().command_header(),
+            drop_view.header().command_header(),
             &never.command_header(),
             "the bytes of its request"
         );
-        assert_eq!(view.body(), never.body().as_slice());
-        drop(reply);
+        assert_eq!(drop_view.body(), never.body().as_slice());
+        drop(drop_reply);
         drop(compute);
         group.stop().await?;
         Ok(())

@@ -480,14 +480,14 @@ fn test_a_declare_whose_asker_left_changes_nothing() -> TestResult {
         drop(handle);
         ended(run).await??;
         let restarted = recovered(&storage, &starting(MetadataConfig::new())?, &clock).await?;
-        let (handle, run) = running(restarted, &clock);
+        let (restarted_handle, restarted_run) = running(restarted, &clock);
         assert_eq!(
-            heard(handle.catalog(0, 0).await)?.version(),
+            heard(restarted_handle.catalog(0, 0).await)?.version(),
             2,
             "version 2 durable"
         );
-        drop(handle);
-        ended(run).await??;
+        drop(restarted_handle);
+        ended(restarted_run).await??;
         Ok(())
     })
 }
@@ -672,7 +672,7 @@ fn test_a_silent_partition_withdraws_a_tightening_at_the_wait() -> TestResult {
                 "still waiting one tick before the wait ends"
             );
             clock.advance(1);
-            let _latest = heard(handle.latest_close().await)?;
+            let _latest_once_waited = heard(handle.latest_close().await)?;
             checked.await
         };
         let refusal = refused(told)?;
@@ -757,35 +757,42 @@ fn test_a_declare_is_refused_for_its_predicates_first() -> TestResult {
         let (handle, run) = running(owner, &clock);
         let bad_type = Declared::EntityType(DeclaredEntityType::new(NOT_A_TYPE, None, false));
         let bad_relation = Declared::Relation(DeclaredRelation::new(NOT_A_RELATION, Vec::new()));
-        let refusal = refused(
+        let predicate_refusal = refused(
             handle
                 .declare(0, 0, vec![bad_type.clone(), predicate(NOT_A_PREDICATE)])
                 .await,
         )?;
-        assert_eq!(refusal.code(), ErrorCode::Refused);
+        assert_eq!(predicate_refusal.code(), ErrorCode::Refused);
         assert!(
-            refusal.message().contains(NOT_A_PREDICATE),
+            predicate_refusal.message().contains(NOT_A_PREDICATE),
             "{}",
-            refusal.message()
+            predicate_refusal.message()
         );
         let single_q = Declared::Predicate(DeclaredPredicate::new(Q).with_single(true));
         let _effective = settled(&handle, &clock, 0, 0, vec![single_q]).await?;
         let version = heard(handle.catalog(0, 0).await)?.version();
         let single_p = Declared::Predicate(DeclaredPredicate::new(P).with_single(true));
         let declared = vec![single_p, predicate(Q), bad_relation.clone()];
-        let refusal = refused(handle.declare(0, version, declared).await)?;
-        assert_eq!((refusal.code(), refusal.detail()), (ErrorCode::Refused, 1));
-        assert!(refusal.message().contains(Q), "{}", refusal.message());
-        let refusal = refused(
+        let loosening_refusal = refused(handle.declare(0, version, declared).await)?;
+        assert_eq!(
+            (loosening_refusal.code(), loosening_refusal.detail()),
+            (ErrorCode::Refused, 1)
+        );
+        assert!(
+            loosening_refusal.message().contains(Q),
+            "{}",
+            loosening_refusal.message()
+        );
+        let relation_refusal = refused(
             handle
                 .declare(0, version, vec![bad_relation, predicate(P), bad_type])
                 .await,
         )?;
-        assert_eq!(refusal.code(), ErrorCode::Refused);
+        assert_eq!(relation_refusal.code(), ErrorCode::Refused);
         assert!(
-            refusal.message().contains(NOT_A_RELATION),
+            relation_refusal.message().contains(NOT_A_RELATION),
             "{}",
-            refusal.message()
+            relation_refusal.message()
         );
         assert_eq!(
             heard(handle.catalog(0, 0).await)?.version(),

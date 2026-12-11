@@ -172,10 +172,10 @@ fn test_a_restoring_version_waits_for_room_among_the_pending() -> TestResult {
                 futures::join!(handle.declare(0, held, vec![single(P)]), async {
                     let tightening = assigned(&handle, &clock, held).await?;
                     // The report and the offers filling the pending versions are sent in one poll, so one turn takes them all.
-                    let tenants = 1..=MetadataState::PENDING_MAX as u64;
+                    let filling_tenants = 1..=MetadataState::PENDING_MAX as u64;
                     let mut offers = pin!(futures::future::join(
                         handle.report(refusing(tightening)),
-                        futures::future::join_all(tenants.map(|tenant| handle.declare(
+                        futures::future::join_all(filling_tenants.map(|tenant| handle.declare(
                             tenant,
                             0,
                             vec![plain(P)]

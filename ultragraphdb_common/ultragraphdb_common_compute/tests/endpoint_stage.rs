@@ -121,6 +121,34 @@ fn cluster_of(directory: &std::path::Path) -> TestResult<RoleCluster> {
     Ok(RoleCluster::new(CLUSTER, secret, Duration::from_secs(5)))
 }
 
+/// The system group of `options` over `directory`, holding the principals `ann` and `bob`.
+async fn system_of(options: &Options, directory: PathBuf) -> TestResult<SystemThread> {
+    let verifier = ScramVerifier::derive("pw", b"salt", 4_096)?;
+    let start = SystemStart::new(
+        MetadataConfig::new()
+            .with_sessions_max(options.sessions)?
+            .with_catalog_check_ms(options.check_ms)?,
+        SequencerConfig::new(1, 5)?,
+        options.partitions,
+    )
+    .with_tenants(options.tenants.clone())
+    // The group's quiet time, twice `transaction_ms` from its start, in which every check of kind 1 answers 14 (`PROTOCOL.md`
+    // §11.5), has passed before a client's first request: the scenarios here are those of a group past it.
+    .with_transaction_ms(1);
+    let thread = start_system(
+        ServiceConfig::default(),
+        CLUSTER,
+        directory,
+        start,
+        vec![
+            ("ann".to_string(), verifier.clone()),
+            ("bob".to_string(), verifier),
+        ],
+    )
+    .await?;
+    Ok(thread)
+}
+
 impl Stage {
     /// Compute of `options`, every request passing `authorizer`, holding the principals `ann` and `bob`.
     pub(crate) async fn start_gated<A>(options: Options, authorizer: A) -> TestResult<Self>
@@ -133,29 +161,7 @@ impl Stage {
         };
         let held = directory.clone();
         let cluster = cluster_of(&directory)?;
-        let verifier = ScramVerifier::derive("pw", b"salt", 4_096)?;
-        let start = SystemStart::new(
-            MetadataConfig::new()
-                .with_sessions_max(options.sessions)?
-                .with_catalog_check_ms(options.check_ms)?,
-            SequencerConfig::new(1, 5)?,
-            options.partitions,
-        )
-        .with_tenants(options.tenants.clone())
-        // The group's quiet time, twice `transaction_ms` from its start, in which every check of kind 1 answers 14 (`PROTOCOL.md`
-        // §11.5), has passed before a client's first request: the scenarios here are those of a group past it.
-        .with_transaction_ms(1);
-        let thread = start_system(
-            ServiceConfig::default(),
-            CLUSTER,
-            directory,
-            start,
-            vec![
-                ("ann".to_string(), verifier.clone()),
-                ("bob".to_string(), verifier),
-            ],
-        )
-        .await?;
+        let thread = system_of(&options, directory).await?;
         let unknown = thread.unknown_secret();
         let owner = thread.handle().clone();
         let links = RoleLinks::new(cluster.clone(), "compute".to_string())

@@ -144,12 +144,13 @@ impl TestPki {
     /// for a host no certificate names.
     pub fn client_tls12(&self, host: &str) -> Result<TlsSession, TlsError> {
         let trust = TlsTrust::from_pem("test CA", self.ca_pem.as_bytes())?;
-        let config =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_protocol_versions(&[&rustls::version::TLS12])
-                .map_err(refused)?
-                .with_root_certificates(trust.roots())
-                .with_no_client_auth();
+        let config = ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_protocol_versions(&[&rustls::version::TLS12])
+        .map_err(refused)?
+        .with_root_certificates(trust.roots())
+        .with_no_client_auth();
         let name = ServerName::try_from(host.to_string())
             .map_err(|_| TlsError::invalid_server_name(host.to_string()))?;
         let client = ClientConnection::new(Arc::new(config), name).map_err(refused)?;
@@ -189,18 +190,19 @@ fn refused(error: impl Display) -> TlsError {
     TlsError(TlsErrorEnum::ConfigurationRefused(error.to_string()))
 }
 
-/// A server configuration presenting `chain` with `key` over `versions`, ring as its provider.
+/// A server configuration presenting `chain` with `key` over `versions`, aws-lc-rs as its provider.
 fn server_config(
     versions: &[&'static SupportedProtocolVersion],
     chain: Vec<CertificateDer<'static>>,
     key: PrivateKeyDer<'static>,
 ) -> Result<Arc<ServerConfig>, TlsError> {
-    let config =
-        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_protocol_versions(versions)
-            .map_err(refused)?
-            .with_no_client_auth()
-            .with_single_cert(chain, key)
-            .map_err(refused)?;
+    let config = ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_protocol_versions(versions)
+    .map_err(refused)?
+    .with_no_client_auth()
+    .with_single_cert(chain, key)
+    .map_err(refused)?;
     Ok(Arc::new(config))
 }

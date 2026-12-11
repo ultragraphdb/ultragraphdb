@@ -14,9 +14,9 @@ use crate::types::tls_session::TlsSession;
 use crate::types::tls_stream::TlsStream;
 use crate::types::tls_trust::TlsTrust;
 
-/// Opens verified connections against one [`TlsTrust`]: TLS 1.3 and 1.2, ring as the crypto provider, no client
-/// certificate. It wraps a stream the caller opened, a socket or any other, for the name the caller asked for, which
-/// is what the certificate is checked against.
+/// Opens verified connections against one [`TlsTrust`]: TLS 1.3 and 1.2, aws-lc-rs as the crypto provider, its
+/// key exchange post-quantum first (X25519MLKEM768), no client certificate. It wraps a stream the caller opened, a
+/// socket or any other, for the name the caller asked for, which is what the certificate is checked against.
 #[derive(Debug, Clone)]
 pub struct TlsConnector {
     // Shared, not copied: rustls takes its configuration as an `Arc` for every connection it opens.
@@ -32,15 +32,16 @@ impl TlsConnector {
     /// # Errors
     ///
     /// [`TlsErrorEnum::ConfigurationRefused`](crate::TlsErrorEnum::ConfigurationRefused) if rustls refuses the
-    /// provider's protocol versions, which ring's provider supports both of.
+    /// provider's protocol versions, which aws-lc-rs's provider supports both of.
     pub fn new(trust: TlsTrust) -> Result<Self, TlsError> {
         debug_assert!(!trust.is_empty());
-        let config =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
-                .map_err(|e| TlsError(TlsErrorEnum::ConfigurationRefused(e.to_string())))?
-                .with_root_certificates(trust.roots())
-                .with_no_client_auth();
+        let config = ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
+        .map_err(|e| TlsError(TlsErrorEnum::ConfigurationRefused(e.to_string())))?
+        .with_root_certificates(trust.roots())
+        .with_no_client_auth();
         Ok(Self {
             config: Arc::new(config),
             trust,

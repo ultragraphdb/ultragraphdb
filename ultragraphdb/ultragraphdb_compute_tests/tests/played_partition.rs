@@ -20,8 +20,8 @@ use ultragraphdb_common_role::{
 use ultragraphdb_protocol_transport::{Endpoint, ReceivedFrame};
 use ultragraphdb_protocol_wire::{
     Bind, BindView, BodyBuilder, BodyView, Closed, ClosedPartition, ClosedView, Command, Entries,
-    EntriesEnd, ErrorCode, ErrorReply, FLAG_LAST, Header, ObjectRecords, ObjectRecordsBuilder,
-    ScanView,
+    EntriesEnd, ErrorCode, ErrorReply, FLAG_LAST, FrameView, Header, ObjectRecords,
+    ObjectRecordsBuilder, ScanView,
 };
 use ultragraphdb_tests::{CLUSTER, SECRET, scratch};
 use ultragraphdb_tool_bdd::TestResult;
@@ -173,6 +173,40 @@ fn frame_of<B: BodyBuilder>(body: &B, stream: u64, last: bool) -> Result<Vec<u8>
         .map_err(|rule| ErrorReply::protocol(&rule))
 }
 
+/// The answer to a Closed: its first partition, or partition 1, closed at `EPOCH`.
+fn closed_reply(view: &FrameView<'_>, stream: u64) -> Answer {
+    let Ok(asked) = ClosedView::from_frame(view) else {
+        return Answer::Refuse(ErrorReply::new(ErrorCode::Protocol, "a Closed"));
+    };
+    let partition = asked.partition(0).map_or(1, |held| held.partition());
+    let reply = Closed::new(vec![ClosedPartition::new(partition, EPOCH)]);
+    match frame_of(&reply, stream, true) {
+        Ok(replied) => Answer::Reply(replied),
+        Err(refusal) => Answer::Refuse(refusal),
+    }
+}
+
+/// The answer to a Bind: a read-write transaction's read binds it at the partition first (`PROTOCOL.md` §13.10), bound
+/// at `VERSION`.
+fn bind_reply(view: &FrameView<'_>, stream: u64) -> Answer {
+    let Ok(bind) = BindView::from_frame(view) else {
+        return Answer::Refuse(ErrorReply::new(ErrorCode::Protocol, "a Bind"));
+    };
+    let reply = Bind::new(
+        bind.partition(),
+        bind.kind(),
+        bind.tenant(),
+        bind.epoch(),
+        bind.principal(),
+        bind.transaction(),
+    )
+    .with_read_version(VERSION);
+    match frame_of(&reply, stream, true) {
+        Ok(replied) => Answer::Reply(replied),
+        Err(refusal) => Answer::Refuse(refusal),
+    }
+}
+
 /// The frames a played connection has yet to send.
 type Pushes = Rc<RefCell<VecDeque<(u64, Vec<u8>)>>>;
 
@@ -303,34 +337,10 @@ impl Session for PartitionConnection {
         };
         let command = view.command();
         if command == Command::Closed {
-            let Ok(asked) = ClosedView::from_frame(&view) else {
-                return Answer::Refuse(ErrorReply::new(ErrorCode::Protocol, "a Closed"));
-            };
-            let partition = asked.partition(0).map_or(1, |held| held.partition());
-            let reply = Closed::new(vec![ClosedPartition::new(partition, EPOCH)]);
-            return match frame_of(&reply, stream, true) {
-                Ok(replied) => Answer::Reply(replied),
-                Err(refusal) => Answer::Refuse(refusal),
-            };
+            return closed_reply(&view, stream);
         }
         if command == Command::Bind {
-            // A read-write transaction's read binds it at the partition first (`PROTOCOL.md` §13.10): bound at `VERSION`.
-            let Ok(bind) = BindView::from_frame(&view) else {
-                return Answer::Refuse(ErrorReply::new(ErrorCode::Protocol, "a Bind"));
-            };
-            let reply = Bind::new(
-                bind.partition(),
-                bind.kind(),
-                bind.tenant(),
-                bind.epoch(),
-                bind.principal(),
-                bind.transaction(),
-            )
-            .with_read_version(VERSION);
-            return match frame_of(&reply, stream, true) {
-                Ok(replied) => Answer::Reply(replied),
-                Err(refusal) => Answer::Refuse(refusal),
-            };
+            return bind_reply(&view, stream);
         }
         if command == Command::Cancel {
             return Answer::Done;

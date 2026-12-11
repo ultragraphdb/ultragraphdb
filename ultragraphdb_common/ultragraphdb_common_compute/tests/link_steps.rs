@@ -835,12 +835,18 @@ fn a_drop_beside_a_pending_version(w: &mut Steps) -> TestResult {
         assert_eq!(played.group.count(Command::Declare), 1);
         let pending = played.system(0)?.view().current_version(0);
         assert_eq!(pending, in_effect.saturating_add(1), "the core learned it");
-        let got = dropped(
+        let data_dropped = dropped(
             &mut client,
             &DropCommand::tenant_data(0).with_catalog(in_effect),
         )
         .await?;
-        assert_eq!(got.command, Command::Drop, "{:?} {}", got.code, got.message);
+        assert_eq!(
+            data_dropped.command,
+            Command::Drop,
+            "{:?} {}",
+            data_dropped.code,
+            data_dropped.message
+        );
         assert_eq!(
             partition.count(Command::Drop),
             2,
@@ -882,16 +888,16 @@ fn a_drop_during_a_check(w: &mut Steps) -> TestResult {
         )
         .await?;
         assert_eq!(got.command, Command::Drop, "{:?} {}", got.code, got.message);
-        let got = dropped(
+        let named_before = dropped(
             &mut client,
             &DropCommand::tenant_data(0).with_catalog(before),
         )
         .await?;
         assert!(
-            refused_early(&got, before, checked),
+            refused_early(&named_before, before, checked),
             "{:?} {}",
-            got.code,
-            got.message
+            named_before.code,
+            named_before.message
         );
         assert_eq!(partition.count(Command::Drop), 1, "the first alone");
         Ok(())

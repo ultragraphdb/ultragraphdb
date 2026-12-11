@@ -606,9 +606,9 @@ fn test_a_refusal_ending_an_open_stream_tells_the_session() -> TestResult {
         // The frame holds the client's one buffer.
         drop(refused);
         client.send_only(&Unclean(read_of(open))).await?;
-        let refused = client.next_frame().await?;
+        let unclean_refused = client.next_frame().await?;
         assert_eq!(
-            (refused.command(), refused.stream()),
+            (unclean_refused.command(), unclean_refused.stream()),
             (Command::Error.number(), client.last_stream())
         );
         assert_eq!(*ended.borrow(), [open], "a request refused opened nothing");

@@ -1,0 +1,78 @@
+#
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Carver Automation Corporation.
+# Moved from carverauto/longshore (crates/longshore_wal) with its history; see ATTRIBUTION.md.
+#
+
+[package]
+name = "ultragraphdb_transactions_wal"
+description = "A write-ahead log over longshore file I/O: logs of entries in one pool of chunks, one sync for every log, checked on restart"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+autotests = false
+# src/bin/die.rs is a module of wal_uring, not a program of its own.
+autobins = false
+
+[features]
+# The simulator, for this crate's tests and its users', and durable writes
+# on macOS, which only a simulated disk makes durable there.
+sim = ["longshore_common/sim", "longshore_file/sim"]
+# The rig the test targets share (`TestRig`), on the simulator.
+test-utils = ["sim"]
+
+[dependencies]
+longshore_common = { workspace = true }
+longshore_crc = { workspace = true }
+longshore_file = { workspace = true }
+# A log's life is a machine declared with `statechart!`.
+ultrastate_graph = { workspace = true }
+
+[dev-dependencies]
+ultragraphdb_transactions_wal = { path = ".", default-features = false, features = ["test-utils"] }
+longshore_common = { workspace = true, features = ["sim"] }
+# The spy the tests watch the backend through.
+longshore_file = { workspace = true, features = ["sim"] }
+hegeltest = { workspace = true, features = ["static-engine"] }
+# TestResult and Context, through which every test fails.
+ultragraphdb_tool_bdd = { workspace = true }
+# The scenarios of `features/`, run without the libtest harness.
+cucumber = { workspace = true }
+futures = { workspace = true }
+# The machine's counters, for the coverage run.
+ultrastate_graph = { workspace = true, features = ["cover"] }
+# The explorer the log model's explorations run in.
+longshore_explore = { workspace = true }
+
+# The log's self-check on io_uring and epoll, on a Linux kernel.
+[[bin]]
+name = "wal_uring"
+path = "src/bin/wal_uring.rs"
+
+[[test]]
+name = "unit"
+path = "tests/mod.rs"
+
+[[test]]
+name = "property"
+path = "tests/property/mod.rs"
+
+[[test]]
+name = "bdd"
+path = "tests/bdd.rs"
+harness = false
+
+[[test]]
+name = "wal_model"
+path = "tests/model/main.rs"
+
+[[test]]
+name = "wal_alloc"
+path = "tests/alloc/main.rs"
+
+[lints]
+workspace = true

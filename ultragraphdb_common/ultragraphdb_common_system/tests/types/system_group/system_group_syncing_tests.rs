@@ -233,11 +233,54 @@ fn test_a_check_reads_what_the_registry_holds_from_every_command_appended() -> T
     })
 }
 
+/// A Declare of a Drop of `predicate`, `alice`'s Session 1 and a Lease, asked through `handle` in that order, each on a task of
+/// its own that pushes its name onto `order` once answered.
+fn asked_in_order(
+    handle: &ultragraphdb_common_system::SystemHandle,
+    predicate: &'static str,
+    alice: u64,
+    order: &Rc<std::cell::RefCell<Vec<&'static str>>>,
+) -> [compio::runtime::JoinHandle<Result<(), ultragraphdb_protocol_wire::ErrorReply>>; 3] {
+    use ultragraphdb_common_system::DropStep;
+    let told = |what: &'static str| {
+        let order = order.clone();
+        move || order.borrow_mut().push(what)
+    };
+    let (dropped, registered, leased) = (told("declare"), told("session"), told("lease"));
+    [
+        {
+            let handle = handle.clone();
+            spawn(async move {
+                let answer = handle
+                    .drop_version(0, DropStep::Predicate(predicate.to_string()))
+                    .await;
+                dropped();
+                answer.map(drop)
+            })
+        },
+        {
+            let handle = handle.clone();
+            spawn(async move {
+                let answer = handle.session(1, alice).await;
+                registered();
+                answer
+            })
+        },
+        {
+            let handle = handle.clone();
+            spawn(async move {
+                let answer = handle.lease(1, 1, 8).await;
+                leased();
+                answer.map(drop)
+            })
+        },
+    ]
+}
+
 /// C3.54: what arrives while a sync is held, a Declare of a Drop, a Session and a Lease in that order, is answered after the sync
 /// ends, in that order.
 #[test]
 fn test_what_arrives_while_a_sync_is_held_is_answered_after_it_in_order() -> TestResult {
-    use ultragraphdb_common_system::DropStep;
     use ultragraphdb_protocol_wire::{Declared, DeclaredPredicate};
     let clock = TestClock::new();
     let storage = SimStorage::new(53);
@@ -262,46 +305,14 @@ fn test_what_arrives_while_a_sync_is_held_is_answered_after_it_in_order() -> Tes
         clock.advance(EPOCH_US);
         sequencer.until_waiting().await?;
         let order = Rc::new(std::cell::RefCell::new(Vec::new()));
-        let told = |what: &'static str| {
-            let order = order.clone();
-            move || order.borrow_mut().push(what)
-        };
-        let (dropped, registered, leased) = (told("declare"), told("session"), told("lease"));
-        let tasks = (
-            {
-                let handle = handle.clone();
-                spawn(async move {
-                    let answer = handle
-                        .drop_version(0, DropStep::Predicate(predicate.to_string()))
-                        .await;
-                    dropped();
-                    answer.map(drop)
-                })
-            },
-            {
-                let handle = handle.clone();
-                spawn(async move {
-                    let answer = handle.session(1, alice).await;
-                    registered();
-                    answer
-                })
-            },
-            {
-                let handle = handle.clone();
-                spawn(async move {
-                    let answer = handle.lease(1, 1, 8).await;
-                    leased();
-                    answer.map(drop)
-                })
-            },
-        );
+        let tasks = asked_in_order(&handle, predicate, alice, &order);
         compio::time::sleep(WATCHED).await;
         assert!(
             order.borrow().is_empty(),
             "answered while the sync was held"
         );
         sequencer.release();
-        for task in [tasks.0, tasks.1, tasks.2] {
+        for task in tasks {
             heard(
                 task.await
                     .map_err(|error| TestError::new(format!("{error:?}")))?,
@@ -341,13 +352,13 @@ fn test_a_registration_lost_with_its_sync_was_never_answered() -> TestResult {
         let start = starting(MetadataConfig::new())?
             .with_transaction_ms(super::system_group_sessions_tests::T_MS);
         let restarted = super::recovered(&storage, &start, &clock).await?;
-        let (handle, run) = super::running(restarted, &clock);
+        let (restarted_handle, restarted_run) = super::running(restarted, &clock);
         clock.advance(super::system_group_sessions_tests::HOLD_US);
-        let connection = connected(&handle).await?;
-        let seen = outcome(&handle, connection, 1, alice, ASKS).await?;
+        let connection = connected(&restarted_handle).await?;
+        let seen = outcome(&restarted_handle, connection, 1, alice, ASKS).await?;
         assert!(seen == 1 || seen == 12, "held or absent, not {seen}");
-        drop(handle);
-        ended(run).await??;
+        drop(restarted_handle);
+        ended(restarted_run).await??;
         Ok(())
     })
 }
