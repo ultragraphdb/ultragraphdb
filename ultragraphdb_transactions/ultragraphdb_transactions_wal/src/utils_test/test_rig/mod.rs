@@ -103,9 +103,21 @@ impl<F: Format> TestRig<F> {
         let (limits, config) = must(WalConfig::plan(base, sizes), "the plan")?;
         let mut sim = SimIo::new(limits, seed, Faults::NONE);
         sim.setup_disk(disk(sector));
-        let io = Spy::new(sim, 4096);
+        TestRig::on_backend(&limits, config, Spy::new(sim, 4096))
+    }
+
+    /// A set of `config`, planned as `limits`, on the backend `io` its
+    /// caller built: the one way to build it on a simulator of a chooser
+    /// or a disk of the caller's, which allocates no backend of its own.
+    /// An explored world is everything allocated since it was built, so a
+    /// backend built and replaced would be copied with every snapshot.
+    pub fn on_backend(
+        limits: &Limits,
+        config: WalConfig,
+        io: Spy<SimIo>,
+    ) -> Result<TestRig<F>, CheckError> {
         let mut x = Extents::new(limits.aligned(0), limits.aligned_buffers());
-        let logs = must(Logs::new(config, &limits, &mut x), "the set")?;
+        let logs = must(Logs::new(config, limits, &mut x), "the set")?;
         Ok(TestRig {
             io,
             logs,

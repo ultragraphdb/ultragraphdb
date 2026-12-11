@@ -215,9 +215,8 @@ fn the_explored_pools_layout_is_the_sets() {
 /// `chooser`, on a disk with room for the pool and what a short run
 /// writes before a sync; its logs take entries of two blocks if `wide`.
 ///
-/// The set, its plan and its buffers are the rig's, of the same limits
-/// and sizes; its backend is then replaced by this one, the rig having no
-/// way to be built on a chooser and a disk of a caller's.
+/// The rig is built on this backend alone, so the world holds no other:
+/// every byte allocated since it was built is copied with every snapshot.
 pub fn explored_rig(chooser: Chooser, wide: bool) -> TestRig {
     let disk = DiskConfig::BASE
         .with_max_files(2)
@@ -228,11 +227,10 @@ pub fn explored_rig(chooser: Chooser, wide: bool) -> TestRig {
         .with_write_log_bytes(160 << 10)
         .with_read_error_sectors(4)
         .with_sector_size(BLOCK);
-    let mut rig: TestRig = must(TestRig::built(limits(), sizes(wide), 1, BLOCK), "the set");
-    let (limits, _) = must(WalConfig::plan(limits(), sizes(wide)), "the plan");
+    let (limits, config) = must(WalConfig::plan(limits(), sizes(wide)), "the plan");
     let mut sim = SimIo::with_chooser(limits, 1, Faults::NONE, chooser);
     sim.setup_disk(disk);
-    *rig.io_mut() = Spy::new(sim, 64);
+    let mut rig: TestRig = must(TestRig::on_backend(&limits, config, Spy::new(sim, 64)), "the set");
     rig.events_mut().reserve_exact(16);
     rig
 }
